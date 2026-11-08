@@ -1227,6 +1227,11 @@ body.material .floating-menu-portal .popover-surface {
   align-items: center;
   gap: 4px;
 }
+.pane-header-actions .pill-btn {
+  height: 32px;
+  padding: 0 12px;
+  font-size: 12px;
+}
 .pane-drop-overlay {
   position: absolute;
   inset: 10px;

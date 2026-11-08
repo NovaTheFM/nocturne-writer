@@ -1251,6 +1251,12 @@ class NocturneWriter {
   openNoteAsDocument(noteId, paneId = this.state.workspace?.focusedPaneId || 'primary') {
     const note = (this.state.lore?.notes || []).find((item) => item.id === noteId);
     if (!note) return;
+    const currentDoc = this.getFocusedDoc();
+    if (currentDoc && !currentDoc.isNoteDoc) {
+      this.lastActiveManuscriptDocId = currentDoc.id;
+    } else if (!this.lastActiveManuscriptDocId && this.state.docs[0]) {
+      this.lastActiveManuscriptDocId = this.state.docs[0].id;
+    }
     this.saveActiveDoc({ silent: true });
     this.clearSuggestionIfStale();
     const noteDoc = this.getNoteDoc(noteId);
@@ -1273,7 +1279,50 @@ class NocturneWriter {
     this.drawSentiment();
     this.renderReviewNavigator();
     this.updateReviewHighlights();
+    this.setSaveStatus('saved', noteDoc.id);
+    this.renderSaveIndicator();
     this.toast(t('Запись открыта для редактирования.'));
+  }
+
+  async exitNoteDoc(paneId = this.state.workspace?.focusedPaneId || 'primary') {
+    const pane = this.getPane(paneId);
+    const noteDoc = this.getDocForPane(paneId);
+    if (noteDoc?.isNoteDoc) {
+      await this.saveDocById(noteDoc.id, { silent: true });
+    }
+
+    if (this.state.workspace?.mode === 'split' && paneId === 'secondary') {
+      this.closeSecondaryPane();
+      this.toast(t('Запись закрыта.'));
+      return;
+    }
+
+    let fallbackDocId = this.lastActiveManuscriptDocId;
+    if (!fallbackDocId || !this.state.docs.some((d) => d.id === fallbackDocId)) {
+      fallbackDocId = this.state.docs[0]?.id || null;
+    }
+
+    if (fallbackDocId) {
+      this.openInPane(paneId, { type: 'document', docId: fallbackDocId });
+      this.state.activeDocId = fallbackDocId;
+      this.updateActiveDocHighlight();
+      this.renderNotes();
+      this.drawSentiment();
+      this.renderReviewNavigator();
+      this.updateReviewHighlights();
+      this.setSaveStatus('saved', fallbackDocId);
+      this.renderSaveIndicator();
+    } else {
+      Object.assign(pane, this.emptyPaneDescriptor(paneId));
+      this.persistWorkspaceState();
+      this.renderWorkspace();
+    }
+
+    if (this.isMobileLayout()) {
+      this.renderMobileShell();
+    }
+
+    this.toast(t('Вышли из режима редактирования записи.'));
   }
 
   getPane(paneId = this.state.workspace?.focusedPaneId || 'primary') {
@@ -1830,7 +1879,12 @@ class NocturneWriter {
     const title = this.paneTitle(pane);
     const kind = this.paneKindLabel(pane);
     
+    const docForPane = pane?.docId ? (this.state.docs.find(d => d.id === pane.docId) || this.getNoteDoc(pane.docId)) : null;
+    const isNote = pane?.isNoteDoc || (docForPane && docForPane.isNoteDoc);
     const actionButtons = [];
+    if (isNote) {
+      actionButtons.push(ui`<button class="pill-btn exit-note-doc-btn" data-action="exit-note-doc" data-pane-id="${paneId}" title="Закрыть запись"><i class="bx bx-arrow-back"></i> <span>Закрыть запись</span></button>`);
+    }
     if (isSplit) {
       actionButtons.push(ui('<button class="btn-icon" data-action="swap-panes" title="Поменять области местами"><i class="bx bx-transfer-alt"></i></button>'));
       if (isSecondary) {
@@ -2269,12 +2323,14 @@ class NocturneWriter {
 
   renderMobileTopbar() {
     const doc = this.getFocusedDoc() || this.state.docs.find((item) => item.id === this.state.activeDocId);
+    const isNote = doc?.isNoteDoc;
     return ui`
       <header class="mobile-topbar">
-        <button class="mobile-title-zone" data-action="mobile-open-docs" aria-label="${escapeHtml(doc ? msg`Открыть главы. ${doc.title}` : t('Открыть главы'))}">
-          <span class="mobile-document-symbol"><i class="bx bx-file" aria-hidden="true"></i></span>
-          <span class="mobile-document-heading"><strong>${escapeHtml(doc?.title || t('Новая рукопись'))}</strong><span id="mobile-save-status" class="mobile-save-status idle">Локальный проект</span></span>
-          <i class="bx bx-chevron-down mobile-document-chevron" aria-hidden="true"></i>
+        ${isNote ? ui`<button class="mobile-icon-btn exit-note-doc-btn" data-action="exit-note-doc" aria-label="Закрыть запись" title="Закрыть запись"><i class="bx bx-arrow-back"></i></button>` : ''}
+        <button class="mobile-title-zone" data-action="${isNote ? 'exit-note-doc' : 'mobile-open-docs'}" aria-label="${escapeHtml(doc ? (isNote ? msg`Запись: ${doc.title}. Нажмите, чтобы закрыть` : msg`Открыть главы. ${doc.title}`) : t('Открыть главы'))}">
+          <span class="mobile-document-symbol"><i class="${isNote ? 'bx bx-notepad' : 'bx bx-file'}" aria-hidden="true"></i></span>
+          <span class="mobile-document-heading"><strong>${escapeHtml(doc?.title || (isNote ? t('Запись') : t('Новая рукопись')))}</strong><span id="mobile-save-status" class="mobile-save-status idle">${isNote ? t('Запись базы знаний') : t('Локальный проект')}</span></span>
+          <i class="${isNote ? 'bx bx-x mobile-document-chevron' : 'bx bx-chevron-down mobile-document-chevron'}" aria-hidden="true"></i>
         </button>
         <div class="mobile-topbar-actions">
           <button class="mobile-icon-btn" data-action="open-command-palette" aria-label="Поиск и команды" title="Поиск и команды"><i class="bx bx-search"></i></button>
@@ -2482,6 +2538,10 @@ class NocturneWriter {
       ${this.mobilePanelHeader(t('Действия'), doc?.title || t('Нет активной главы'))}
       <div class="mobile-panel-body mobile-action-list">
         <div class="mobile-segmented mobile-work-modes" aria-label="Режим работы">${[['write', t('Письмо')], ['editor', t('Редактор')], ['finalization', t('Финализация')]].map(([mode, title]) => `<button data-review-mode="${mode}" class="${this.state.reviewMode === mode ? 'active' : ''}" aria-pressed="${this.state.reviewMode === mode}">${title}</button>`).join('')}</div>
+        ${doc?.isNoteDoc ? ui`
+          <h3>Запись</h3>
+          ${item('bx-arrow-back', t('Закрыть запись'), t('Вернуться к рукописи'), 'exit-note-doc')}
+        ` : ''}
         <h3>Документ</h3>
         ${item('bx-edit', t('Переименовать'), t('Название и описание главы'), 'edit-doc', `data-ctx-doc="${escapeHtml(doc?.id || '')}" ${disabled}`)}
         ${item('bx-plus', t('Новая глава'), t('Создать новую главу'), 'new-doc')}
@@ -3892,6 +3952,11 @@ class NocturneWriter {
       this.switchMobileTab('write');
       return true;
     }
+    const currentDoc = this.getFocusedDoc();
+    if (currentDoc?.isNoteDoc) {
+      this.exitNoteDoc();
+      return true;
+    }
     return false;
   }
 
@@ -4471,6 +4536,11 @@ class NocturneWriter {
       this.closeFloatingMenu('kb');
       return;
     }
+    if (action === 'exit-note-doc') {
+      const paneId = event.target.closest('[data-pane-id]')?.dataset.paneId || this.state.workspace?.focusedPaneId || 'primary';
+      this.exitNoteDoc(paneId);
+      return;
+    }
     if (action === 'close-secondary-pane') {
       this.closeSecondaryPane();
       this.hideSplitMenu();
@@ -4885,6 +4955,7 @@ class NocturneWriter {
       'mobile-open-export': () => open('export', 'more'),
       'mobile-close-panel': () => this.closeMobilePanel(),
       'mobile-close-all': () => this.closeMobileToEditor(),
+      'exit-note-doc': () => this.exitNoteDoc(),
       'mobile-back': () => this.mobileBack(),
       'mobile-settings-back': () => { this.state.mobile.settingsTab = null; this.renderMobileShell(); },
       'mobile-lore-back': () => {
@@ -14411,6 +14482,7 @@ class NocturneWriter {
       note.pmJson = noteDoc.pmJson;
       note.body = plainTextFromTiptapJson(noteDoc.pmJson) || docText(noteDoc.ast);
       note.updatedAt = Date.now();
+      noteDoc.updatedAt = note.updatedAt;
       await this.saveLore();
       this.setSaveStatus('saved', docId);
       if (!options.silent) this.toast(t('Запись сохранена.'));

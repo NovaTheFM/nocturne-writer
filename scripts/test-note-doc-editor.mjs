@@ -64,10 +64,22 @@ console.log('Running test-note-doc-editor.mjs...');
     activeNoteDocs: new Map(),
     deletedDocIds: new Set(),
     resettingData: false,
+    lastActiveManuscriptDocId: 'doc-ch1',
     saveLore: async () => { loreSaved = true; },
     setSaveStatus: (status, docId) => { app.state.saveStatusByDoc[docId] = status; },
+    renderSaveIndicator: () => {},
+    updateActiveDocHighlight: () => {},
+    renderNotes: () => {},
+    drawSentiment: () => {},
+    renderReviewNavigator: () => {},
+    updateReviewHighlights: () => {},
+    renderWorkspace: () => {},
+    renderMobileShell: () => {},
+    persistWorkspaceState: () => {},
+    emptyPaneDescriptor: (paneId) => ({ id: paneId, type: null, docId: null }),
     toast: () => {},
     t: (s) => s,
+    isMobileLayout: () => false,
   };
 
   // Import logic from methods we added
@@ -106,6 +118,11 @@ console.log('Running test-note-doc-editor.mjs...');
     return this.state.workspace.panes[paneId] || null;
   };
 
+  app.openInPane = function(paneId, descriptor) {
+    const pane = this.getPane(paneId);
+    if (pane) Object.assign(pane, descriptor);
+  };
+
   app.getDocForPane = function(paneId = 'primary') {
     const pane = this.getPane(paneId);
     if (pane?.type !== 'document') return null;
@@ -127,6 +144,10 @@ console.log('Running test-note-doc-editor.mjs...');
     return '';
   };
 
+  app.saveDocById = async function(docId, options = {}) {
+    return this.commitDocById(docId, options);
+  };
+
   app.commitDocById = async function(docId) {
     const noteDoc = this.getNoteDoc(docId);
     if (noteDoc) {
@@ -137,11 +158,46 @@ console.log('Running test-note-doc-editor.mjs...');
       n.pmJson = noteDoc.pmJson;
       n.body = plainTextFromTiptapJson(noteDoc.pmJson) || (noteDoc.ast?.blocks || []).map(b => b.html.replace(/<[^>]+>/g, '')).join('\n\n');
       n.updatedAt = Date.now();
+      noteDoc.updatedAt = n.updatedAt;
       await this.saveLore();
       this.setSaveStatus('saved', docId);
       return true;
     }
     return false;
+  };
+
+  app.closeSecondaryPane = function() {
+    this.state.workspace.mode = 'single';
+    this.state.workspace.panes.secondary = this.emptyPaneDescriptor('secondary');
+    this.state.workspace.focusedPaneId = 'primary';
+  };
+
+  app.exitNoteDoc = async function(paneId = this.state.workspace?.focusedPaneId || 'primary') {
+    const pane = this.getPane(paneId);
+    const nDoc = this.getDocForPane(paneId);
+    if (nDoc?.isNoteDoc) {
+      await this.saveDocById(nDoc.id, { silent: true });
+    }
+
+    if (this.state.workspace?.mode === 'split' && paneId === 'secondary') {
+      this.closeSecondaryPane();
+      this.toast('Запись закрыта.');
+      return;
+    }
+
+    let fallbackDocId = this.lastActiveManuscriptDocId;
+    if (!fallbackDocId || !this.state.docs.some((d) => d.id === fallbackDocId)) {
+      fallbackDocId = this.state.docs[0]?.id || null;
+    }
+
+    if (fallbackDocId) {
+      this.openInPane(paneId, { type: 'document', docId: fallbackDocId });
+      this.state.activeDocId = fallbackDocId;
+      this.setSaveStatus('saved', fallbackDocId);
+    } else {
+      Object.assign(pane, this.emptyPaneDescriptor(paneId));
+    }
+    this.toast('Вышли из режима редактирования записи.');
   };
 
   // Test getNoteDoc
@@ -179,9 +235,16 @@ console.log('Running test-note-doc-editor.mjs...');
   // Verify note entity itself was updated in lore
   assert.equal(note.ast.blocks.length, 3, 'Note ast should have 3 blocks');
   assert.match(note.body, /Захватить штаб/);
+
+  // Test exitNoteDoc returns to previous manuscript doc
+  loreSaved = false;
+  await app.exitNoteDoc('primary');
+  assert.equal(app.state.workspace.panes.primary.docId, 'doc-ch1', 'Primary pane should return to lastActiveManuscriptDocId');
+  assert.equal(app.state.activeDocId, 'doc-ch1', 'activeDocId should return to doc-ch1');
+  assert.equal(loreSaved, true, 'exitNoteDoc should save note upon exiting');
 }
 
-// 3. Test main.js HTML markup contains the button
+// 3. Test main.js HTML markup contains the buttons and handlers
 {
   const fs = await import('node:fs');
   const path = await import('node:path');
@@ -202,11 +265,31 @@ console.log('Running test-note-doc-editor.mjs...');
   assert(editAsDocIdx > openLoreSideIdx, 'edit-note-as-doc button must be positioned after open-lore-side');
   assert(editAsDocIdx - openLoreSideIdx < 200, 'edit-note-as-doc button must be immediately after open-lore-side in note-detail');
 
-  // Check action handlers in main.js
-  assert(mainJs.includes("if (action === 'edit-note-as-doc')"), 'Action handler for edit-note-as-doc must exist');
-  assert(mainJs.includes("openNoteAsDocument("), 'openNoteAsDocument function must exist');
-  assert(mainJs.includes("getNoteDoc("), 'getNoteDoc function must exist');
-  assert(mainJs.includes("isNoteDoc("), 'isNoteDoc function must exist');
+  // Check exit button exists in desktop workspace-pane-header
+  assert(mainJs.includes('data-action="exit-note-doc"'), 'exit-note-doc action must exist in main.js');
+  assert(mainJs.includes('exit-note-doc-btn'), 'exit-note-doc-btn class must exist in main.js');
+  assert(mainJs.includes('Закрыть запись'), '"Закрыть запись" label must exist in main.js');
+
+  // Check exit button exists in mobile topbar
+  assert(mainJs.includes('isNote ? ui`<button class="mobile-icon-btn exit-note-doc-btn" data-action="exit-note-doc"'), 'exit button must exist in mobile topbar');
+
+  // Check exitNoteDoc method and action handlers in main.js
+  assert(mainJs.includes("exitNoteDoc("), 'exitNoteDoc function must exist in main.js');
+  assert(mainJs.includes("if (action === 'exit-note-doc')"), 'Action handler for exit-note-doc must exist in runAction');
+  assert(mainJs.includes("'exit-note-doc': () => this.exitNoteDoc()"), 'Action handler for exit-note-doc must exist in handleMobileAction');
+
+  // Check save indicator is explicitly updated on opening note
+  assert(mainJs.includes("this.setSaveStatus('saved', noteDoc.id)"), 'setSaveStatus should be called for noteDoc');
+  assert(mainJs.includes("this.renderSaveIndicator()"), 'renderSaveIndicator should be called');
+
+  // Check command palette
+  const cpJs = fs.readFileSync(path.resolve('src/features/command-palette.js'), 'utf8');
+  assert(cpJs.includes("id: 'exit-note-doc'"), 'exit-note-doc command must exist in command-palette.js');
+
+  // Check localization
+  const msgJs = fs.readFileSync(path.resolve('src/locales/messages.js'), 'utf8');
+  assert(msgJs.includes('"Закрыть запись"'), 'Localization for "Закрыть запись" must exist');
+  assert(msgJs.includes('"Вышли из режима редактирования записи."'), 'Localization for "Вышли из режима редактирования записи." must exist');
 }
 
 console.log('All note-doc-editor tests passed successfully!');
