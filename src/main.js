@@ -47,7 +47,7 @@ import { BookmarkController } from './features/bookmark-controller.js';
 import { bookmarkDefaults, cloneBookmarks } from './features/bookmark-model.js';
 import { NocturneEditorBridge } from './editor/nocturne-editor.js';
 import { closeHistory } from './vendor/tiptap/nocturne-tiptap.bundle.js';
-import { legacyAstToHtml } from './editor/document-adapter.js';
+import { legacyAstToHtml, plainTextFromTiptapJson, textToLegacyAst } from './editor/document-adapter.js';
 import { aiIcon, iconSvg } from './ui/icons.js';
 import { manageModalFocus } from './ui/modal-focus.js';
 import { updateRangeMotion } from './ui/range-motion.js';
@@ -299,14 +299,14 @@ class NocturneWriter {
     this.nocturneEditor = new NocturneEditorBridge({
       bookmarkController: this.bookmarks,
       getSettings: () => this.state.settings,
-      getDoc: id => this.state.docs.find(doc => doc.id === id),
+      getDoc: id => this.state.docs.find(doc => doc.id === id) || this.getNoteDoc(id),
       motion: { run: (...args) => this.runMotion(...args), reduce: () => this.shouldReduceSurfaceMotion() },
       getMentionIndex: () => this.buildEntityMentionIndex(),
       getActiveBookmarkId: (paneId) => {
         const pane = this.getPane(paneId);
         if (pane?.type !== 'document' || !pane.docId) return null;
         const id = this.state.activeBookmarkIdByPane?.[paneId];
-        return this.state.docs.find(doc => doc.id === pane.docId)?.bookmarks?.some(bookmark => bookmark.id === id) ? id : null;
+        return (this.state.docs.find(doc => doc.id === pane.docId) || this.getNoteDoc(pane.docId))?.bookmarks?.some(bookmark => bookmark.id === id) ? id : null;
       },
       onFocus: (paneId) => {
         if (this.state.workspace?.focusedPaneId !== paneId) this.setFocusedPane(paneId);
@@ -1022,11 +1022,11 @@ class NocturneWriter {
   }
 
   normalizePaneDescriptor(raw = {}, id = 'primary', fallbackDocId = null) {
-    const validDocId = (docId) => this.state.docs.some((doc) => doc.id === docId) ? docId : null;
+    const validDocId = (docId) => this.state.docs.some((doc) => doc.id === docId) ? docId : (this.state.lore?.notes?.some((n) => n.id === docId) ? docId : null);
     const type = raw.type || (raw.docId ? 'document' : null);
     if (type === 'document') {
       const docId = validDocId(raw.docId) || (raw.docId === undefined ? fallbackDocId : null);
-      return docId ? { ...this.emptyPaneDescriptor(id), type: 'document', docId } : this.emptyPaneDescriptor(id);
+      return docId ? { ...this.emptyPaneDescriptor(id), type: 'document', docId, isNoteDoc: raw.isNoteDoc || !this.state.docs.some((doc) => doc.id === docId) } : this.emptyPaneDescriptor(id);
     }
     if (type === 'kb-tab') return { ...this.emptyPaneDescriptor(id), type, kbTab: ['characters', 'locations', 'timeline', 'notes', 'bookmarks', 'search'].includes(raw.kbTab) ? raw.kbTab : 'characters', subtimelineParentId: raw.subtimelineParentId || null };
     if (type === 'character-detail' || type === 'location-detail' || type === 'note-detail') return { ...this.emptyPaneDescriptor(id), type, entityType: raw.entityType || type.replace('-detail', ''), entityId: raw.entityId || null };
@@ -1211,6 +1211,71 @@ class NocturneWriter {
     }));
   }
 
+  getNoteDoc(id) {
+    if (!id) return null;
+    const note = (this.state.lore?.notes || []).find((item) => item.id === id);
+    if (!note) return null;
+    this.activeNoteDocs ||= new Map();
+    let doc = this.activeNoteDocs.get(id);
+    if (!doc) {
+      const ast = note.ast || textToLegacyAst(note.body);
+      doc = {
+        id: note.id,
+        isNoteDoc: true,
+        noteId: note.id,
+        title: note.title || t('Без названия'),
+        body: note.body || '',
+        ast,
+        pmJson: note.pmJson || null,
+        bookmarks: Array.isArray(note.bookmarks) ? note.bookmarks : [],
+        locked: false,
+        createdAt: note.createdAt || Date.now(),
+        updatedAt: note.updatedAt || Date.now(),
+        docType: 'document',
+        folderId: null,
+      };
+      this.activeNoteDocs.set(id, doc);
+    } else {
+      doc.title = note.title || t('Без названия');
+      if (note.bookmarks) doc.bookmarks = note.bookmarks;
+    }
+    return doc;
+  }
+
+  isNoteDoc(docOrId) {
+    if (!docOrId) return false;
+    if (typeof docOrId === 'object') return !!docOrId.isNoteDoc;
+    return !!this.activeNoteDocs?.has(docOrId) || (this.state.lore?.notes || []).some((item) => item.id === docOrId);
+  }
+
+  openNoteAsDocument(noteId, paneId = this.state.workspace?.focusedPaneId || 'primary') {
+    const note = (this.state.lore?.notes || []).find((item) => item.id === noteId);
+    if (!note) return;
+    this.saveActiveDoc({ silent: true });
+    this.clearSuggestionIfStale();
+    const noteDoc = this.getNoteDoc(noteId);
+    if (!noteDoc) return;
+    const existingPaneId = this.paneIdForOpenDoc(noteDoc.id);
+    if (existingPaneId && this.state.workspace?.mode === 'split') {
+      if (existingPaneId !== paneId) {
+        this.setFocusedPane(existingPaneId);
+        this.toast(t('Запись уже открыта в другой области.'));
+        return;
+      }
+    }
+    const kbModal = document.getElementById('kb-modal');
+    if (kbModal) this.closeOverlay(kbModal);
+    if (this.isMobileLayout()) this.closeMobileToEditor();
+    this.openInPane(paneId, { type: 'document', docId: noteDoc.id, isNoteDoc: true });
+    this.state.activeDocId = noteDoc.id;
+    this.updateActiveDocHighlight();
+    this.renderNotes();
+    this.drawSentiment();
+    this.renderReviewNavigator();
+    this.updateReviewHighlights();
+    this.toast(t('Запись открыта для редактирования.'));
+  }
+
   getPane(paneId = this.state.workspace?.focusedPaneId || 'primary') {
     return this.state.workspace?.panes?.[paneId] || null;
   }
@@ -1221,13 +1286,13 @@ class NocturneWriter {
 
   getDocForPane(paneId = this.state.workspace?.focusedPaneId || 'primary') {
     const pane = this.getPane(paneId);
-    return pane?.type === 'document' ? this.state.docs.find((doc) => doc.id === pane.docId) || null : null;
+    return pane?.type === 'document' ? (this.state.docs.find((doc) => doc.id === pane.docId) || (pane.docId ? this.getNoteDoc(pane.docId) : null) || null) : null;
   }
 
   getFocusedDoc() {
     const focused = this.getDocForPane(this.state.workspace?.focusedPaneId || 'primary');
     if (focused) return focused;
-    return this.getDocForPane('primary') || this.state.docs.find((doc) => doc.id === this.state.activeDocId) || null;
+    return this.getDocForPane('primary') || this.state.docs.find((doc) => doc.id === this.state.activeDocId) || (this.state.activeDocId ? this.getNoteDoc(this.state.activeDocId) : null) || null;
   }
 
   getFocusedEditable() {
@@ -1714,7 +1779,7 @@ class NocturneWriter {
       return;
     }
     clearTimeout(paneEl.__paneCloseTimer); paneEl.__paneCloseTimer = null; paneEl.inert = false;
-    const docForPane = pane?.docId ? this.state.docs.find(d => d.id === pane.docId) : null;
+    const docForPane = pane?.docId ? (this.state.docs.find(d => d.id === pane.docId) || this.getNoteDoc(pane.docId)) : null;
     const rev = docForPane ? this.ensureDocRenderRevision(docForPane) : 0;
     const paneConfigStr = `${ws.mode}:${ws.focusedPaneId}:${JSON.stringify(pane)}:rev-${rev}`;
     const isDocumentOrKb = pane?.type === 'document' || pane?.type === 'kb-tab';
@@ -1818,7 +1883,7 @@ class NocturneWriter {
 
   paneTitle(pane) {
     if (!pane?.type) return t('Пустая область');
-    if (pane.type === 'document') return this.state.docs.find((doc) => doc.id === pane.docId)?.title || t('Документ');
+    if (pane.type === 'document') return this.state.docs.find((doc) => doc.id === pane.docId)?.title || this.getNoteDoc(pane.docId)?.title || t('Документ');
     if (pane.type === 'kb-tab') return { characters: t('Персонажи'), locations: t('Локации'), timeline: t('Таймлайн'), notes: t('Записи'), search: t('Поиск в базе знаний') }[pane.kbTab] || t('База знаний');
     
     let list;
@@ -1836,7 +1901,10 @@ class NocturneWriter {
 
   paneKindLabel(pane) {
     if (!pane?.type) return 'Split-screen';
-    if (pane.type === 'document') return t('Документ');
+    if (pane.type === 'document') {
+      const doc = this.getDocForPane(pane.id) || this.getNoteDoc(pane.docId);
+      return doc?.isNoteDoc ? t('Запись') : t('Документ');
+    }
     if (pane.type === 'kb-tab') return t('База знаний');
     const rawType = pane.entityType;
     if (rawType === 'location' || rawType === 'locations') return t('Локация');
@@ -4380,6 +4448,16 @@ class NocturneWriter {
       if (button) this.openSecondaryPane({ type: `${button.dataset.entityKind}-detail`, entityType: button.dataset.entityKind, entityId: button.dataset.entityId });
       return;
     }
+    if (action === 'edit-note-as-doc') {
+      const button = event.target.closest('[data-lore-id]');
+      const noteId = button?.dataset.loreId;
+      if (noteId) {
+        const paneEl = button.closest('.workspace-pane');
+        const targetPaneId = paneEl?.dataset.paneId || (this.state.workspace?.mode === 'split' ? this.state.workspace.focusedPaneId : 'primary');
+        this.openNoteAsDocument(noteId, targetPaneId);
+      }
+      return;
+    }
     if (action === 'open-doc-right') {
       const target = event.target.closest('[data-ctx-doc], .doc-item[data-doc-id]');
       const docId = target?.dataset.ctxDoc || target?.dataset.docId;
@@ -4746,6 +4824,11 @@ class NocturneWriter {
       return true;
     };
     const map = {
+      'edit-note-as-doc': () => {
+        const button = event.target.closest('[data-lore-id]');
+        const noteId = button?.dataset.loreId;
+        if (noteId) this.openNoteAsDocument(noteId, 'primary');
+      },
       'mobile-tab-write': () => this.switchMobileTab('write'),
       'mobile-finish-editing': () => {
         document.activeElement?.blur?.();
@@ -10978,6 +11061,7 @@ class NocturneWriter {
       entityId: pane.entityId || null,
       kbTab: pane.kbTab || null,
       subtimelineParentId: pane.subtimelineParentId || null,
+      isNoteDoc: !!pane.isNoteDoc,
     };
   }
 
@@ -14318,6 +14402,20 @@ class NocturneWriter {
   async commitDocById(docId, options = {}) {
     if (this.resettingData || this.deletedDocIds?.has(docId)) return false;
     this.nocturneEditor?.syncDocFromEditorByDocId(docId);
+    const noteDoc = this.getNoteDoc(docId);
+    if (noteDoc) {
+      const note = (this.state.lore?.notes || []).find((item) => item.id === noteDoc.noteId || item.id === docId);
+      if (!note) return false;
+      this.setSaveStatus('saving', docId);
+      note.ast = noteDoc.ast;
+      note.pmJson = noteDoc.pmJson;
+      note.body = plainTextFromTiptapJson(noteDoc.pmJson) || docText(noteDoc.ast);
+      note.updatedAt = Date.now();
+      await this.saveLore();
+      this.setSaveStatus('saved', docId);
+      if (!options.silent) this.toast(t('Запись сохранена.'));
+      return true;
+    }
     const doc = this.state.docs.find((item) => item.id === docId);
     if (!doc || doc.locked) return;
     if (!await this.bookmarks.prepareOwner('doc', doc.id)) return false;
@@ -16875,7 +16973,7 @@ class NocturneWriter {
     const note = this.state.lore.notes.find(item => item.id === anchor.dataset.loreId);
     if (!note) return;
     this.noteActionsAnchor = anchor;
-    const actions = [['toggle-note-completed', note.completed ? 'bx-undo' : 'bx-check-double', note.completed ? t('Вернуть в работу') : t('Отметить исполненной')], ['clean-note', 'reaper-icon', t('Чистильщик™')], ['dump-single-entity', 'bx-download', t('Экспорт записи')], ['delete-lore', 'bx-trash', t('Удалить запись')]];
+    const actions = [['edit-note-as-doc', 'bx-file', t('Редактировать как документ')], ['toggle-note-completed', note.completed ? 'bx-undo' : 'bx-check-double', note.completed ? t('Вернуть в работу') : t('Отметить исполненной')], ['clean-note', 'reaper-icon', t('Чистильщик™')], ['dump-single-entity', 'bx-download', t('Экспорт записи')], ['delete-lore', 'bx-trash', t('Удалить запись')]];
     this.updateSurfaceHTML(this.floatingMenuElement('noteActions'), actions.map(([action, icon, label]) => `<button type="button" role="menuitem" class="floating-menu-item ${action === 'delete-lore' ? 'danger' : ''}" data-action="${action}" data-lore-type="notes" data-lore-id="${escapeHtml(note.id)}"><i class="${icon === 'reaper-icon' ? icon : `bx ${icon}`}" aria-hidden="true"></i><span>${label}</span></button>`).join(''), { animate: false });
     this.openFloatingMenu('noteActions');
   }
@@ -17546,6 +17644,7 @@ class NocturneWriter {
                 <button class="pill-btn" data-action="toggle-note-read-mode"><i class="bx bx-book-open"></i> Чтение</button>
                 <button class="pill-btn" data-action="dump-single-entity" data-lore-type="${type}" data-lore-id="${item.id}"><i class="bx bx-download"></i> Дамп карточки</button>
                 <button class="pill-btn" data-action="open-lore-side" data-entity-kind="${kind}" data-entity-id="${item.id}"><i class="bx bx-dock-right"></i> Открыть справа</button>
+                <button class="pill-btn" data-action="edit-note-as-doc" data-lore-id="${item.id}"><i class="bx bx-file"></i> Редактировать как документ</button>
               </div>
             </div>
           </header>
@@ -19529,7 +19628,19 @@ class NocturneWriter {
         } finally { delete form.dataset.renamePending; }
         return;
       }
-      if (id) Object.assign(item, next);
+      if (id) {
+        Object.assign(item, next);
+        if (type === 'notes' && this.activeNoteDocs?.has(id)) {
+          const cachedDoc = this.activeNoteDocs.get(id);
+          cachedDoc.title = next.title;
+          if (cachedDoc.body !== next.body) {
+            cachedDoc.body = next.body;
+            cachedDoc.ast = textToLegacyAst(next.body);
+            delete cachedDoc.pmJson;
+            this.nocturneEditor?.applyDocumentContent(cachedDoc, { ast: cachedDoc.ast });
+          }
+        }
+      }
       else {
         collection.push(next);
         this.state.kbSearch = '';
@@ -19709,6 +19820,15 @@ class NocturneWriter {
     if (type === 'characters') await this.deleteFloatingNotesForLink('character', id);
     if (type === 'locations') await this.deleteFloatingNotesForLink('location', id);
     if (type === 'notes') {
+      this.activeNoteDocs?.delete(id);
+      ['primary', 'secondary'].forEach((paneId) => {
+        const pane = this.getPane(paneId);
+        if (pane?.type === 'document' && pane.docId === id) {
+          const fallbackDoc = this.state.docs[0];
+          if (fallbackDoc) this.openInPane(paneId, { type: 'document', docId: fallbackDoc.id });
+          else Object.assign(pane, this.emptyPaneDescriptor(paneId));
+        }
+      });
       (this.state.lore.timeline || []).forEach(evt => {
         if (Array.isArray(evt.noteIds)) evt.noteIds = evt.noteIds.filter(nid => nid !== id);
         if (Array.isArray(evt.subEvents)) {

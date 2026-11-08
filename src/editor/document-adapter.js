@@ -127,3 +127,28 @@ function isBlockNode(node) {
 export function inlineTagNamesForMark(markType) {
   return INLINE_MARK_TAGS[markType] || [];
 }
+
+
+export function textToLegacyAst(text = '') {
+  const raw = String(text ?? '').replace(/\r\n/g, '\n').trim();
+  if (!raw) {
+    return {
+      type: 'doc',
+      blocks: [{ id: uid('block'), type: 'paragraph', align: 'left', html: '<br>' }],
+    };
+  }
+  const chunks = raw.includes('\n\n') ? raw.split(/\n{2,}/) : raw.split('\n');
+  const blocks = chunks.map((chunk) => {
+    const html = chunk.split('\n').map((l) => escapeHtml(l)).join('<br>') || '<br>';
+    return {
+      id: uid('block'),
+      type: 'paragraph',
+      align: 'left',
+      html,
+    };
+  });
+  return {
+    type: 'doc',
+    blocks: blocks.length ? blocks : [{ id: uid('block'), type: 'paragraph', align: 'left', html: '<br>' }],
+  };
+}

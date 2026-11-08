@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { ensureTiptapBlockIds, legacyAstToHtml, plainTextFromTiptapJson, tiptapJsonToLegacyAst } from '../src/editor/document-adapter.js';
+import { ensureTiptapBlockIds, legacyAstToHtml, plainTextFromTiptapJson, tiptapJsonToLegacyAst, textToLegacyAst } from '../src/editor/document-adapter.js';
 
 const legacy = {
   type: 'doc',
@@ -49,5 +49,24 @@ const structured = tiptapJsonToLegacyAst({ type: 'doc', content: [
 assert.match(legacyAstToHtml(structured), /<h3/);
 assert.match(legacyAstToHtml(structured), /First paragraph<\/p><p[^>]*>Second paragraph/);
 assert.match(legacyAstToHtml(structured), /<hr/);
+
+// textToLegacyAst tests
+const emptyAst = textToLegacyAst('');
+assert.equal(emptyAst.blocks.length, 1);
+assert.equal(emptyAst.blocks[0].html, '<br>');
+
+const singleLineAst = textToLegacyAst('Hello world');
+assert.equal(singleLineAst.blocks.length, 1);
+assert.equal(singleLineAst.blocks[0].html, 'Hello world');
+
+const multiLineAst = textToLegacyAst('Line 1\nLine 2');
+assert.equal(multiLineAst.blocks.length, 2);
+assert.equal(multiLineAst.blocks[0].html, 'Line 1');
+assert.equal(multiLineAst.blocks[1].html, 'Line 2');
+
+const paragraphAst = textToLegacyAst('Paragraph 1\n\nParagraph 2');
+assert.equal(paragraphAst.blocks.length, 2);
+assert.equal(paragraphAst.blocks[0].html, 'Paragraph 1');
+assert.equal(paragraphAst.blocks[1].html, 'Paragraph 2');
 
 console.log('editor adapter tests passed');
