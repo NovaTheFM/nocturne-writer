@@ -2382,6 +2382,14 @@ export const messages = {
     "Вийшли з режиму редагування запису.",
     "Exited note editing mode."
   ],
+  "Вернуться в базу знаний": [
+    "Повернутися до бази знань",
+    "Return to knowledge base"
+  ],
+  "Закрыть запись и вернуться в базу знаний": [
+    "Закрити запис і повернутися до бази знань",
+    "Close note and return to knowledge base"
+  ],
   "Описание": [
     "Опис",
     "Description"

@@ -211,10 +211,10 @@ export class CommandPalette {
       ...(doc?.isNoteDoc ? [{
         id: 'exit-note-doc',
         title: t('Закрыть запись'),
-        subtitle: t('Вернуться к рукописи'),
+        subtitle: t('Вернуться в базу знаний'),
         icon: 'bx-arrow-back',
         category: t('Команды'),
-        aliases: ['exit', 'close note', t('закрыть'), t('выйти')],
+        aliases: ['exit', 'close note', t('закрыть'), t('выйти'), t('база знаний')],
         run: () => app.exitNoteDoc(),
       }] : []),
       { id: 'ai-review', title: t('AI-проверка текущего документа'), subtitle: doc?.title || t('Нет активного документа'), icon: 'bx-check-shield', category: 'AI', enabled: !!doc, aliases: ['review', t('проверка'), 'proofread'], run: () => app.runAi('proofread') },

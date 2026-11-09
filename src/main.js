@@ -1270,6 +1270,20 @@ class NocturneWriter {
       }
     }
     const kbModal = document.getElementById('kb-modal');
+    const wasModalOpen = !this.isMobileLayout() && !!kbModal?.classList.contains('active');
+    const wasMobile = this.isMobileLayout();
+    const wasSidePane = this.state.workspace?.mode === 'split' && paneId === 'secondary';
+
+    this.noteDocReturnTarget = {
+      noteId,
+      paneId,
+      wasModalOpen,
+      wasMobile,
+      wasSidePane,
+      activeLoreDetail: this.state.activeLoreDetail ? { ...this.state.activeLoreDetail } : { type: 'notes', id: noteId },
+      previousDocId: this.lastActiveManuscriptDocId,
+    };
+
     if (kbModal) this.closeOverlay(kbModal);
     if (this.isMobileLayout()) this.closeMobileToEditor();
     this.openInPane(paneId, { type: 'document', docId: noteDoc.id, isNoteDoc: true });
@@ -1281,25 +1295,38 @@ class NocturneWriter {
     this.updateReviewHighlights();
     this.setSaveStatus('saved', noteDoc.id);
     this.renderSaveIndicator();
+    this.animatePaneContentRefresh([paneId]);
     this.toast(t('Запись открыта для редактирования.'));
   }
 
   async exitNoteDoc(paneId = this.state.workspace?.focusedPaneId || 'primary') {
     const pane = this.getPane(paneId);
     const noteDoc = this.getDocForPane(paneId);
+    const target = this.noteDocReturnTarget || {};
+    const noteId = noteDoc?.noteId || noteDoc?.id || target.noteId;
+
     if (noteDoc?.isNoteDoc) {
       await this.saveDocById(noteDoc.id, { silent: true });
     }
 
-    if (this.state.workspace?.mode === 'split' && paneId === 'secondary') {
-      this.closeSecondaryPane();
-      this.toast(t('Запись закрыта.'));
-      return;
-    }
-
-    let fallbackDocId = this.lastActiveManuscriptDocId;
+    let fallbackDocId = this.lastActiveManuscriptDocId || target.previousDocId;
     if (!fallbackDocId || !this.state.docs.some((d) => d.id === fallbackDocId)) {
       fallbackDocId = this.state.docs[0]?.id || null;
+    }
+
+    if (this.state.workspace?.mode === 'split' && (paneId === 'secondary' || target.wasSidePane)) {
+      if (noteId) {
+        this.openInPane('secondary', {
+          type: 'note-detail',
+          entityType: 'notes',
+          entityId: noteId,
+        });
+        this.animatePaneContentRefresh(['secondary']);
+      } else {
+        this.closeSecondaryPane();
+      }
+      this.toast(t('Запись сохранена.'));
+      return;
     }
 
     if (fallbackDocId) {
@@ -1319,10 +1346,43 @@ class NocturneWriter {
     }
 
     if (this.isMobileLayout()) {
-      this.renderMobileShell();
+      this.state.mobile.activeTab = 'lore';
+      this.state.mobile.kbTab = 'notes';
+      this.state.activeKbTab = 'notes';
+      if (noteId) {
+        this.state.activeLoreDetail = { type: 'notes', id: noteId };
+      }
+      this.state.kbReadMode = false;
+      this.switchMobileTab('lore');
+    } else {
+      this.state.activeKbTab = 'notes';
+      if (noteId) {
+        this.state.activeLoreDetail = { type: 'notes', id: noteId };
+      }
+      this.state.kbReadMode = false;
+      const modal = document.getElementById('kb-modal');
+      if (modal) {
+        this.kbTransitioning = true;
+        modal.classList.remove('motion-exiting');
+        clearTimeout(modal.__motionCloseTimer);
+        modal.removeAttribute('aria-hidden');
+        if (!modal.innerHTML.trim()) this.renderKb();
+        this.renderKb();
+        modal.classList.add('active');
+        const main = modal.querySelector('.kb-main');
+        if (main) {
+          main.scrollTop = 0;
+          if (!this.shouldReduceSurfaceMotion()) {
+            this.runMotion(main, [
+              { opacity: 0.35, transform: 'translateY(12px) scale(0.99)' },
+              { opacity: 1, transform: 'translateY(0) scale(1)' }
+            ], { channel: 'view', duration: 280, easing: 'cubic-bezier(.16, 1, .3, 1)' });
+          }
+        }
+      }
     }
 
-    this.toast(t('Вышли из режима редактирования записи.'));
+    this.toast(t('Запись сохранена.'));
   }
 
   getPane(paneId = this.state.workspace?.focusedPaneId || 'primary') {
@@ -1883,7 +1943,7 @@ class NocturneWriter {
     const isNote = pane?.isNoteDoc || (docForPane && docForPane.isNoteDoc);
     const actionButtons = [];
     if (isNote) {
-      actionButtons.push(ui`<button class="pill-btn exit-note-doc-btn" data-action="exit-note-doc" data-pane-id="${paneId}" title="Закрыть запись"><i class="bx bx-arrow-back"></i> <span>Закрыть запись</span></button>`);
+      actionButtons.push(ui`<button class="pill-btn exit-note-doc-btn" data-action="exit-note-doc" data-pane-id="${paneId}" title="${t('Закрыть запись и вернуться в базу знаний')}"><i class="bx bx-arrow-back"></i> <span>${t('Закрыть запись')}</span></button>`);
     }
     if (isSplit) {
       actionButtons.push(ui('<button class="btn-icon" data-action="swap-panes" title="Поменять области местами"><i class="bx bx-transfer-alt"></i></button>'));
@@ -2540,7 +2600,7 @@ class NocturneWriter {
         <div class="mobile-segmented mobile-work-modes" aria-label="Режим работы">${[['write', t('Письмо')], ['editor', t('Редактор')], ['finalization', t('Финализация')]].map(([mode, title]) => `<button data-review-mode="${mode}" class="${this.state.reviewMode === mode ? 'active' : ''}" aria-pressed="${this.state.reviewMode === mode}">${title}</button>`).join('')}</div>
         ${doc?.isNoteDoc ? ui`
           <h3>Запись</h3>
-          ${item('bx-arrow-back', t('Закрыть запись'), t('Вернуться к рукописи'), 'exit-note-doc')}
+          ${item('bx-arrow-back', t('Закрыть запись'), t('Вернуться в базу знаний'), 'exit-note-doc')}
         ` : ''}
         <h3>Документ</h3>
         ${item('bx-edit', t('Переименовать'), t('Название и описание главы'), 'edit-doc', `data-ctx-doc="${escapeHtml(doc?.id || '')}" ${disabled}`)}
@@ -14478,6 +14538,7 @@ class NocturneWriter {
       const note = (this.state.lore?.notes || []).find((item) => item.id === noteDoc.noteId || item.id === docId);
       if (!note) return false;
       this.setSaveStatus('saving', docId);
+      note.title = noteDoc.title || note.title;
       note.ast = noteDoc.ast;
       note.pmJson = noteDoc.pmJson;
       note.body = plainTextFromTiptapJson(noteDoc.pmJson) || docText(noteDoc.ast);
