@@ -1,0 +1,2298 @@
+{
+  "version": "1.2.2",
+  "productionCheckpoint": "9b9defc",
+  "generatedAt": "2026-11-13T08:05:36.816Z",
+  "baseCatalog": {
+    "count": 60,
+    "statuses": {
+      "PASS": 57,
+      "SKIP": 1,
+      "FAIL": 2
+    },
+    "checks": [
+      {
+        "id": "luna-docking",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T05-57-18-342Z",
+        "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149"
+      },
+      {
+        "id": "luna-polish",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T06-02-00-863Z",
+        "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149"
+      },
+      {
+        "id": "luna-practice-unit",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T06-02-00-863Z",
+        "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149"
+      },
+      {
+        "id": "luna-startup",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T06-02-00-863Z",
+        "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149"
+      },
+      {
+        "id": "luna-rig",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T06-02-00-863Z",
+        "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149"
+      },
+      {
+        "id": "luna-rig-unit",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T06-02-00-863Z",
+        "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149"
+      },
+      {
+        "id": "luna-rig-native",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T06-02-00-863Z",
+        "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149"
+      },
+      {
+        "id": "luna-tutorial",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T06-02-00-863Z",
+        "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149"
+      },
+      {
+        "id": "interface-language-unit",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T06-02-00-863Z",
+        "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149"
+      },
+      {
+        "id": "interface-language-ui",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T07-12-17-217Z",
+        "fingerprint": "6341ad4064290f4006f9bfec4c813d87c7f20e7b859a4d958cb1a97889f2d132"
+      },
+      {
+        "id": "language-page",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T06-02-00-863Z",
+        "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149"
+      },
+      {
+        "id": "editor-fonts",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T06-02-00-863Z",
+        "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149"
+      },
+      {
+        "id": "interface-fonts",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T06-02-00-863Z",
+        "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149"
+      },
+      {
+        "id": "interface-font-motion",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T06-02-00-863Z",
+        "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149"
+      },
+      {
+        "id": "syntax",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T07-46-23-185Z",
+        "fingerprint": "0a96d7ccf82221ffe7b77c14c67ce008caf420c9eb6578e1c5800f487b691ca5"
+      },
+      {
+        "id": "unit",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T06-02-00-863Z",
+        "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149"
+      },
+      {
+        "id": "smart-dictionary",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T07-12-17-217Z",
+        "fingerprint": "6341ad4064290f4006f9bfec4c813d87c7f20e7b859a4d958cb1a97889f2d132"
+      },
+      {
+        "id": "audit-data",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T06-02-00-863Z",
+        "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149"
+      },
+      {
+        "id": "audit-editor",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T06-02-00-863Z",
+        "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149"
+      },
+      {
+        "id": "audit-sync",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T06-02-00-863Z",
+        "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149"
+      },
+      {
+        "id": "audit-platform",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T06-02-00-863Z",
+        "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149"
+      },
+      {
+        "id": "pagination",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T07-46-23-185Z",
+        "fingerprint": "0a96d7ccf82221ffe7b77c14c67ce008caf420c9eb6578e1c5800f487b691ca5"
+      },
+      {
+        "id": "pagination-interaction",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T06-02-00-863Z",
+        "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149"
+      },
+      {
+        "id": "pagination-viewport",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T07-12-17-217Z",
+        "fingerprint": "6341ad4064290f4006f9bfec4c813d87c7f20e7b859a4d958cb1a97889f2d132"
+      },
+      {
+        "id": "pagination-performance",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T06-02-00-863Z",
+        "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149"
+      },
+      {
+        "id": "release-tools",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T06-02-00-863Z",
+        "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149"
+      },
+      {
+        "id": "editor-adapter",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T06-02-00-863Z",
+        "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149"
+      },
+      {
+        "id": "bookmark-model",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T06-02-00-863Z",
+        "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149"
+      },
+      {
+        "id": "bookmarks-ui",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T06-02-00-863Z",
+        "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149"
+      },
+      {
+        "id": "bookmarks-design",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T06-02-00-863Z",
+        "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149"
+      },
+      {
+        "id": "ai-context",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T06-02-00-863Z",
+        "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149"
+      },
+      {
+        "id": "workflow-model",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T06-02-00-863Z",
+        "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149"
+      },
+      {
+        "id": "questionnaire-workflow",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T06-02-00-863Z",
+        "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149"
+      },
+      {
+        "id": "interface-polish",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T06-02-00-863Z",
+        "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149"
+      },
+      {
+        "id": "reliability",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T06-02-00-863Z",
+        "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149"
+      },
+      {
+        "id": "workflow-tools",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T06-02-00-863Z",
+        "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149"
+      },
+      {
+        "id": "lan-integration",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T06-02-00-863Z",
+        "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149"
+      },
+      {
+        "id": "native-desktop",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T06-02-00-863Z",
+        "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149"
+      },
+      {
+        "id": "offline-assets",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T06-02-00-863Z",
+        "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149"
+      },
+      {
+        "id": "platform-contract",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T06-02-00-863Z",
+        "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149"
+      },
+      {
+        "id": "production-assets",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T06-02-00-863Z",
+        "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149"
+      },
+      {
+        "id": "desktop-smoke",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T06-02-00-863Z",
+        "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149"
+      },
+      {
+        "id": "responsive-ui",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T06-02-00-863Z",
+        "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149"
+      },
+      {
+        "id": "mobile-behavior",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T06-02-00-863Z",
+        "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149"
+      },
+      {
+        "id": "android-polish",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T07-12-17-217Z",
+        "fingerprint": "6341ad4064290f4006f9bfec4c813d87c7f20e7b859a4d958cb1a97889f2d132"
+      },
+      {
+        "id": "interface-revision",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T06-02-00-863Z",
+        "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149"
+      },
+      {
+        "id": "surface-motion",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T06-02-00-863Z",
+        "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149"
+      },
+      {
+        "id": "dropdown-motion",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T06-02-00-863Z",
+        "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149"
+      },
+      {
+        "id": "app-motion",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T07-12-17-217Z",
+        "fingerprint": "6341ad4064290f4006f9bfec4c813d87c7f20e7b859a4d958cb1a97889f2d132"
+      },
+      {
+        "id": "review-mode-ui",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T06-02-00-863Z",
+        "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149"
+      },
+      {
+        "id": "knowledge-search",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T07-12-17-217Z",
+        "fingerprint": "6341ad4064290f4006f9bfec4c813d87c7f20e7b859a4d958cb1a97889f2d132"
+      },
+      {
+        "id": "character-rename",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T06-02-00-863Z",
+        "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149"
+      },
+      {
+        "id": "name-inflections",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T06-02-00-863Z",
+        "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149"
+      },
+      {
+        "id": "settings-copy-report",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T06-02-00-863Z",
+        "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149"
+      },
+      {
+        "id": "tester-contract",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T07-12-17-217Z",
+        "fingerprint": "6341ad4064290f4006f9bfec4c813d87c7f20e7b859a4d958cb1a97889f2d132"
+      },
+      {
+        "id": "cross-platform-journey",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T07-12-17-217Z",
+        "fingerprint": "6341ad4064290f4006f9bfec4c813d87c7f20e7b859a4d958cb1a97889f2d132"
+      },
+      {
+        "id": "native-android",
+        "status": "SKIP",
+        "run": "release/qa/app-tester/2026-11-13T06-02-00-863Z",
+        "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149",
+        "reason": "Нет авторизованного online Android-устройства. Подключите тестовый телефон или загрузите эмулятор."
+      },
+      {
+        "id": "packaged-desktop",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T07-12-17-217Z",
+        "fingerprint": "6341ad4064290f4006f9bfec4c813d87c7f20e7b859a4d958cb1a97889f2d132"
+      },
+      {
+        "id": "android-artifact",
+        "status": "FAIL",
+        "run": "release/qa/app-tester/2026-11-13T06-02-00-863Z",
+        "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149"
+      },
+      {
+        "id": "desktop-artifact",
+        "status": "FAIL",
+        "run": "release/qa/app-tester/2026-11-13T06-02-00-863Z",
+        "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149"
+      }
+    ]
+  },
+  "additionalChecks": {
+    "count": 5,
+    "statuses": {
+      "FAIL": 2,
+      "PASS": 3
+    },
+    "checks": [
+      {
+        "id": "project-review-2026-11-12",
+        "status": "FAIL",
+        "run": "release/qa/app-tester/2026-11-13T07-46-23-185Z",
+        "fingerprint": "0a96d7ccf82221ffe7b77c14c67ce008caf420c9eb6578e1c5800f487b691ca5"
+      },
+      {
+        "id": "visual-fixes",
+        "status": "FAIL",
+        "run": "release/qa/app-tester/2026-11-13T07-46-23-185Z",
+        "fingerprint": "0a96d7ccf82221ffe7b77c14c67ce008caf420c9eb6578e1c5800f487b691ca5"
+      },
+      {
+        "id": "visual-controls-audit",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T07-12-17-217Z",
+        "fingerprint": "6341ad4064290f4006f9bfec4c813d87c7f20e7b859a4d958cb1a97889f2d132"
+      },
+      {
+        "id": "dictionary-underline",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T07-46-23-185Z",
+        "fingerprint": "0a96d7ccf82221ffe7b77c14c67ce008caf420c9eb6578e1c5800f487b691ca5"
+      },
+      {
+        "id": "motion-corrections",
+        "status": "PASS",
+        "run": "release/qa/app-tester/2026-11-13T07-58-14-866Z",
+        "fingerprint": "0a96d7ccf82221ffe7b77c14c67ce008caf420c9eb6578e1c5800f487b691ca5"
+      }
+    ]
+  },
+  "completedRuns": [
+    {
+      "path": "release/qa/app-tester/2026-11-13T06-02-00-863Z",
+      "status": "FAIL",
+      "counts": {
+        "PASS": 47,
+        "FAIL": 7,
+        "TIMEOUT": 5,
+        "SKIP": 1,
+        "CANCELLED": 0,
+        "FLAKY": 0,
+        "PENDING": 0,
+        "RUNNING": 0
+      },
+      "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149",
+      "sourceIntegrity": "PASS"
+    },
+    {
+      "path": "release/qa/app-tester/2026-11-13T07-12-17-217Z",
+      "status": "FAIL",
+      "counts": {
+        "PASS": 12,
+        "FAIL": 3,
+        "TIMEOUT": 0,
+        "SKIP": 0,
+        "CANCELLED": 0,
+        "FLAKY": 0,
+        "PENDING": 0,
+        "RUNNING": 0
+      },
+      "fingerprint": "6341ad4064290f4006f9bfec4c813d87c7f20e7b859a4d958cb1a97889f2d132",
+      "sourceIntegrity": "PASS"
+    },
+    {
+      "path": "release/qa/app-tester/2026-11-13T07-46-23-185Z",
+      "status": "FAIL",
+      "counts": {
+        "PASS": 4,
+        "FAIL": 2,
+        "TIMEOUT": 0,
+        "SKIP": 0,
+        "CANCELLED": 0,
+        "FLAKY": 0,
+        "PENDING": 0,
+        "RUNNING": 0
+      },
+      "fingerprint": "0a96d7ccf82221ffe7b77c14c67ce008caf420c9eb6578e1c5800f487b691ca5",
+      "sourceIntegrity": "PASS"
+    },
+    {
+      "path": "release/qa/app-tester/2026-11-13T07-58-14-866Z",
+      "status": "PASS",
+      "counts": {
+        "PASS": 2,
+        "FAIL": 0,
+        "TIMEOUT": 0,
+        "SKIP": 0,
+        "CANCELLED": 0,
+        "FLAKY": 0,
+        "PENDING": 0,
+        "RUNNING": 0
+      },
+      "fingerprint": "0a96d7ccf82221ffe7b77c14c67ce008caf420c9eb6578e1c5800f487b691ca5",
+      "sourceIntegrity": "PASS"
+    }
+  ],
+  "carriedCompletedCheck": {
+    "path": "release/qa/app-tester/2026-11-13T05-57-18-342Z",
+    "id": "luna-docking",
+    "status": "PASS",
+    "fingerprint": "4f4d62f493937e1d8d19f03944ec27e2c99b357258110c1a416cdfcab5651149",
+    "wholeRunUsed": false
+  },
+  "targetedFindings": {
+    "B01toB19": {
+      "result": "evidence-final/findings-results.json",
+      "statuses": {
+        "FAIL": 21,
+        "SKIP": 1
+      },
+      "manual": "B16"
+    },
+    "B20": {
+      "result": "evidence-final/keyboard-selection.json",
+      "visualChecks": {
+        "pass": 144,
+        "fail": 1
+      },
+      "keyboardRepeats": {
+        "pass": 24,
+        "fail": 1
+      }
+    }
+  },
+  "motion": {
+    "checks": 77,
+    "failures": 0
+  },
+  "observations": {
+    "counts": {
+      "actions": {
+        "observed": 82,
+        "notObserved": 166
+      },
+      "settings": {
+        "observed": 52,
+        "notObserved": 44
+      },
+      "commands": {
+        "observed": 6,
+        "notObserved": 3
+      },
+      "methods": {
+        "observed": 0,
+        "notObserved": 129
+      }
+    },
+    "notObserved": [
+      {
+        "kind": "actions",
+        "name": "accept-ai",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "add",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "add-notes",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "align-right",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "apply-ai-preset",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "cancel-e2e",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "center",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "choose-backup-directory",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "clean-all-notes",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "clear-all-characters",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "clear-all-docs",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "clear-all-kb",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "clear-all-locations",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "clear-all-notes",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "clear-all-timeline",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "close-ai",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "close-cleaner",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "close-command-palette",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "close-doc-search",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "close-floating-note",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "close-floating-notes-manager",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "close-luna-streak",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "close-notes",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "close-pane-subtimeline",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "close-settings",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "close-shortcuts",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "close-subtimeline",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "confirm-export-project-dump",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "confirm-export-project-dump-plaintext",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "confirm-replace-all",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "context-add-bookmark",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "context-add-typo-rule",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "context-add-word-to-lexicon",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "context-apply-typo-replacement",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "context-entity-detail",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "context-entity-edit",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "context-entity-note",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "context-entity-side",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "context-ignore-typo-word",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "context-review-comment",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "context-review-issue",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "context-review-suggestion",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "create-document-floating-note",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "create-global-floating-note",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "create-temporary-floating-note",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "custom-text",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "delete",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "delete-custom-persona",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "delete-custom-provider",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "delete-doc",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "delete-folder",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "delete-kb-project-inside",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "delete-selected",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "dictionary-disable-builtin",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "dictionary-edit",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "dictionary-enable-builtin",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "dictionary-export",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "dictionary-import",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "dictionary-override",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "dictionary-reset-override",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "down",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "dump-full-kb",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "dump-kb-characters",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "dump-kb-locations",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "dump-kb-notes",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "dump-kb-timeline",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "edit",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "edit-custom-persona",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "edit-custom-provider",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "edit-doc",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "edit-world-rules",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "exit-note-doc",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "export-doc-menu",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "export-docx",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "export-html",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "export-project-dump",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "focus-floating-note",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "formatting-toggle-rule",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "heading-2",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "heading-3",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "jump",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "manager",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "manual-snapshot",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "mobile-background-app",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "mobile-delete-bookmark",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "mobile-note-tool",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "mobile-save-notes",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "mobile-subtimeline-back",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "new-custom-persona",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "new-custom-provider",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "new-floating-note",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "new-folder",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "new-kb-project",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "new-lore-floating-note",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "new-subtimeline-event",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "note-checklist",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "note-divider",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "note-heading",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "note-toggle-check",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "open-compact-settings",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "open-entity-mentions",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "open-kb-right",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "open-lore-detail",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "open-lore-side",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "open-replace-window",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "open-shortcuts",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "open-subtimeline",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "open-sync-conflicts",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "open-sync-panel",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "preview-ai-context",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "quick-review-issue",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "quick-review-suggestion",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "quick-typo-rule",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "reject-ai",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "rename-floating-note",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "rename-folder",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "rename-kb-project",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "replace-all-preview",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "replace-current",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "replace-find-next",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "replace-project-dump",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "reset-accent",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "reset-data",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "reset-settings",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "review-accept",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "review-next",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "review-prev",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "review-reject",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "save-prompt-e2e",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "scope",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "scope-menu",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "search-mode-current",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "search-next",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "search-prev",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "search-settings",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "select-all",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "separator",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "set-accent-preset",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "show-history",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "show-whats-new",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "split-empty-left",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "split-empty-right",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "start",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "stop",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "string",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "swap-panes",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "sync-apply-merge",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "sync-clear-preview",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "sync-connect-device",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "sync-copy-info",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "sync-disconnect",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "sync-forget-device",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "sync-request-merge",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "sync-server-refresh-token",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "sync-toggle-autoreconnect",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "sync-toggle-manual",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "test-ai-connection",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "toggle-ai",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "toggle-card-view",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "toggle-floating-note-menu",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "toggle-floating-note-minimized",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "toggle-floating-note-pin",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "toggle-floating-notes-show-all",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "toggle-review-issue-menu",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "unlock-doc-screen",
+        "observed": false
+      },
+      {
+        "kind": "actions",
+        "name": "up",
+        "observed": false
+      },
+      {
+        "kind": "settings",
+        "name": "active",
+        "observed": false
+      },
+      {
+        "kind": "settings",
+        "name": "aiEndpoint",
+        "observed": false
+      },
+      {
+        "kind": "settings",
+        "name": "aiKey",
+        "observed": false
+      },
+      {
+        "kind": "settings",
+        "name": "aiModel",
+        "observed": false
+      },
+      {
+        "kind": "settings",
+        "name": "block",
+        "observed": false
+      },
+      {
+        "kind": "settings",
+        "name": "bookmarkBehavior",
+        "observed": false
+      },
+      {
+        "kind": "settings",
+        "name": "bookmarkConfirmDeletion",
+        "observed": false
+      },
+      {
+        "kind": "settings",
+        "name": "bookmarkConfirmTextDeletion",
+        "observed": false
+      },
+      {
+        "kind": "settings",
+        "name": "bookmarkCopyWithText",
+        "observed": false
+      },
+      {
+        "kind": "settings",
+        "name": "bookmarkDeletedText",
+        "observed": false
+      },
+      {
+        "kind": "settings",
+        "name": "bookmarkFollowText",
+        "observed": false
+      },
+      {
+        "kind": "settings",
+        "name": "bookmarkHighlight",
+        "observed": false
+      },
+      {
+        "kind": "settings",
+        "name": "bookmarkMode",
+        "observed": false
+      },
+      {
+        "kind": "settings",
+        "name": "bookmarkNavigation",
+        "observed": false
+      },
+      {
+        "kind": "settings",
+        "name": "bookmarkReopen",
+        "observed": false
+      },
+      {
+        "kind": "settings",
+        "name": "bookmarkSnapshots",
+        "observed": false
+      },
+      {
+        "kind": "settings",
+        "name": "bookmarkTitleLength",
+        "observed": false
+      },
+      {
+        "kind": "settings",
+        "name": "bookmarkVisibility",
+        "observed": false
+      },
+      {
+        "kind": "settings",
+        "name": "bookmarkWrap",
+        "observed": false
+      },
+      {
+        "kind": "settings",
+        "name": "breath",
+        "observed": false
+      },
+      {
+        "kind": "settings",
+        "name": "collapsed",
+        "observed": false
+      },
+      {
+        "kind": "settings",
+        "name": "compact",
+        "observed": false
+      },
+      {
+        "kind": "settings",
+        "name": "compactKbSidebar",
+        "observed": false
+      },
+      {
+        "kind": "settings",
+        "name": "compactNotes",
+        "observed": false
+      },
+      {
+        "kind": "settings",
+        "name": "compactPanels",
+        "observed": false
+      },
+      {
+        "kind": "settings",
+        "name": "compactSettings",
+        "observed": false
+      },
+      {
+        "kind": "settings",
+        "name": "compactToolbar",
+        "observed": false
+      },
+      {
+        "kind": "settings",
+        "name": "complete",
+        "observed": false
+      },
+      {
+        "kind": "settings",
+        "name": "current",
+        "observed": false
+      },
+      {
+        "kind": "settings",
+        "name": "disabled",
+        "observed": false
+      },
+      {
+        "kind": "settings",
+        "name": "gitVersioning",
+        "observed": false
+      },
+      {
+        "kind": "settings",
+        "name": "hidden",
+        "observed": false
+      },
+      {
+        "kind": "settings",
+        "name": "inactive",
+        "observed": false
+      },
+      {
+        "kind": "settings",
+        "name": "invalid",
+        "observed": false
+      },
+      {
+        "kind": "settings",
+        "name": "material",
+        "observed": false
+      },
+      {
+        "kind": "settings",
+        "name": "minimized",
+        "observed": false
+      },
+      {
+        "kind": "settings",
+        "name": "on",
+        "observed": false
+      },
+      {
+        "kind": "settings",
+        "name": "open",
+        "observed": false
+      },
+      {
+        "kind": "settings",
+        "name": "pinned",
+        "observed": false
+      },
+      {
+        "kind": "settings",
+        "name": "recording",
+        "observed": false
+      },
+      {
+        "kind": "settings",
+        "name": "selected",
+        "observed": false
+      },
+      {
+        "kind": "settings",
+        "name": "show",
+        "observed": false
+      },
+      {
+        "kind": "settings",
+        "name": "underline",
+        "observed": false
+      },
+      {
+        "kind": "settings",
+        "name": "zen",
+        "observed": false
+      },
+      {
+        "kind": "commands",
+        "name": "justifyCenter",
+        "observed": false
+      },
+      {
+        "kind": "commands",
+        "name": "justifyFull",
+        "observed": false
+      },
+      {
+        "kind": "commands",
+        "name": "justifyLeft",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "adaptLayout",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "addGlobalAttributes",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "addOptions",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "addProseMirrorPlugins",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "allowed",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "animate",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "applyDocumentContent",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "applyDocumentLocale",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "applyTypewriterScroll",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "atomicWrite",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "begin",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "beginWorkspaceResize",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "buildCommands",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "change",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "characterPreview",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "cleanupPreview",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "clear",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "clearAll",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "clearPreviewLayout",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "close",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "connect",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "constructor",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "copy",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "create",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "decodeRecord",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "delete",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "description",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "destroy",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "destroyMissing",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "detachTarget",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "disconnect",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "dispose",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "encodeRecord",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "endWorkspaceResize",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "enqueue",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "fail",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "finish",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "fitBesideSurface",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "flushVisualPages",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "focusTargets",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "get",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "getAll",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "getAllRaw",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "getByDocId",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "getByElement",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "getNoteDoc",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "getRaw",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "getState",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "goBack",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "groupedCommands",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "handleKeydown",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "handleMessage",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "handlePaginationGapPress",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "insertText",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "isNoteDoc",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "isOpen",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "isSelectionRendered",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "jump",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "layout",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "load",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "modalSurface",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "mount",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "moveSettings",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "moveSettingsAside",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "needed",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "next",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "open",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "paginationGapAtCoords",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "paletteQueryReady",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "ping",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "pinPose",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "placeCompanion",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "prepare",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "prepareCharacterPreview",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "prepareDocumentForm",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "prepareIfNeeded",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "put",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "rangeAtPaginationGap",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "react",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "read",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "render",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "renderResults",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "reset",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "resize",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "restoreView",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "restrictMotion",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "reveal",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "reviewTopic",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "run",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "runCommand",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "runSelected",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "scheduleVisualPages",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "seed",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "selectionRange",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "send",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "sendDatabaseState",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "sendSecure",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "setEditable",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "setHover",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "setProgress",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "setQuery",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "setSelectionFromRange",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "setStatus",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "setStatusText",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "settled",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "show",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "speak",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "start",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "startLoop",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "stopSpeaking",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "surfaceRect",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "sync",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "syncDocFromEditor",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "syncDocFromEditorByDocId",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "syncMotion",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "tick",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "toggle",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "topics",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "trackDocumentVersions",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "updateAnalysis",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "updateProgress",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "updateSpotlight",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "updateStats",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "updateTarget",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "upload",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "verifyAfterPair",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "visibleCommands",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "welcomeIfNeeded",
+        "observed": false
+      },
+      {
+        "kind": "methods",
+        "name": "write",
+        "observed": false
+      }
+    ]
+  },
+  "notSelectedChecks": [
+    "russian-infinitive-ambiguity",
+    "russian-context-live",
+    "russian-context-editor",
+    "russian-context-punctuation",
+    "language-quality-live",
+    "russian-rule-contract",
+    "russian-punctuation-editor",
+    "russian-punctuation",
+    "dictionary-menu-interaction",
+    "language-quality",
+    "language-quality-editor",
+    "language-performance",
+    "smart-dictionary-provider-comparison",
+    "smart-dictionary-adversarial"
+  ],
+  "diagnosticScripts": [
+    {
+      "file": "scripts/test-audit-visual.mjs",
+      "reason": "Compares against a historical pre-redesign baseline; requires a separately reviewed visual reference."
+    },
+    {
+      "file": "scripts/test-pagination-visual.mjs",
+      "reason": "Compares against the historical pagination baseline; intentional current mobile changes alter appearance."
+    },
+    {
+      "file": "scripts/test-sound.mjs",
+      "reason": "Legacy diagnostic uses obsolete localStorage settings and removed UI selectors; it has no behavioral assertions."
+    },
+    {
+      "file": "scripts/test-scroll.mjs",
+      "reason": "Legacy diagnostic uses obsolete localStorage settings and removed UI selectors; scroll behavior is covered by current pagination/Android suites."
+    },
+    {
+      "file": "scripts/test-trace.mjs",
+      "reason": "Standalone image pixel inspection, without application behavior assertions or reliable failure status."
+    }
+  ],
+  "limitations": [
+    "Observation logs are not proof of correctness or full statement coverage.",
+    "No authorized online Android device; native Android is SKIP.",
+    "APK index.html and packaged desktop src/css/ui.css differ from current source.",
+    "Physical LAN, Android Share and system file pickers require separate device interaction.",
+    "The interrupted 12 November run has corrupt results and is excluded.",
+    "The first motion recording failed because old ffmpeg lacks row-mt; the completed rerun used existing imageio_ffmpeg FFmpeg7.1.",
+    "Confirmed app defects remain except the explicitly requested removal of hand-triggered Luna waves."
+  ],
+  "executionEnvironment": {
+    "browserChannel": "chrome",
+    "motionBrowser": "Playwright Chromium headless shell",
+    "trace": "off",
+    "motionEncoder": "Existing imageio_ffmpeg FFmpeg 7.1, libvpx-vp9 with row-mt"
+  }
+}

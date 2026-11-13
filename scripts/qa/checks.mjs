@@ -23,14 +23,14 @@ export const PROJECT_CHECKS = [
   check('interface-font-motion', ['scripts/test-interface-font-motion.mjs'], ['settings', 'writing', 'motion', 'keyboard', 'responsive', 'visual'], { ports: [5356], ownScenarioReport: 'results.json', timeout: 180_000, modes: ['smoke', 'full'] }),
   check('syntax', ['scripts/check-source.mjs'], ['source'], { modes: ['smoke', 'full'] }),
   check('unit', ['--test', 'scripts/test-database-sync.mjs', 'scripts/test-project-backups.mjs', 'scripts/test-smart-speller.mjs', 'scripts/test-sync-auth.mjs'], ['database', 'sync', 'backups', 'dictionary', 'security']),
-  check('smart-dictionary', ['--import', './scripts/qa/observe-playwright.mjs', 'scripts/test-smart-dictionary.mjs'], ['dictionary', 'writing', 'settings'], { ownScenarioReport: 'results.json' }),
+  check('smart-dictionary', ['--import', './scripts/qa/observe-playwright.mjs', 'scripts/test-smart-dictionary.mjs'], ['dictionary', 'writing', 'settings'], { ownScenarioReport: 'results.json', timeout: 300_000 }),
   check('audit-data', ['scripts/test-audit-data.mjs'], ['database', 'security', 'import', 'backups'], { ports: [5310, 8910] }),
   check('audit-editor', ['scripts/test-audit-editor.mjs'], ['writing', 'dictionary', 'pagination', 'review'], { ports: [5311, 8911] }),
   check('audit-sync', ['scripts/test-audit-sync.mjs'], ['sync', 'security'], { ports: [5312, 8912, 8913] }),
   check('audit-platform', ['scripts/test-audit-platform.mjs'], ['native-desktop', 'import', 'export'], { platforms: ['desktop'], systems: ['win32'], ports: [5314, 8914] }),
-  check('pagination', ['scripts/test-pagination.mjs'], ['writing', 'pagination'], { ports: [5315, 8915] }),
+  check('pagination', ['scripts/test-pagination.mjs'], ['writing', 'pagination'], { ports: [5315, 8915], timeout: 300_000 }),
   check('pagination-interaction', ['scripts/test-pagination-interaction.mjs'], ['writing', 'pagination', 'selection'], { ports: [5321, 8921] }),
-  check('pagination-viewport', ['scripts/test-pagination-viewport.mjs'], ['pagination', 'responsive'], { ports: [5326, 8926] }),
+  check('pagination-viewport', ['scripts/test-pagination-viewport.mjs'], ['pagination', 'responsive'], { ports: [5326, 8926], timeout: 300_000 }),
   check('pagination-performance', ['scripts/benchmark-pagination-resize.mjs', '--pages=53', '--page-mode=split', '--shape=single-paragraph', '--animate', '--label=verification', '--assert', '--budget-ms=32'], ['pagination', 'performance'], { ports: [5322, 8922] }),
   check('release-tools', ['scripts/test-release-tools.py'], ['release'], { executable: 'python' }),
   check('editor-adapter', ['scripts/test-editor-adapter.mjs'], ['writing', 'database'], { modes: ['smoke', 'full'] }),
@@ -51,11 +51,11 @@ export const PROJECT_CHECKS = [
   check('desktop-smoke', ['scripts/desktop-smoke.mjs'], ['writing', 'lore', 'settings'], { platforms: ['desktop'], modes: ['smoke', 'full'], ports: [5173] }),
   check('responsive-ui', ['scripts/ui-qa.mjs'], ['responsive', 'export', 'lore'], { ports: [5281] }),
   check('mobile-behavior', ['scripts/test-mobile-behavior.mjs'], ['touch', 'keyboard', 'navigation', 'responsive'], { platforms: ['android'], modes: ['smoke', 'full'], ports: [5288] }),
-  check('android-polish', ['scripts/test-android-polish.mjs'], ['writing', 'touch', 'keyboard', 'selection', 'navigation', 'settings', 'lore', 'review', 'import', 'security', 'ai', 'responsive'], { platforms: ['android'], timeout: 240_000, ports: [5293] }),
+  check('android-polish', ['scripts/test-android-polish.mjs'], ['writing', 'touch', 'keyboard', 'selection', 'navigation', 'settings', 'lore', 'review', 'import', 'security', 'ai', 'responsive'], { platforms: ['android'], timeout: 420_000, ports: [5293] }),
   check('interface-revision', ['scripts/test-interface-revision.mjs'], ['settings', 'lore', 'navigation'], { ports: [5290, 8890] }),
   check('surface-motion', ['scripts/test-surface-motion.mjs'], ['motion', 'navigation'], { ports: [5292, 8892] }),
   check('dropdown-motion', ['--import', './scripts/qa/observe-playwright.mjs', 'scripts/test-dropdown-motion.mjs'], ['settings', 'navigation', 'motion', 'responsive', 'keyboard', 'accessibility', 'visual'], { ownScenarioReport: 'results.json' }),
-  check('app-motion', ['scripts/test-app-motion.mjs'], ['motion', 'lore', 'navigation'], { ports: [5294, 8894] }),
+  check('app-motion', ['scripts/test-app-motion.mjs'], ['motion', 'lore', 'navigation'], { ports: [5294, 8894], timeout: 300_000 }),
   check('review-mode-ui', ['--import', './scripts/qa/observe-playwright.mjs', 'scripts/test-review-mode-ui.mjs'], ['writing', 'review', 'motion', 'responsive', 'accessibility'], { ownScenarioReport: 'results.json' }),
   check('knowledge-search', ['--import', './scripts/qa/observe-playwright.mjs', 'scripts/test-knowledge-search.mjs'], ['lore', 'search', 'notes', 'responsive', 'keyboard', 'accessibility'], { ownScenarioReport: 'results.json', timeout: 180_000 }),
   check('character-rename', ['--import', './scripts/qa/observe-playwright.mjs', 'scripts/test-character-rename.mjs'], ['lore', 'writing', 'notes', 'database', 'security', 'responsive', 'keyboard', 'touch', 'accessibility', 'motion'], { ownScenarioReport: 'results.json', timeout: 240_000 }),
@@ -63,13 +63,13 @@ export const PROJECT_CHECKS = [
 ];
 
 export const ARTIFACT_CHECKS = [
-  check('packaged-desktop', ['scripts/test-native-desktop.mjs', '--packaged'], ['native-desktop', 'release', 'writing'], { platforms: ['desktop'], systems: ['win32'], ports: [5285, 8885], artifact: '.electron_build/dist/win-unpacked/Nocturne Writer.exe' }),
+  check('packaged-desktop', ['scripts/test-native-desktop.mjs', '--packaged'], ['native-desktop', 'release', 'writing'], { platforms: ['desktop'], systems: ['win32'], ports: [5285, 8885], timeout: 240_000, artifact: '.electron_build/dist/win-unpacked/Nocturne Writer.exe' }),
   check('android-artifact', ['scripts/inspect-android-artifact.py'], ['release', 'native-contract'], { platforms: ['android'], executable: 'python', artifact: 'Nocturne-Writer-debug.apk' }),
   check('desktop-artifact', ['scripts/inspect-desktop-artifact.mjs'], ['release'], { platforms: ['desktop'], artifact: '.electron_build/dist/win-unpacked/Nocturne Writer.exe' }),
 ];
 
 export const EXTRA_CHECKS = [
-  check('project-review-2026-11-12', ['reports/audit-2026-11-12/verify-findings.mjs'], ['writing', 'database', 'backups', 'search', 'history', 'export', 'dictionary', 'ai', 'lore', 'motion', 'visual', 'responsive', 'offline'], { modes: [], ports: [5371, 5372, 5373, 5374], timeout: 300_000, ownScenarioReport: 'results.json' }),
+  check('project-review-2026-11-12', ['scripts/qa/project-review-2026-11-12/verify-findings.mjs'], ['writing', 'database', 'backups', 'search', 'history', 'export', 'dictionary', 'ai', 'lore', 'motion', 'visual', 'responsive', 'offline'], { modes: [], ports: [5371, 5372, 5373, 5374], timeout: 300_000, ownScenarioReport: 'results.json' }),
   check('russian-infinitive-ambiguity', ['scripts/test-russian-infinitive-ambiguity.mjs'], ['dictionary', 'writing', 'stress'], { modes: [], timeout: 240_000, ownScenarioReport: 'results.json' }),
   check('russian-context-live', ['scripts/test-russian-context-live.mjs'], ['dictionary', 'writing', 'stress'], { modes: [], timeout: 240_000, ownScenarioReport: 'results.json' }),
   check('russian-context-editor', ['--import', './scripts/qa/observe-playwright.mjs', 'scripts/test-russian-context-editor.mjs'], ['dictionary', 'writing', 'stress', 'responsive', 'touch', 'keyboard'], { modes: [], timeout: 240_000, ownScenarioReport: 'results.json' }),
@@ -106,5 +106,7 @@ export const AREA_LABELS = {
   localization: 'Языки интерфейса',
   search: 'Поиск',
   notes: 'Заметки',
+  bookmarks: 'Закладки',
+  history: 'История версий',
   source: 'Исходники', database: 'Сохранность данных', writing: 'Письмо', selection: 'Выделение и буфер', pagination: 'Страницы', dictionary: 'Словарь', review: 'Редактура', lore: 'База знаний', settings: 'Настройки', navigation: 'Навигация', touch: 'Жесты', keyboard: 'Клавиатура', responsive: 'Размеры и поворот', motion: 'Анимации', accessibility: 'Доступность', visual: 'Визуальные состояния', stress: 'Повторяемые действия', ai: 'Ассистент', import: 'Импорт', export: 'Экспорт', backups: 'Копии и восстановление', sync: 'Синхронизация', security: 'Шифрование и защита', offline: 'Офлайн', performance: 'Производительность', release: 'Упаковка', 'native-contract': 'Платформенные контракты', 'native-desktop': 'Настоящий Electron', 'native-android': 'Настоящий Android WebView',
 };

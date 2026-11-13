@@ -1,0 +1,471 @@
+[
+  {
+    "name": "B01: form edits survive reopening in the rich editor",
+    "status": "FAIL",
+    "error": "{\"body\":\"НОВЫЙ текст из формы.\",\"editorText\":\"СТАРЫЙ текст.\"}",
+    "evidence": {
+      "body": "НОВЫЙ текст из формы.",
+      "editorText": "СТАРЫЙ текст."
+    }
+  },
+  {
+    "name": "B02: an open note remains saveable after a world switch",
+    "status": "FAIL",
+    "error": "{\"activeLore\":\"audit-other-world\",\"editorText\":\" НОВАЯ ФРАЗА ПОСЛЕ СМЕНЫ МИРА.СТАРЫЙ текст.\",\"storedBody\":\"СТАРЫЙ текст.\",\"originalBody\":\"СТАРЫЙ текст.\"}",
+    "evidence": {
+      "activeLore": "audit-other-world",
+      "editorText": " НОВАЯ ФРАЗА ПОСЛЕ СМЕНЫ МИРА.СТАРЫЙ текст.",
+      "storedBody": "СТАРЫЙ текст.",
+      "originalBody": "СТАРЫЙ текст."
+    }
+  },
+  {
+    "name": "B03: two tab edits retain both characters or preserve a conflict",
+    "status": "FAIL",
+    "error": "{\"names\":[\"Бета\"],\"conflicts\":[],\"trash\":[]}",
+    "evidence": {
+      "names": [
+        "Бета"
+      ],
+      "conflicts": [],
+      "trash": []
+    }
+  },
+  {
+    "name": "B04: a project copy contains the current rich note text",
+    "status": "FAIL",
+    "error": "{\"editor\":\"НОВЫЙ ТЕКСТ ДЛЯ КОПИИ\",\"exported\":\"ПРЕЖНИЙ ТЕКСТ\"}",
+    "evidence": {
+      "editor": "НОВЫЙ ТЕКСТ ДЛЯ КОПИИ",
+      "exported": "ПРЕЖНИЙ ТЕКСТ"
+    }
+  },
+  {
+    "name": "B05: search stays available in a note document",
+    "status": "FAIL",
+    "error": "{\"session\":null,\"panelActive\":false,\"activeDoc\":\"audit-note\"}",
+    "evidence": {
+      "session": null,
+      "panelActive": false,
+      "activeDoc": "audit-note"
+    }
+  },
+  {
+    "name": "B06: replace finds the word in a note without throwing",
+    "status": "FAIL",
+    "error": "{\"matches\":0,\"text\":\"\\n\\nИсходный текст записи.\\n\\n\",\"summary\":\"Введите текст для поиска.\",\"pageerror\":\"Cannot read properties of undefined (reading 'docType')\"}",
+    "evidence": {
+      "matches": 0,
+      "text": "\n\nИсходный текст записи.\n\n",
+      "summary": "Введите текст для поиска.",
+      "pageerror": "Cannot read properties of undefined (reading 'docType')"
+    }
+  },
+  {
+    "name": "B07: a note editor can create a bookmark",
+    "status": "FAIL",
+    "error": "{\"source\":null,\"count\":0,\"toast\":\"Запись открыта для редактирования.\"}",
+    "evidence": {
+      "source": null,
+      "count": 0,
+      "toast": "Запись открыта для редактирования."
+    }
+  },
+  {
+    "name": "B08: a saved note version is accessible in history",
+    "status": "FAIL",
+    "error": "{\"snapshots\":1,\"modal\":false,\"toast\":\"Откройте доступную главу для просмотра истории.\"}",
+    "evidence": {
+      "snapshots": 1,
+      "modal": false,
+      "toast": "Откройте доступную главу для просмотра истории."
+    }
+  },
+  {
+    "name": "B09: the active note can use the common DOCX export",
+    "status": "FAIL",
+    "error": "{\"exported\":false,\"toast\":\"Документ не найден.\"}",
+    "evidence": {
+      "exported": false,
+      "toast": "Документ не найден."
+    }
+  },
+  {
+    "name": "B09: the card DOCX export retains saved bold and italic marks",
+    "status": "FAIL",
+    "error": "{\"source\":{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"attrs\":{\"textAlign\":null,\"blockId\":\"block-mua1kyt-mweoeez3\",\"blockOrder\":0},\"content\":[{\"type\":\"text\",\"marks\":[{\"type\":\"bold\"}],\"text\":\"СТАРЫЙ\"},{\"type\":\"text\",\"text\":\" \"},{\"type\":\"text\",\"marks\":[{\"type\":\"italic\"}],\"text\":\"текст.\"}]}]},\"body\":\"СТАРЫЙ текст.\",\"filename\":\"rich-note.docx\",\"mime\":\"\",\"bytes\":2772,\"containsText\":true,\"boldRun\":false,\"italicRun\":false}",
+    "evidence": {
+      "source": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "textAlign": null,
+              "blockId": "block-mua1kyt-mweoeez3",
+              "blockOrder": 0
+            },
+            "content": [
+              {
+                "type": "text",
+                "marks": [
+                  {
+                    "type": "bold"
+                  }
+                ],
+                "text": "СТАРЫЙ"
+              },
+              {
+                "type": "text",
+                "text": " "
+              },
+              {
+                "type": "text",
+                "marks": [
+                  {
+                    "type": "italic"
+                  }
+                ],
+                "text": "текст."
+              }
+            ]
+          }
+        ]
+      },
+      "body": "СТАРЫЙ текст.",
+      "filename": "rich-note.docx",
+      "mime": "",
+      "bytes": 2772,
+      "containsText": true,
+      "boldRun": false,
+      "italicRun": false
+    }
+  },
+  {
+    "name": "B10: accepting a note suggestion changes its text",
+    "status": "FAIL",
+    "error": "{\"inserted\":true,\"target\":true,\"before\":\"\\n\\nИсходный текст записи.\\n\\n\",\"after\":\"\\n\\nИсходный текст записи.\\n\\n\",\"suggestionRemains\":true}",
+    "evidence": {
+      "inserted": true,
+      "target": true,
+      "before": "\n\nИсходный текст записи.\n\n",
+      "after": "\n\nИсходный текст записи.\n\n",
+      "suggestionRemains": true
+    }
+  },
+  {
+    "name": "B11: an offered note spelling correction applies",
+    "status": "FAIL",
+    "error": "{\"match\":{\"id\":\"typo-match-ez94uau-mweoewi1\",\"docId\":\"dump-note\",\"paneId\":\"primary\",\"blockId\":\"block-2n6qgv1-mweoewhy\",\"startOffset\":0,\"endOffset\":5,\"rawText\":\"сдесь\",\"normalizedText\":\"сдесь\",\"ruleId\":\"builtin-сдесь\",\"builtinKey\":\"сдесь\",\"correct\":\"здесь\",\"label\":\"Частая ошибка\",\"source\":\"exact\",\"smartConfidence\":null},\"before\":\"сдесь слово\",\"after\":\"сдесь слово\",\"applied\":false}",
+    "evidence": {
+      "match": {
+        "id": "typo-match-ez94uau-mweoewi1",
+        "docId": "dump-note",
+        "paneId": "primary",
+        "blockId": "block-2n6qgv1-mweoewhy",
+        "startOffset": 0,
+        "endOffset": 5,
+        "rawText": "сдесь",
+        "normalizedText": "сдесь",
+        "ruleId": "builtin-сдесь",
+        "builtinKey": "сдесь",
+        "correct": "здесь",
+        "label": "Частая ошибка",
+        "source": "exact",
+        "smartConfidence": null
+      },
+      "before": "сдесь слово",
+      "after": "сдесь слово",
+      "applied": false
+    }
+  },
+  {
+    "name": "B12: manuscripts have no note exit control",
+    "status": "FAIL",
+    "error": "{\"pane\":{\"id\":\"primary\",\"type\":\"document\",\"docId\":\"doc-s0einmu-mweoed98\",\"entityType\":null,\"entityId\":null,\"kbTab\":null,\"subtimelineParentId\":null,\"readMode\":false,\"isNoteDoc\":true},\"docIsNote\":false,\"closeNoteButtons\":1}",
+    "evidence": {
+      "pane": {
+        "id": "primary",
+        "type": "document",
+        "docId": "doc-s0einmu-mweoed98",
+        "entityType": null,
+        "entityId": null,
+        "kbTab": null,
+        "subtimelineParentId": null,
+        "readMode": false,
+        "isNoteDoc": true
+      },
+      "docIsNote": false,
+      "closeNoteButtons": 1
+    }
+  },
+  {
+    "name": "B13: deleting the sole note disposes its editor",
+    "status": "FAIL",
+    "error": "{\"pane\":{\"id\":\"primary\",\"type\":null,\"docId\":null,\"entityType\":null,\"entityId\":null,\"kbTab\":null,\"subtimelineParentId\":null,\"isNoteDoc\":true,\"readMode\":false},\"editorPresent\":true,\"editorText\":\" НОВАЯ ФРАЗА ПОСЛЕ СМЕНЫ МИРА.СТАРЫЙ текст.\",\"recordPresent\":false}",
+    "evidence": {
+      "pane": {
+        "id": "primary",
+        "type": null,
+        "docId": null,
+        "entityType": null,
+        "entityId": null,
+        "kbTab": null,
+        "subtimelineParentId": null,
+        "isNoteDoc": true,
+        "readMode": false
+      },
+      "editorPresent": true,
+      "editorText": " НОВАЯ ФРАЗА ПОСЛЕ СМЕНЫ МИРА.СТАРЫЙ текст.",
+      "recordPresent": false
+    }
+  },
+  {
+    "name": "B14: missing WebGL leaves a route to language choice or writing",
+    "status": "FAIL",
+    "error": "{\"startupReady\":false,\"preloaderVisible\":true,\"retry\":\"Load Luna again\",\"tutorialVisible\":false,\"languageVisible\":false,\"visibleButtons\":[\"Load Luna again\"]}",
+    "evidence": {
+      "startupReady": false,
+      "preloaderVisible": true,
+      "retry": "Load Luna again",
+      "tutorialVisible": false,
+      "languageVisible": false,
+      "visibleButtons": [
+        "Load Luna again"
+      ]
+    }
+  },
+  {
+    "name": "B15: tutorial controls fit the speech bubble at 320x740",
+    "status": "FAIL",
+    "error": "{\"dialog\":{\"x\":24,\"y\":205,\"width\":154,\"height\":299.65625,\"top\":205,\"right\":178,\"bottom\":504.65625,\"left\":24},\"controls\":[{\"label\":\"Пропустить обучение\",\"rect\":{\"x\":34,\"y\":391.65625,\"width\":126,\"height\":44,\"top\":391.65625,\"right\":160,\"bottom\":435.65625,\"left\":34},\"overflow\":false},{\"label\":\"\",\"rect\":{\"x\":-24.78125,\"y\":442.65625,\"width\":44,\"height\":44,\"top\":442.65625,\"right\":19.21875,\"bottom\":486.65625,\"left\":-24.78125},\"overflow\":true},{\"label\":\"Начать писать\",\"rect\":{\"x\":27.21875,\"y\":442.65625,\"width\":132.78125,\"height\":44,\"top\":442.65625,\"right\":160,\"bottom\":486.65625,\"left\":27.21875},\"overflow\":false}],\"viewport\":{\"width\":320,\"height\":740},\"dialogScrollWidth\":152,\"clientWidth\":152,\"pageOverflow\":0}",
+    "evidence": {
+      "dialog": {
+        "x": 24,
+        "y": 205,
+        "width": 154,
+        "height": 299.65625,
+        "top": 205,
+        "right": 178,
+        "bottom": 504.65625,
+        "left": 24
+      },
+      "controls": [
+        {
+          "label": "Пропустить обучение",
+          "rect": {
+            "x": 34,
+            "y": 391.65625,
+            "width": 126,
+            "height": 44,
+            "top": 391.65625,
+            "right": 160,
+            "bottom": 435.65625,
+            "left": 34
+          },
+          "overflow": false
+        },
+        {
+          "label": "",
+          "rect": {
+            "x": -24.78125,
+            "y": 442.65625,
+            "width": 44,
+            "height": 44,
+            "top": 442.65625,
+            "right": 19.21875,
+            "bottom": 486.65625,
+            "left": -24.78125
+          },
+          "overflow": true
+        },
+        {
+          "label": "Начать писать",
+          "rect": {
+            "x": 27.21875,
+            "y": 442.65625,
+            "width": 132.78125,
+            "height": 44,
+            "top": 442.65625,
+            "right": 160,
+            "bottom": 486.65625,
+            "left": 27.21875
+          },
+          "overflow": false
+        }
+      ],
+      "viewport": {
+        "width": 320,
+        "height": 740
+      },
+      "dialogScrollWidth": 152,
+      "clientWidth": 152,
+      "pageOverflow": 0
+    }
+  },
+  {
+    "name": "B15: tutorial controls fit the speech bubble at 360x640",
+    "status": "FAIL",
+    "error": "{\"dialog\":{\"x\":24,\"y\":191,\"width\":194,\"height\":233.375,\"top\":191,\"right\":218,\"bottom\":424.375,\"left\":24},\"controls\":[{\"label\":\"Пропустить обучение\",\"rect\":{\"x\":70,\"y\":311.375,\"width\":130,\"height\":44,\"top\":311.375,\"right\":200,\"bottom\":355.375,\"left\":70},\"overflow\":false},{\"label\":\"\",\"rect\":{\"x\":15.21875,\"y\":362.375,\"width\":44,\"height\":44,\"top\":362.375,\"right\":59.21875,\"bottom\":406.375,\"left\":15.21875},\"overflow\":true},{\"label\":\"Начать писать\",\"rect\":{\"x\":67.21875,\"y\":362.375,\"width\":132.78125,\"height\":44,\"top\":362.375,\"right\":200,\"bottom\":406.375,\"left\":67.21875},\"overflow\":false}],\"viewport\":{\"width\":360,\"height\":640},\"dialogScrollWidth\":192,\"clientWidth\":192,\"pageOverflow\":0}",
+    "evidence": {
+      "dialog": {
+        "x": 24,
+        "y": 191,
+        "width": 194,
+        "height": 233.375,
+        "top": 191,
+        "right": 218,
+        "bottom": 424.375,
+        "left": 24
+      },
+      "controls": [
+        {
+          "label": "Пропустить обучение",
+          "rect": {
+            "x": 70,
+            "y": 311.375,
+            "width": 130,
+            "height": 44,
+            "top": 311.375,
+            "right": 200,
+            "bottom": 355.375,
+            "left": 70
+          },
+          "overflow": false
+        },
+        {
+          "label": "",
+          "rect": {
+            "x": 15.21875,
+            "y": 362.375,
+            "width": 44,
+            "height": 44,
+            "top": 362.375,
+            "right": 59.21875,
+            "bottom": 406.375,
+            "left": 15.21875
+          },
+          "overflow": true
+        },
+        {
+          "label": "Начать писать",
+          "rect": {
+            "x": 67.21875,
+            "y": 362.375,
+            "width": 132.78125,
+            "height": 44,
+            "top": 362.375,
+            "right": 200,
+            "bottom": 406.375,
+            "left": 67.21875
+          },
+          "overflow": false
+        }
+      ],
+      "viewport": {
+        "width": 360,
+        "height": 640
+      },
+      "dialogScrollWidth": 192,
+      "clientWidth": 192,
+      "pageOverflow": 0
+    }
+  },
+  {
+    "name": "B16: pose silhouette quality",
+    "status": "SKIP",
+    "reason": "Visual confirmation: inspect tutorial/pose-blend-0.5.png; a frame mixture is intentional in the current shader and has no independent artistic oracle."
+  },
+  {
+    "name": "B17: new tutorial controls transition at 1440px",
+    "status": "FAIL",
+    "error": "{\"width\":1440,\"firstBack\":{\"time\":228.20000000018626,\"step\":\"formatting\",\"progressLeft\":136.515625,\"backOpacity\":\"1\",\"animations\":[]},\"before\":{\"time\":214,\"step\":\"write\",\"progressLeft\":190.921875,\"backOpacity\":null,\"animations\":[]},\"largestProgressJump\":54.40625,\"animatedControlFrames\":0}",
+    "evidence": {
+      "width": 1440,
+      "firstBack": {
+        "time": 228.20000000018626,
+        "step": "formatting",
+        "progressLeft": 136.515625,
+        "backOpacity": "1",
+        "animations": []
+      },
+      "before": {
+        "time": 214,
+        "step": "write",
+        "progressLeft": 190.921875,
+        "backOpacity": null,
+        "animations": []
+      },
+      "largestProgressJump": 54.40625,
+      "animatedControlFrames": 0
+    }
+  },
+  {
+    "name": "B17: new tutorial controls transition at 390px",
+    "status": "FAIL",
+    "error": "{\"width\":390,\"firstBack\":{\"time\":257.5,\"step\":\"formatting\",\"progressLeft\":0,\"backOpacity\":\"1\",\"animations\":[]},\"before\":{\"time\":224.79999999981374,\"step\":\"write\",\"progressLeft\":54.921875,\"backOpacity\":null,\"animations\":[]},\"largestProgressJump\":54.921875,\"animatedControlFrames\":0}",
+    "evidence": {
+      "width": 390,
+      "firstBack": {
+        "time": 257.5,
+        "step": "formatting",
+        "progressLeft": 0,
+        "backOpacity": "1",
+        "animations": []
+      },
+      "before": {
+        "time": 224.79999999981374,
+        "step": "write",
+        "progressLeft": 54.921875,
+        "backOpacity": null,
+        "animations": []
+      },
+      "largestProgressJump": 54.921875,
+      "animatedControlFrames": 0
+    }
+  },
+  {
+    "name": "B18: live saving records a draft of the rich note",
+    "status": "FAIL",
+    "error": "{\"enabled\":true,\"editor\":\"ТЕКСТ ДЛЯ АВАРИЙНОГО ВОССТАНОВЛЕНИЯ\",\"draft\":null,\"stored\":\"сдесь слово\"}",
+    "evidence": {
+      "enabled": true,
+      "editor": "ТЕКСТ ДЛЯ АВАРИЙНОГО ВОССТАНОВЛЕНИЯ",
+      "draft": null,
+      "stored": "сдесь слово"
+    }
+  },
+  {
+    "name": "B19: all entity mentions are reachable in the mentions dialog",
+    "status": "FAIL",
+    "error": "{\"expected\":25,\"matches\":25,\"summary\":\"Персонаж · 25 упоминаний · 1 документов\",\"displayed\":18,\"showAll\":true,\"actions\":[\"\",\"open-search-result\",\"open-search-result\",\"open-search-result\",\"open-search-result\",\"open-search-result\",\"open-search-result\",\"open-search-result\",\"open-search-result\",\"open-search-result\",\"open-search-result\",\"open-search-result\",\"open-search-result\",\"open-search-result\",\"open-search-result\",\"open-search-result\",\"open-search-result\",\"open-search-result\",\"open-search-result\"]}",
+    "evidence": {
+      "expected": 25,
+      "matches": 25,
+      "summary": "Персонаж · 25 упоминаний · 1 документов",
+      "displayed": 18,
+      "showAll": true,
+      "actions": [
+        "",
+        "open-search-result",
+        "open-search-result",
+        "open-search-result",
+        "open-search-result",
+        "open-search-result",
+        "open-search-result",
+        "open-search-result",
+        "open-search-result",
+        "open-search-result",
+        "open-search-result",
+        "open-search-result",
+        "open-search-result",
+        "open-search-result",
+        "open-search-result",
+        "open-search-result",
+        "open-search-result",
+        "open-search-result",
+        "open-search-result"
+      ]
+    }
+  }
+]

@@ -63,8 +63,11 @@ async function exerciseSettings(page, actions) {
     const changed=await page.evaluate(async key=>{const a=window.nocturneApp;await a.persistSettings();return {value:a.state.settings[key],saved:(await a.db.get('settings','app')).value[key]};},key);
     assert.notEqual(changed.value,before,`Setting ${key} changes`);assert.deepEqual(changed.saved,changed.value,`Setting ${key} persists`);
     actions.push({kind:'setting-roundtrip',key});
-    await set(before);await page.evaluate(()=>window.nocturneApp.persistSettings());
+    await set(before);
+    await page.waitForFunction(({key,before})=>window.nocturneApp.state.settings[key]===before,{key,before});
+    await page.evaluate(()=>window.nocturneApp.persistSettings());
     assert.deepEqual(await page.evaluate(key=>window.nocturneApp.state.settings[key],key),before,`Setting ${key} restores`);
+    assert.deepEqual(await page.evaluate(async key=>(await window.nocturneApp.db.get('settings','app')).value[key],key),before,`Setting ${key} restoration persists`);
   }} finally {
     if(await page.evaluate(()=>window.nocturneApp.state.settings.smartDictionary)!==dictionaryEnabled){
       await page.locator(`${scope} [data-setting="smartDictionary"]`).click();

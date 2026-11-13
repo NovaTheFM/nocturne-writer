@@ -1,12 +1,14 @@
 import { spawn } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const output = resolve(process.env.NOCTURNE_QA_DIR || 'release/qa/project-review-2026-11-12');
 await mkdir(output, { recursive: true });
-const root = 'reports/audit-2026-11-12', results = [];
+const root = 'scripts/qa/project-review-2026-11-12', results = [];
+const observer = pathToFileURL(resolve('scripts/qa/observe-playwright.mjs')).href;
 const execute = (file, directory) => new Promise((resolve, reject) => {
-  const child = spawn(process.execPath, [join(root, file)], { env: { ...process.env, NOCTURNE_AUDIT_OUTPUT: join(output, directory) }, windowsHide: true, stdio: 'inherit' });
+  const child = spawn(process.execPath, ['--import', observer, join(root, file)], { env: { ...process.env, NOCTURNE_QA_DIR: join(output, directory), NOCTURNE_AUDIT_OUTPUT: join(output, directory) }, windowsHide: true, stdio: 'inherit' });
   child.once('error', reject); child.once('close', code => code === 0 ? resolve() : reject(new Error(`${file} exited ${code}`)));
 });
 const read = async (directory, file) => JSON.parse(await readFile(join(output, directory, file), 'utf8'));
@@ -40,6 +42,8 @@ try {
   check('B08', 'a saved note version is accessible in history', evidence.snapshots > 0 && evidence.modal, evidence);
   evidence = notes.get('note-export');
   check('B09', 'the active note can use the common DOCX export', evidence.exported, evidence);
+  evidence = notes.get('note-card-export');
+  check('B09', 'the card DOCX export retains saved bold and italic marks', evidence.containsText && evidence.boldRun && evidence.italicRun, evidence);
   evidence = notes.get('note-ai-apply');
   check('B10', 'accepting a note suggestion changes its text', evidence.inserted && evidence.target && evidence.after !== evidence.before && !evidence.suggestionRemains, evidence);
   evidence = data.get('note-spellcheck');
@@ -58,6 +62,8 @@ try {
   for (const evidence of await read('motion', 'observations.json')) check('B17', `new tutorial controls transition at ${evidence.width}px`, evidence.animatedControlFrames > 0 || Number(evidence.firstBack?.backOpacity) < .99, evidence);
   evidence = data.get('note-live-draft');
   check('B18', 'live saving records a draft of the rich note', evidence.enabled && !!evidence.draft, evidence);
+  evidence = data.get('entity-mentions-limit');
+  check('B19', 'all entity mentions are reachable in the mentions dialog', evidence.matches === evidence.expected && evidence.displayed === evidence.expected, evidence);
 } catch (error) {
   results.push({ name: 'Audit execution', status: 'FAIL', error: error.stack });
   console.error(error);

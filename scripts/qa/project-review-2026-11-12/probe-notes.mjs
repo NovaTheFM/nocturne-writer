@@ -1,4 +1,5 @@
 import { chromium } from 'playwright';
+import JSZip from 'jszip';
 import { spawn } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 
@@ -74,9 +75,23 @@ try {
   await page.evaluate(() => window.nocturneApp.openNoteAsDocument('audit-note'));
   await page.evaluate(async () => {
     const a = window.nocturneApp;
-    a.nocturneEditor.get('primary').commands.setContent('<p><strong>СТАРЫЙ текст.</strong></p>');
+    a.nocturneEditor.get('primary').commands.setContent('<p><strong>СТАРЫЙ</strong> <em>текст.</em></p>');
     await a.flushOpenDocuments(); await a.exitNoteDoc();
   });
+  const cardExport = await page.evaluate(async () => {
+    const a = window.nocturneApp, note = a.state.lore.notes.find(note => note.id === 'audit-note');
+    const download = a.downloadBlob;
+    let blob, filename;
+    a.downloadBlob = (value, name) => { blob = value; filename = name; };
+    try { a.exportNoteAsDocx(note, 'rich-note'); }
+    finally { a.downloadBlob = download; }
+    return { source: note.pmJson, body: note.body, filename, mime: blob.type, bytes: Array.from(new Uint8Array(await blob.arrayBuffer())) };
+  });
+  const archive = await JSZip.loadAsync(Buffer.from(cardExport.bytes));
+  const documentXml = await archive.file('word/document.xml').async('string');
+  await writeFile(`${output}/note-card-export-document.xml`, documentXml);
+  const { bytes, ...exportSummary } = cardExport;
+  record('note-card-export', { ...exportSummary, bytes: bytes.length, containsText: documentXml.includes('СТАРЫЙ') && documentXml.includes('текст.'), boldRun: /<w:b(?:\s|\/|>)/u.test(documentXml), italicRun: /<w:i(?:\s|\/|>)/u.test(documentXml) });
   await page.waitForTimeout(1000);
   await page.evaluate(() => window.nocturneApp.editLore('notes', 'audit-note'));
   await page.locator('#form-overlay textarea[name="body"]').fill('НОВЫЙ текст из формы.');
@@ -113,6 +128,12 @@ try {
     await a.deleteLore('notes', 'audit-note');
     return { pane: a.getPane('primary'), editorPresent: !!document.querySelector('.page-content-prosemirror'), editorText: document.querySelector('.page-content-prosemirror')?.textContent, recordPresent: (await a.db.get('lore', 'world')).notes.some(note => note.id === 'audit-note') };
   }));
+  if (await page.locator('.page-content-prosemirror').count()) {
+    await page.locator('.page-content-prosemirror').click();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type(' ПОСЛЕ УДАЛЕНИЯ МОЖНО ПЕЧАТАТЬ');
+    record('note-delete-editor-input', await page.evaluate(async () => ({ editorText: document.querySelector('.page-content-prosemirror')?.textContent, recordPresent: (await window.nocturneApp.db.get('lore', 'world')).notes.some(note => note.id === 'audit-note') })));
+  }
   await context.close();
 } finally {
   await browser?.close(); server.kill();

@@ -1,0 +1,2211 @@
+{
+  "observations": [
+    {
+      "file": "release/qa/app-tester/2026-11-13T07-12-17-217Z/visual-fixes/results.json",
+      "keyboardChecks": [
+        {
+          "name": "desktop-light: keyboard selection stays native and exact",
+          "ok": true,
+          "detail": {
+            "ok": true,
+            "from": 18,
+            "to": 20,
+            "text": "нн"
+          }
+        },
+        {
+          "name": "desktop-dark: keyboard selection stays native and exact",
+          "ok": false,
+          "detail": {
+            "ok": false,
+            "from": 18,
+            "to": 19,
+            "text": "н"
+          }
+        },
+        {
+          "name": "mobile-dark: keyboard selection stays native and exact",
+          "ok": true,
+          "detail": {
+            "ok": true,
+            "from": 18,
+            "to": 20,
+            "text": "нн"
+          }
+        },
+        {
+          "name": "mobile-light: keyboard selection stays native and exact",
+          "ok": true,
+          "detail": {
+            "ok": true,
+            "from": 18,
+            "to": 20,
+            "text": "нн"
+          }
+        },
+        {
+          "name": "mobile-narrow: keyboard selection stays native and exact",
+          "ok": true,
+          "detail": {
+            "ok": true,
+            "from": 18,
+            "to": 20,
+            "text": "нн"
+          }
+        }
+      ]
+    },
+    {
+      "file": "release/qa/app-tester/2026-11-13T07-46-23-185Z/visual-fixes/results.json",
+      "keyboardChecks": [
+        {
+          "name": "desktop-light: keyboard selection stays native and exact",
+          "ok": true,
+          "detail": {
+            "runs": [
+              {
+                "ok": true,
+                "from": 18,
+                "to": 20,
+                "text": "нн"
+              },
+              {
+                "ok": true,
+                "from": 18,
+                "to": 20,
+                "text": "нн"
+              },
+              {
+                "ok": true,
+                "from": 18,
+                "to": 20,
+                "text": "нн"
+              },
+              {
+                "ok": true,
+                "from": 18,
+                "to": 20,
+                "text": "нн"
+              },
+              {
+                "ok": true,
+                "from": 18,
+                "to": 20,
+                "text": "нн"
+              }
+            ],
+            "events": [
+              {
+                "type": "start",
+                "attempt": 0,
+                "time": 30259.799999999814,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 0,
+                "time": 30260.700000000186,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "keydown",
+                "attempt": 0,
+                "time": 30269.200000000186,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "keyup",
+                "attempt": 0,
+                "time": 30270.60000000056,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "keydown",
+                "attempt": 0,
+                "time": 30274.60000000056,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "keyup",
+                "attempt": 0,
+                "time": 30275.700000000186,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 20,
+                "text": "нн",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 0,
+                "time": 30280,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 20,
+                "text": "нн",
+                "focused": true
+              },
+              {
+                "type": "start",
+                "attempt": 1,
+                "time": 30461.200000000186,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 1,
+                "time": 30461.799999999814,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "keydown",
+                "attempt": 1,
+                "time": 30467.900000000373,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "keyup",
+                "attempt": 1,
+                "time": 30469.60000000056,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "keydown",
+                "attempt": 1,
+                "time": 30472.900000000373,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 1,
+                "time": 30474,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 20,
+                "text": "нн",
+                "focused": true
+              },
+              {
+                "type": "keyup",
+                "attempt": 1,
+                "time": 30476.400000000373,
+                "from": 18,
+                "to": 20,
+                "nativeAnchor": 18,
+                "nativeFocus": 20,
+                "text": "нн",
+                "focused": true
+              },
+              {
+                "type": "start",
+                "attempt": 2,
+                "time": 30662.400000000373,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 2,
+                "time": 30663,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "keydown",
+                "attempt": 2,
+                "time": 30668.799999999814,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "keyup",
+                "attempt": 2,
+                "time": 30670,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "keydown",
+                "attempt": 2,
+                "time": 30672.60000000056,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "keyup",
+                "attempt": 2,
+                "time": 30674.200000000186,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 20,
+                "text": "нн",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 2,
+                "time": 30679.400000000373,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 20,
+                "text": "нн",
+                "focused": true
+              },
+              {
+                "type": "start",
+                "attempt": 3,
+                "time": 30864.60000000056,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 3,
+                "time": 30865.200000000186,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "keydown",
+                "attempt": 3,
+                "time": 30870.400000000373,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "keyup",
+                "attempt": 3,
+                "time": 30871.900000000373,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "keydown",
+                "attempt": 3,
+                "time": 30876.299999999814,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "keyup",
+                "attempt": 3,
+                "time": 30877.400000000373,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 20,
+                "text": "нн",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 3,
+                "time": 30879.60000000056,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 20,
+                "text": "нн",
+                "focused": true
+              },
+              {
+                "type": "start",
+                "attempt": 4,
+                "time": 31068.299999999814,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 4,
+                "time": 31070.200000000186,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "keydown",
+                "attempt": 4,
+                "time": 31075.5,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "keyup",
+                "attempt": 4,
+                "time": 31076.900000000373,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "keydown",
+                "attempt": 4,
+                "time": 31080.200000000186,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "keyup",
+                "attempt": 4,
+                "time": 31081.299999999814,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 20,
+                "text": "нн",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 4,
+                "time": 31085.200000000186,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 20,
+                "text": "нн",
+                "focused": true
+              }
+            ]
+          }
+        },
+        {
+          "name": "desktop-dark: keyboard selection stays native and exact",
+          "ok": false,
+          "detail": {
+            "runs": [
+              {
+                "ok": false,
+                "from": 18,
+                "to": 19,
+                "text": "н"
+              },
+              {
+                "ok": true,
+                "from": 18,
+                "to": 20,
+                "text": "нн"
+              },
+              {
+                "ok": true,
+                "from": 18,
+                "to": 20,
+                "text": "нн"
+              },
+              {
+                "ok": true,
+                "from": 18,
+                "to": 20,
+                "text": "нн"
+              },
+              {
+                "ok": true,
+                "from": 18,
+                "to": 20,
+                "text": "нн"
+              }
+            ],
+            "events": [
+              {
+                "type": "start",
+                "attempt": 0,
+                "time": 54377.800000000745,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 0,
+                "time": 54380.10000000056,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "keydown",
+                "attempt": 0,
+                "time": 54386.60000000056,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 0,
+                "time": 54390.5,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "keyup",
+                "attempt": 0,
+                "time": 54393.300000000745,
+                "from": 18,
+                "to": 19,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "keydown",
+                "attempt": 0,
+                "time": 54406,
+                "from": 18,
+                "to": 19,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "keyup",
+                "attempt": 0,
+                "time": 54408.90000000037,
+                "from": 18,
+                "to": 19,
+                "nativeAnchor": 18,
+                "nativeFocus": 20,
+                "text": "нн",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 0,
+                "time": 54417.800000000745,
+                "from": 18,
+                "to": 19,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "start",
+                "attempt": 1,
+                "time": 54595,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 1,
+                "time": 54595.700000000186,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "keydown",
+                "attempt": 1,
+                "time": 54604.200000000186,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "keyup",
+                "attempt": 1,
+                "time": 54606.40000000037,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 1,
+                "time": 54610.5,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "keydown",
+                "attempt": 1,
+                "time": 54612.60000000056,
+                "from": 18,
+                "to": 19,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "keyup",
+                "attempt": 1,
+                "time": 54617.60000000056,
+                "from": 18,
+                "to": 19,
+                "nativeAnchor": 18,
+                "nativeFocus": 20,
+                "text": "нн",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 1,
+                "time": 54623.10000000056,
+                "from": 18,
+                "to": 19,
+                "nativeAnchor": 18,
+                "nativeFocus": 20,
+                "text": "нн",
+                "focused": true
+              },
+              {
+                "type": "start",
+                "attempt": 2,
+                "time": 54812.800000000745,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 2,
+                "time": 54813.40000000037,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "keydown",
+                "attempt": 2,
+                "time": 54819.90000000037,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "keyup",
+                "attempt": 2,
+                "time": 54821.800000000745,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "keydown",
+                "attempt": 2,
+                "time": 54826.90000000037,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "keyup",
+                "attempt": 2,
+                "time": 54828.200000000186,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 20,
+                "text": "нн",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 2,
+                "time": 54832.40000000037,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 20,
+                "text": "нн",
+                "focused": true
+              },
+              {
+                "type": "start",
+                "attempt": 3,
+                "time": 55018.5,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 3,
+                "time": 55019.10000000056,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "keydown",
+                "attempt": 3,
+                "time": 55024.10000000056,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "keyup",
+                "attempt": 3,
+                "time": 55025.300000000745,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "keydown",
+                "attempt": 3,
+                "time": 55029.10000000056,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "keyup",
+                "attempt": 3,
+                "time": 55032.60000000056,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 20,
+                "text": "нн",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 3,
+                "time": 55037.60000000056,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 20,
+                "text": "нн",
+                "focused": true
+              },
+              {
+                "type": "start",
+                "attempt": 4,
+                "time": 55222,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 4,
+                "time": 55222.60000000056,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "keydown",
+                "attempt": 4,
+                "time": 55225.60000000056,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "keyup",
+                "attempt": 4,
+                "time": 55228.40000000037,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "keydown",
+                "attempt": 4,
+                "time": 55231.200000000186,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "keyup",
+                "attempt": 4,
+                "time": 55233,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 20,
+                "text": "нн",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 4,
+                "time": 55238.40000000037,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 20,
+                "text": "нн",
+                "focused": true
+              }
+            ]
+          }
+        },
+        {
+          "name": "mobile-dark: keyboard selection stays native and exact",
+          "ok": true,
+          "detail": {
+            "runs": [
+              {
+                "ok": true,
+                "from": 18,
+                "to": 20,
+                "text": "нн"
+              },
+              {
+                "ok": true,
+                "from": 18,
+                "to": 20,
+                "text": "нн"
+              },
+              {
+                "ok": true,
+                "from": 18,
+                "to": 20,
+                "text": "нн"
+              },
+              {
+                "ok": true,
+                "from": 18,
+                "to": 20,
+                "text": "нн"
+              },
+              {
+                "ok": true,
+                "from": 18,
+                "to": 20,
+                "text": "нн"
+              }
+            ],
+            "events": [
+              {
+                "type": "start",
+                "attempt": 0,
+                "time": 55446.700000000186,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 0,
+                "time": 55447.300000000745,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "keydown",
+                "attempt": 0,
+                "time": 55453.300000000745,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "keyup",
+                "attempt": 0,
+                "time": 55454.200000000186,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "keydown",
+                "attempt": 0,
+                "time": 55457.300000000745,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "keyup",
+                "attempt": 0,
+                "time": 55458.90000000037,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 20,
+                "text": "нн",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 0,
+                "time": 55463.60000000056,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 20,
+                "text": "нн",
+                "focused": true
+              },
+              {
+                "type": "start",
+                "attempt": 1,
+                "time": 55645.200000000186,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 1,
+                "time": 55645.60000000056,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "keydown",
+                "attempt": 1,
+                "time": 55650.5,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "keyup",
+                "attempt": 1,
+                "time": 55652,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "keydown",
+                "attempt": 1,
+                "time": 55655.5,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "keyup",
+                "attempt": 1,
+                "time": 55656.90000000037,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 20,
+                "text": "нн",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 1,
+                "time": 55662.60000000056,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 20,
+                "text": "нн",
+                "focused": true
+              },
+              {
+                "type": "start",
+                "attempt": 2,
+                "time": 55849.300000000745,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 2,
+                "time": 55849.60000000056,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "keydown",
+                "attempt": 2,
+                "time": 55854.60000000056,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "keyup",
+                "attempt": 2,
+                "time": 55855.40000000037,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "keydown",
+                "attempt": 2,
+                "time": 55858.5,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "keyup",
+                "attempt": 2,
+                "time": 55859.90000000037,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 20,
+                "text": "нн",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 2,
+                "time": 55862.200000000186,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 20,
+                "text": "нн",
+                "focused": true
+              },
+              {
+                "type": "start",
+                "attempt": 3,
+                "time": 56052.300000000745,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 3,
+                "time": 56052.700000000186,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "keydown",
+                "attempt": 3,
+                "time": 56055.700000000186,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "keyup",
+                "attempt": 3,
+                "time": 56057.800000000745,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "keydown",
+                "attempt": 3,
+                "time": 56060.300000000745,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "keyup",
+                "attempt": 3,
+                "time": 56061.10000000056,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 20,
+                "text": "нн",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 3,
+                "time": 56068,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 20,
+                "text": "нн",
+                "focused": true
+              },
+              {
+                "type": "start",
+                "attempt": 4,
+                "time": 56255.40000000037,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 4,
+                "time": 56256,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "keydown",
+                "attempt": 4,
+                "time": 56260.700000000186,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "keyup",
+                "attempt": 4,
+                "time": 56261.60000000056,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "keydown",
+                "attempt": 4,
+                "time": 56265.40000000037,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "keyup",
+                "attempt": 4,
+                "time": 56266.300000000745,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 20,
+                "text": "нн",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 4,
+                "time": 56268.5,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 20,
+                "text": "нн",
+                "focused": true
+              }
+            ]
+          }
+        },
+        {
+          "name": "mobile-light: keyboard selection stays native and exact",
+          "ok": true,
+          "detail": {
+            "runs": [
+              {
+                "ok": true,
+                "from": 18,
+                "to": 20,
+                "text": "нн"
+              },
+              {
+                "ok": true,
+                "from": 18,
+                "to": 20,
+                "text": "нн"
+              },
+              {
+                "ok": true,
+                "from": 18,
+                "to": 20,
+                "text": "нн"
+              },
+              {
+                "ok": true,
+                "from": 18,
+                "to": 20,
+                "text": "нн"
+              },
+              {
+                "ok": true,
+                "from": 18,
+                "to": 20,
+                "text": "нн"
+              }
+            ],
+            "events": [
+              {
+                "type": "start",
+                "attempt": 0,
+                "time": 28925.199999999255,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 0,
+                "time": 28925.699999999255,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "keydown",
+                "attempt": 0,
+                "time": 28933.299999999814,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "keyup",
+                "attempt": 0,
+                "time": 28936.5,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "keydown",
+                "attempt": 0,
+                "time": 28940.099999999627,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "keyup",
+                "attempt": 0,
+                "time": 28942,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 20,
+                "text": "нн",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 0,
+                "time": 28947.099999999627,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 20,
+                "text": "нн",
+                "focused": true
+              },
+              {
+                "type": "start",
+                "attempt": 1,
+                "time": 29138.5,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 1,
+                "time": 29138.799999999814,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "keydown",
+                "attempt": 1,
+                "time": 29144.199999999255,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "keyup",
+                "attempt": 1,
+                "time": 29145.199999999255,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "keydown",
+                "attempt": 1,
+                "time": 29149.5,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "keyup",
+                "attempt": 1,
+                "time": 29150.5,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 20,
+                "text": "нн",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 1,
+                "time": 29153.099999999627,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 20,
+                "text": "нн",
+                "focused": true
+              },
+              {
+                "type": "start",
+                "attempt": 2,
+                "time": 29340.799999999814,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 2,
+                "time": 29341.199999999255,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "keydown",
+                "attempt": 2,
+                "time": 29346.199999999255,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "keyup",
+                "attempt": 2,
+                "time": 29347.799999999814,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "keydown",
+                "attempt": 2,
+                "time": 29351.199999999255,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "keyup",
+                "attempt": 2,
+                "time": 29352.5,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 20,
+                "text": "нн",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 2,
+                "time": 29357.599999999627,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 20,
+                "text": "нн",
+                "focused": true
+              },
+              {
+                "type": "start",
+                "attempt": 3,
+                "time": 29544,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 3,
+                "time": 29544.299999999814,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "keydown",
+                "attempt": 3,
+                "time": 29549.5,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "keyup",
+                "attempt": 3,
+                "time": 29550.5,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "keydown",
+                "attempt": 3,
+                "time": 29554.39999999944,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "keyup",
+                "attempt": 3,
+                "time": 29555.599999999627,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 20,
+                "text": "нн",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 3,
+                "time": 29557.89999999944,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 20,
+                "text": "нн",
+                "focused": true
+              },
+              {
+                "type": "start",
+                "attempt": 4,
+                "time": 29745,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 4,
+                "time": 29745.299999999814,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "keydown",
+                "attempt": 4,
+                "time": 29750.799999999814,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "keyup",
+                "attempt": 4,
+                "time": 29752.699999999255,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "keydown",
+                "attempt": 4,
+                "time": 29755.89999999944,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "keyup",
+                "attempt": 4,
+                "time": 29756.89999999944,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 20,
+                "text": "нн",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 4,
+                "time": 29763.299999999814,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 20,
+                "text": "нн",
+                "focused": true
+              }
+            ]
+          }
+        },
+        {
+          "name": "mobile-narrow: keyboard selection stays native and exact",
+          "ok": true,
+          "detail": {
+            "runs": [
+              {
+                "ok": true,
+                "from": 18,
+                "to": 20,
+                "text": "нн"
+              },
+              {
+                "ok": true,
+                "from": 18,
+                "to": 20,
+                "text": "нн"
+              },
+              {
+                "ok": true,
+                "from": 18,
+                "to": 20,
+                "text": "нн"
+              },
+              {
+                "ok": true,
+                "from": 18,
+                "to": 20,
+                "text": "нн"
+              },
+              {
+                "ok": true,
+                "from": 18,
+                "to": 20,
+                "text": "нн"
+              }
+            ],
+            "events": [
+              {
+                "type": "start",
+                "attempt": 0,
+                "time": 28764.700000000186,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 0,
+                "time": 28765.200000000186,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "keydown",
+                "attempt": 0,
+                "time": 28772.799999999814,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "keyup",
+                "attempt": 0,
+                "time": 28774.10000000056,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "keydown",
+                "attempt": 0,
+                "time": 28778.299999999814,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "keyup",
+                "attempt": 0,
+                "time": 28779.299999999814,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 20,
+                "text": "нн",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 0,
+                "time": 28781.5,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 20,
+                "text": "нн",
+                "focused": true
+              },
+              {
+                "type": "start",
+                "attempt": 1,
+                "time": 28964.200000000186,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 1,
+                "time": 28964.60000000056,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "keydown",
+                "attempt": 1,
+                "time": 28970.299999999814,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "keyup",
+                "attempt": 1,
+                "time": 28971.5,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "keydown",
+                "attempt": 1,
+                "time": 28974.5,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "keyup",
+                "attempt": 1,
+                "time": 28975.900000000373,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 20,
+                "text": "нн",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 1,
+                "time": 28981.200000000186,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 20,
+                "text": "нн",
+                "focused": true
+              },
+              {
+                "type": "start",
+                "attempt": 2,
+                "time": 29166.5,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 2,
+                "time": 29166.799999999814,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "keydown",
+                "attempt": 2,
+                "time": 29172,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "keyup",
+                "attempt": 2,
+                "time": 29173.5,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "keydown",
+                "attempt": 2,
+                "time": 29177.700000000186,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "keyup",
+                "attempt": 2,
+                "time": 29178.700000000186,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 20,
+                "text": "нн",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 2,
+                "time": 29181.299999999814,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 20,
+                "text": "нн",
+                "focused": true
+              },
+              {
+                "type": "start",
+                "attempt": 3,
+                "time": 29369.400000000373,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 3,
+                "time": 29369.799999999814,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "keydown",
+                "attempt": 3,
+                "time": 29374.700000000186,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "keyup",
+                "attempt": 3,
+                "time": 29376.5,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "keydown",
+                "attempt": 3,
+                "time": 29379.700000000186,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "keyup",
+                "attempt": 3,
+                "time": 29381.10000000056,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 20,
+                "text": "нн",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 3,
+                "time": 29386.400000000373,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 20,
+                "text": "нн",
+                "focused": true
+              },
+              {
+                "type": "start",
+                "attempt": 4,
+                "time": 29571.299999999814,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 4,
+                "time": 29571.700000000186,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "keydown",
+                "attempt": 4,
+                "time": 29575,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 18,
+                "text": "",
+                "focused": true
+              },
+              {
+                "type": "keyup",
+                "attempt": 4,
+                "time": 29577.200000000186,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "keydown",
+                "attempt": 4,
+                "time": 29580.200000000186,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 19,
+                "text": "н",
+                "focused": true
+              },
+              {
+                "type": "keyup",
+                "attempt": 4,
+                "time": 29581.60000000056,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 20,
+                "text": "нн",
+                "focused": true
+              },
+              {
+                "type": "selectionchange",
+                "attempt": 4,
+                "time": 29586.799999999814,
+                "from": 18,
+                "to": 18,
+                "nativeAnchor": 18,
+                "nativeFocus": 20,
+                "text": "нн",
+                "focused": true
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

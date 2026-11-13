@@ -161,7 +161,7 @@ try {
     assert.equal(await card.locator('.lore-card-actions > button').count(), 2);
     await trigger.focus(); await page.keyboard.press('Enter');
     await page.waitForSelector('#note-actions-menu.active');
-    assert.equal(await page.locator('#note-actions-menu button').count(), 4);
+    assert.deepEqual(await page.locator('#note-actions-menu button').evaluateAll(buttons => buttons.map(button => button.dataset.action)), ['edit-note-as-doc', 'toggle-note-completed', 'clean-note', 'dump-single-entity', 'delete-lore']);
     await page.keyboard.press('End'); assert.equal(await page.evaluate(() => document.activeElement.dataset.action), 'delete-lore');
     await page.keyboard.press('Escape'); assert.equal(await trigger.evaluate(el => el === document.activeElement), true);
     assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
@@ -177,7 +177,7 @@ try {
     await page.keyboard.press('Escape');
     await trigger.click(); await page.locator('#note-actions-menu [data-action="toggle-note-completed"]').click();
     await page.waitForFunction(() => window.nocturneApp.state.lore.notes[0].completed);
-    await trigger.click(); assert.match(await page.locator('#note-actions-menu button').first().innerText(), /Вернуть в работу/);
+    await trigger.click(); assert.match(await page.locator('#note-actions-menu [data-action="toggle-note-completed"]').innerText(), /Вернуть в работу/);
     await page.locator('#note-actions-menu [data-action="dump-single-entity"]').click(); await page.waitForSelector('#form-overlay.active');
     await page.evaluate(() => window.nocturneApp.closeOverlay(document.getElementById('form-overlay')));
     await trigger.click(); await page.locator('#note-actions-menu [data-action="clean-note"]').click(); await page.waitForSelector('#cleaner-overlay.active');
@@ -185,7 +185,7 @@ try {
     await trigger.click(); await page.locator('#note-actions-menu [data-action="delete-lore"]').click(); await page.waitForSelector('#form-overlay.active');
     assert.equal(await page.evaluate(() => window.nocturneApp.state.lore.notes.length), 1);
     await page.screenshot({ path: join(directory, 'note-delete-confirmation.png') });
-    return { inlineButtons: 2, menuActions: 4, retainedConfirmation: true };
+    return { inlineButtons: 2, menuActions: 5, retainedConfirmation: true };
   });
   await check('reading search highlights and navigates literal matches, preserves all text and never searches another note', async page => {
     await readNote(page); await page.keyboard.press('Control+f');

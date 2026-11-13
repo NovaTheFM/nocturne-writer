@@ -11,7 +11,7 @@ try {
   for (const kind of ['single-paragraph', 'many-paragraphs', 'formatted-paragraph']) {
     if (shape && kind !== shape) continue;
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } }), page = await context.newPage(), errors = [];
-    const profiler = await context.newCDPSession(page); await profiler.send('Profiler.enable'); await profiler.send('Profiler.startPreciseCoverage', { callCount: true, detailed: true });
+    const profiler = await context.newCDPSession(page); await profiler.send('Profiler.enable');
     page.on('pageerror', error => errors.push(error.message));
     try {
       await page.goto('http://localhost:5326'); await page.waitForSelector('#preloader.hidden', { state: 'attached' });
@@ -25,6 +25,7 @@ try {
       }, kind);
       await page.waitForTimeout(850);
       const original = await page.evaluate(() => JSON.stringify(window.nocturneApp.nocturneEditor.get('primary').getJSON()));
+      await profiler.send('Profiler.startPreciseCoverage', { callCount: true, detailed: true });
       const samples = [];
       for (const location of [0, .5, 1]) {
         await page.evaluate(location => { const scroll = document.querySelector('.primary-pane .editor-scroll-area'), behavior = scroll.style.scrollBehavior; scroll.style.scrollBehavior = 'auto'; scroll.scrollTop = (scroll.scrollHeight - scroll.clientHeight) * location; scroll.style.scrollBehavior = behavior; }, location);

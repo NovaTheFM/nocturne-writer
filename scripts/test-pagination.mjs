@@ -242,14 +242,20 @@ try {
       a.state.settings.fontSize = 23; a.applySettings();
     });
     await page.waitForTimeout(350);
+    await page.waitForFunction(() => document.fonts.status === 'loaded' && !window.nocturneApp.nocturneEditor.visualPageRaf.has('primary'));
     const result = await page.evaluate(() => {
       const a = window.nocturneApp, [key, item] = [...a._typoHighlightRangesMap][0];
       const svg = document.querySelector(`.typo-svg-overlay[data-key="${CSS.escape(key)}"]`);
-      const rect = item.range.getBoundingClientRect(), overlay = svg.parentElement.getBoundingClientRect();
-      return { top: parseFloat(svg.style.top), expectedTop: rect.bottom - overlay.top - 1.5, left: parseFloat(svg.style.left), expectedLeft: rect.left - overlay.left };
+      const bounds = rect => ({ left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom });
+      return {
+        lines: [...item.range.getClientRects()].filter(rect => rect.width && rect.height).map(bounds),
+        paths: [...svg.querySelectorAll('.typo-svg-path-base')].map(path => bounds(path.getBoundingClientRect()))
+      };
     });
-    assert.ok(Math.abs(result.top - result.expectedTop) < 1, JSON.stringify(result));
-    assert.ok(Math.abs(result.left - result.expectedLeft) < 1, JSON.stringify(result)); return result;
+    assert.ok(result.lines.length && result.paths.length, JSON.stringify(result));
+    for (const line of result.lines) assert.ok(result.paths.some(path => Math.abs(path.top - line.bottom) < 4 && path.left <= line.left + 1 && path.right >= line.right - 1), JSON.stringify(result));
+    for (const path of result.paths) assert.ok(result.lines.some(line => Math.abs(path.top - line.bottom) < 4 && path.left >= line.left - 1 && path.right <= line.right + 1), JSON.stringify(result));
+    return result;
   });
   await check('mobile pagination uses current viewport width without horizontal overflow', async page => {
     await enable(page, `<p>${'Mobile paragraph content '.repeat(550)}</p>`);

@@ -44,6 +44,20 @@ try {
   await second.evaluate(async () => { const a = window.nocturneApp; a.state.lore.characters.push(a.normalizeCharacter({ id: 'tab-b', name: 'ВТОРАЯ ВКЛАДКА' })); await a.saveLore(); });
   record('two-tab-direct-second', await second.evaluate(async () => ({ names: (await window.nocturneApp.db.get('lore', 'world')).characters.map(c => c.name), conflicts: (await window.nocturneApp.db.getAll('syncConflicts')).length })));
   await second.screenshot({ path: `${output}/two-tab-lore.png` });
+  record('entity-mentions-limit', await second.evaluate(async () => {
+    const a = window.nocturneApp, character = a.state.lore.characters.find(character => character.name === 'Бета');
+    await a.createDoc(a.defaultFolderId(), 'Двадцать пять упоминаний');
+    a.nocturneEditor.get('primary').commands.setContent(`<p>${Array.from({ length: 25 }, (_, index) => `Бета пришла в сцену ${index + 1}.`).join(' ')}</p>`);
+    await a.flushOpenDocuments();
+    const doc = a.getFocusedDoc(), matches = a.collectDocMatches(doc, 'Бета', { caseSensitive: false, wholeWords: true });
+    a.state.settings.searchShowAll = true;
+    a.openEntityMentions('character', character.id);
+    const modal = document.querySelector('.mentions-modal');
+    return { expected: 25, matches: matches.length, summary: modal.querySelector('.modal-head-row p').textContent, displayed: modal.querySelectorAll('.search-snippet').length, showAll: a.state.settings.searchShowAll, actions: [...modal.querySelectorAll('button')].map(button => button.dataset.action || button.textContent.trim()) };
+  }));
+  await second.waitForTimeout(650);
+  await second.screenshot({ path: `${output}/entity-mentions-limit.png` });
+  await second.locator('.mentions-modal [data-close-form]').click();
   record('note-dump-immediate-edit', await second.evaluate(async () => {
     const a = window.nocturneApp;
     a.state.lore.notes.push(a.normalizeNote({ id: 'dump-note', title: 'Проверка резервной копии', body: 'ПРЕЖНИЙ ТЕКСТ' }));

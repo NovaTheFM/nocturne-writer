@@ -172,10 +172,30 @@ try {
       await check(page, config, 'decimal keyboard comma preserves value while typing', () => window.nocturneApp.state.settings.lineHeight === 1.75);
       await decimalField.blur();
       await check(page, config, 'decimal keyboard comma commits correctly', () => window.nocturneApp.state.settings.lineHeight === 1.75 && document.querySelector('.range-value-input[data-setting-input="lineHeight"]').value === '1.75');
-      await reset(page); await page.evaluate(() => { const editor = window.nocturneApp.nocturneEditor.get('primary'); editor.commands.setTextSelection(18); editor.view.focus(); });
-      await page.waitForFunction(() => window.nocturneApp.nocturneEditor.get('primary').view.hasFocus());
-      await page.keyboard.press('Shift+ArrowRight'); await page.keyboard.press('Shift+ArrowRight'); await page.waitForTimeout(180);
-      await check(page, config, 'keyboard selection stays native and exact', () => { const editor = window.nocturneApp.nocturneEditor.get('primary'), selection = editor.state.selection, native = getSelection(); return { ok: selection.to - selection.from === 2 && native.toString() === editor.state.doc.textBetween(selection.from, selection.to), from: selection.from, to: selection.to, text: native.toString() }; });
+      await reset(page);
+      await page.evaluate(() => {
+        const editor = window.nocturneApp.nocturneEditor.get('primary');
+        const snapshot = type => {
+          const native = getSelection(), pos = (node, offset) => { try { return editor.view.posAtDOM(node, offset); } catch { return null; } };
+          window.__visualKeyboardEvents.push({ type, attempt: window.__visualKeyboardAttempt, time: performance.now(), from: editor.state.selection.from, to: editor.state.selection.to, nativeAnchor: pos(native.anchorNode, native.anchorOffset), nativeFocus: pos(native.focusNode, native.focusOffset), text: native.toString(), focused: editor.view.hasFocus() });
+        };
+        window.__visualKeyboardEvents = [];
+        window.__visualKeyboardSnapshot = snapshot;
+        window.__visualKeyboardListener = event => { if (event.type === 'selectionchange' || event.key === 'ArrowRight') snapshot(event.type); };
+        for (const type of ['keydown', 'keyup', 'selectionchange']) document.addEventListener(type, window.__visualKeyboardListener, true);
+      });
+      const keyboardRuns = [];
+      for (let attempt = 0; attempt < 5; attempt++) {
+        await page.evaluate(attempt => { window.__visualKeyboardAttempt = attempt; const editor = window.nocturneApp.nocturneEditor.get('primary'); editor.commands.setTextSelection(18); editor.view.focus(); window.__visualKeyboardSnapshot('start'); }, attempt);
+        await page.waitForFunction(() => window.nocturneApp.nocturneEditor.get('primary').view.hasFocus());
+        await page.keyboard.press('Shift+ArrowRight'); await page.keyboard.press('Shift+ArrowRight'); await page.waitForTimeout(180);
+        keyboardRuns.push(await page.evaluate(() => { const editor = window.nocturneApp.nocturneEditor.get('primary'), selection = editor.state.selection, native = getSelection(); return { ok: selection.to - selection.from === 2 && native.toString() === editor.state.doc.textBetween(selection.from, selection.to), from: selection.from, to: selection.to, text: native.toString() }; }));
+      }
+      const keyboardEvents = await page.evaluate(() => {
+        for (const type of ['keydown', 'keyup', 'selectionchange']) document.removeEventListener(type, window.__visualKeyboardListener, true);
+        return window.__visualKeyboardEvents;
+      });
+      results.push({ name: `${config.id}: keyboard selection stays native and exact`, ok: keyboardRuns.every(run => run.ok), detail: { runs: keyboardRuns, events: keyboardEvents } });
       await page.evaluate(() => { const a = window.nocturneApp, editor = a.nocturneEditor.get('primary'); editor.commands.setTextSelection({ from: 18, to: 80 }); a.renderNocturneSelectionLayer(); }); await page.waitForTimeout(180);
       await page.emulateMedia({ reducedMotion: 'reduce' }); await page.evaluate(() => { const a = window.nocturneApp; a.nocturneEditor.get('primary').commands.setTextSelection(18); a.renderNocturneSelectionLayer(); });
       await check(page, config, 'reduced motion selection clears immediately', () => !document.getElementById('nocturne-selection-layer').classList.contains('active'));
