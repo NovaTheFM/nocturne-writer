@@ -59,6 +59,15 @@ export class LunaAppRig extends LunaStateRig {
     });
   }
 
+  react(zone, part = null) {
+    if (zone === 'hand') return;
+    return super.react(zone, part);
+  }
+
+  setHover(zone) {
+    super.setHover(zone === 'hand' ? null : zone);
+  }
+
   pinPose() {
     if (!this.poseState) return;
     const { pose, side } = this.poseState;

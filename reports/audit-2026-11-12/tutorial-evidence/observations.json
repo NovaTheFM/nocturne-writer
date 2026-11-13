@@ -1,0 +1,279 @@
+[
+  {
+    "id": "no-webgl-startup",
+    "evidence": {
+      "startupReady": false,
+      "preloaderVisible": true,
+      "retry": "Load Luna again",
+      "tutorialVisible": false,
+      "languageVisible": false,
+      "visibleButtons": [
+        "Load Luna again"
+      ]
+    }
+  },
+  {
+    "id": "tutorial-layout-320x740",
+    "evidence": {
+      "dialog": {
+        "x": 24,
+        "y": 205,
+        "width": 154,
+        "height": 299.65625,
+        "top": 205,
+        "right": 178,
+        "bottom": 504.65625,
+        "left": 24
+      },
+      "controls": [
+        {
+          "label": "Пропустить обучение",
+          "rect": {
+            "x": 34,
+            "y": 391.65625,
+            "width": 126,
+            "height": 44,
+            "top": 391.65625,
+            "right": 160,
+            "bottom": 435.65625,
+            "left": 34
+          },
+          "overflow": false
+        },
+        {
+          "label": "",
+          "rect": {
+            "x": -24.78125,
+            "y": 442.65625,
+            "width": 44,
+            "height": 44,
+            "top": 442.65625,
+            "right": 19.21875,
+            "bottom": 486.65625,
+            "left": -24.78125
+          },
+          "overflow": true
+        },
+        {
+          "label": "Начать писать",
+          "rect": {
+            "x": 27.21875,
+            "y": 442.65625,
+            "width": 132.78125,
+            "height": 44,
+            "top": 442.65625,
+            "right": 160,
+            "bottom": 486.65625,
+            "left": 27.21875
+          },
+          "overflow": false
+        }
+      ],
+      "viewport": {
+        "width": 320,
+        "height": 740
+      },
+      "dialogScrollWidth": 152,
+      "clientWidth": 152,
+      "pageOverflow": 0
+    }
+  },
+  {
+    "id": "tutorial-layout-360x640",
+    "evidence": {
+      "dialog": {
+        "x": 24,
+        "y": 191,
+        "width": 194,
+        "height": 233.375,
+        "top": 191,
+        "right": 218,
+        "bottom": 424.375,
+        "left": 24
+      },
+      "controls": [
+        {
+          "label": "Пропустить обучение",
+          "rect": {
+            "x": 70,
+            "y": 311.375,
+            "width": 130,
+            "height": 44,
+            "top": 311.375,
+            "right": 200,
+            "bottom": 355.375,
+            "left": 70
+          },
+          "overflow": false
+        },
+        {
+          "label": "",
+          "rect": {
+            "x": 15.21875,
+            "y": 362.375,
+            "width": 44,
+            "height": 44,
+            "top": 362.375,
+            "right": 59.21875,
+            "bottom": 406.375,
+            "left": 15.21875
+          },
+          "overflow": true
+        },
+        {
+          "label": "Начать писать",
+          "rect": {
+            "x": 67.21875,
+            "y": 362.375,
+            "width": 132.78125,
+            "height": 44,
+            "top": 362.375,
+            "right": 200,
+            "bottom": 406.375,
+            "left": 67.21875
+          },
+          "overflow": false
+        }
+      ],
+      "viewport": {
+        "width": 360,
+        "height": 640
+      },
+      "dialogScrollWidth": 192,
+      "clientWidth": 192,
+      "pageOverflow": 0
+    }
+  },
+  {
+    "id": "tutorial-layout-568x320",
+    "evidence": {
+      "dialog": {
+        "x": 24,
+        "y": 84.359375,
+        "width": 402,
+        "height": 138.1875,
+        "top": 84.359375,
+        "right": 426,
+        "bottom": 222.546875,
+        "left": 24
+      },
+      "controls": [
+        {
+          "label": "Пропустить обучение",
+          "rect": {
+            "x": 34,
+            "y": 160.546875,
+            "width": 130,
+            "height": 44,
+            "top": 160.546875,
+            "right": 164,
+            "bottom": 204.546875,
+            "left": 34
+          },
+          "overflow": false
+        },
+        {
+          "label": "",
+          "rect": {
+            "x": 223.21875,
+            "y": 160.546875,
+            "width": 44,
+            "height": 44,
+            "top": 160.546875,
+            "right": 267.21875,
+            "bottom": 204.546875,
+            "left": 223.21875
+          },
+          "overflow": false
+        },
+        {
+          "label": "Начать писать",
+          "rect": {
+            "x": 275.21875,
+            "y": 159.546875,
+            "width": 132.78125,
+            "height": 44,
+            "top": 159.546875,
+            "right": 408,
+            "bottom": 203.546875,
+            "left": 275.21875
+          },
+          "overflow": false
+        }
+      ],
+      "viewport": {
+        "width": 568,
+        "height": 320
+      },
+      "dialogScrollWidth": 400,
+      "clientWidth": 400,
+      "pageOverflow": 0
+    }
+  },
+  {
+    "id": "tutorial-layout-1024x600",
+    "evidence": {
+      "dialog": {
+        "x": 41,
+        "y": 189.3125,
+        "width": 229,
+        "height": 198.3125,
+        "top": 189.3125,
+        "right": 270,
+        "bottom": 387.625,
+        "left": 41
+      },
+      "controls": [
+        {
+          "label": "Пропустить обучение",
+          "rect": {
+            "x": 123,
+            "y": 282.625,
+            "width": 130,
+            "height": 40,
+            "top": 282.625,
+            "right": 253,
+            "bottom": 322.625,
+            "left": 123
+          },
+          "overflow": false
+        },
+        {
+          "label": "",
+          "rect": {
+            "x": 72.21875,
+            "y": 330.625,
+            "width": 40,
+            "height": 40,
+            "top": 330.625,
+            "right": 112.21875,
+            "bottom": 370.625,
+            "left": 72.21875
+          },
+          "overflow": false
+        },
+        {
+          "label": "Начать писать",
+          "rect": {
+            "x": 120.21875,
+            "y": 330.625,
+            "width": 132.78125,
+            "height": 40,
+            "top": 330.625,
+            "right": 253,
+            "bottom": 370.625,
+            "left": 120.21875
+          },
+          "overflow": false
+        }
+      ],
+      "viewport": {
+        "width": 1024,
+        "height": 600
+      },
+      "dialogScrollWidth": 227,
+      "clientWidth": 227,
+      "pageOverflow": 0
+    }
+  }
+]

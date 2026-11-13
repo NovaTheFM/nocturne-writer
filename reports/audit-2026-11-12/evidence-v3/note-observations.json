@@ -1,0 +1,167 @@
+[
+  {
+    "id": "note-search",
+    "evidence": {
+      "session": null,
+      "panelActive": false,
+      "activeDoc": "audit-note"
+    }
+  },
+  {
+    "id": "note-bookmark",
+    "evidence": {
+      "source": null,
+      "count": 0,
+      "toast": "Запись открыта для редактирования."
+    }
+  },
+  {
+    "id": "note-history",
+    "evidence": {
+      "snapshots": 1,
+      "modal": false,
+      "toast": "Откройте доступную главу для просмотра истории."
+    }
+  },
+  {
+    "id": "note-export",
+    "evidence": {
+      "exported": false,
+      "toast": "Документ не найден."
+    }
+  },
+  {
+    "id": "note-ai-apply",
+    "evidence": {
+      "inserted": true,
+      "target": true,
+      "before": "\n\nИсходный текст записи.\n\n",
+      "after": "\n\nИсходный текст записи.\n\n",
+      "suggestionRemains": true
+    }
+  },
+  {
+    "id": "pageerror",
+    "evidence": "Cannot read properties of undefined (reading 'docType')"
+  },
+  {
+    "id": "note-replace",
+    "evidence": {
+      "matches": 0,
+      "text": "\n\nИсходный текст записи.\n\n",
+      "summary": "Введите текст для поиска."
+    }
+  },
+  {
+    "id": "note-typo-correction",
+    "evidence": {
+      "applied": null,
+      "text": "превет"
+    }
+  },
+  {
+    "id": "sticky-note-controls",
+    "evidence": {
+      "pane": {
+        "id": "primary",
+        "type": "document",
+        "docId": "doc-gwut5l7-mwdwd520",
+        "entityType": null,
+        "entityId": null,
+        "kbTab": null,
+        "subtimelineParentId": null,
+        "readMode": false,
+        "isNoteDoc": true
+      },
+      "docIsNote": false,
+      "closeNoteButtons": 1
+    }
+  },
+  {
+    "id": "note-form-storage",
+    "evidence": {
+      "id": "audit-note",
+      "title": "Запись для аудита",
+      "body": "НОВЫЙ текст из формы.",
+      "type": "note",
+      "order": 0,
+      "completed": false,
+      "bookmarks": [],
+      "ast": {
+        "type": "doc",
+        "blocks": [
+          {
+            "id": "block-gek20nu-mwdwd78y",
+            "type": "paragraph",
+            "align": "left",
+            "html": "<strong>СТАРЫЙ текст.</strong>"
+          }
+        ]
+      },
+      "pmJson": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "textAlign": null,
+              "blockId": "block-gek20nu-mwdwd78y",
+              "blockOrder": 0
+            },
+            "content": [
+              {
+                "type": "text",
+                "marks": [
+                  {
+                    "type": "bold"
+                  }
+                ],
+                "text": "СТАРЫЙ текст."
+              }
+            ]
+          }
+        ]
+      },
+      "updatedAt": 1794509069252
+    }
+  },
+  {
+    "id": "note-form-reopen",
+    "evidence": {
+      "body": "НОВЫЙ текст из формы.",
+      "editorText": "СТАРЫЙ текст."
+    }
+  },
+  {
+    "id": "note-search-internals",
+    "evidence": []
+  },
+  {
+    "id": "note-world-switch",
+    "evidence": {
+      "activeLore": "audit-other-world",
+      "editorText": " НОВАЯ ФРАЗА ПОСЛЕ СМЕНЫ МИРА.СТАРЫЙ текст.",
+      "storedBody": "СТАРЫЙ текст.",
+      "originalBody": "СТАРЫЙ текст."
+    }
+  },
+  {
+    "id": "note-delete-no-manuscripts",
+    "evidence": {
+      "pane": {
+        "id": "primary",
+        "type": null,
+        "docId": null,
+        "entityType": null,
+        "entityId": null,
+        "kbTab": null,
+        "subtimelineParentId": null,
+        "isNoteDoc": true,
+        "readMode": false
+      },
+      "editorPresent": true,
+      "editorText": " НОВАЯ ФРАЗА ПОСЛЕ СМЕНЫ МИРА.СТАРЫЙ текст.",
+      "recordPresent": false
+    }
+  }
+]

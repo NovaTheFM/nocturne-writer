@@ -1,0 +1,72 @@
+[
+  {
+    "id": "after-Альфа",
+    "evidence": {
+      "state": [],
+      "stored": [],
+      "writes": []
+    }
+  },
+  {
+    "id": "after-Бета",
+    "evidence": {
+      "state": [],
+      "stored": [],
+      "writes": []
+    }
+  },
+  {
+    "id": "two-tab-lore",
+    "evidence": {
+      "names": [],
+      "conflicts": [],
+      "trash": []
+    }
+  },
+  {
+    "id": "two-tab-direct-first",
+    "evidence": [
+      "ПЕРВАЯ ВКЛАДКА"
+    ]
+  },
+  {
+    "id": "two-tab-direct-second",
+    "evidence": {
+      "names": [
+        "ВТОРАЯ ВКЛАДКА"
+      ],
+      "conflicts": 0
+    }
+  },
+  {
+    "id": "note-dump-immediate-edit",
+    "evidence": {
+      "editor": "НОВЫЙ ТЕКСТ ДЛЯ КОПИИ",
+      "exported": "ПРЕЖНИЙ ТЕКСТ"
+    }
+  },
+  {
+    "id": "note-spellcheck",
+    "evidence": {
+      "match": {
+        "id": "typo-match-zzc3njc-mwdwhfn4",
+        "docId": "dump-note",
+        "paneId": "primary",
+        "blockId": "block-7xp2gyp-mwdwhfmz",
+        "startOffset": 0,
+        "endOffset": 5,
+        "rawText": "сдесь",
+        "normalizedText": "сдесь",
+        "ruleId": "builtin-сдесь",
+        "builtinKey": "сдесь",
+        "correct": "здесь",
+        "label": "Частая ошибка",
+        "source": "exact",
+        "smartConfidence": null
+      },
+      "before": "сдесь слово",
+      "after": "сдесь слово",
+      "applied": false
+    }
+  }
+]

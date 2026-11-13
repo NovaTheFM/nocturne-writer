@@ -21,7 +21,7 @@ export class LunaMascot {
     this.onKey = event => {
       if (!['Enter', ' '].includes(event.key) || !this.rig) return;
       event.preventDefault(); event.stopPropagation();
-      this.rig.react(event.key === 'Enter' ? 'hand' : 'hat');
+      this.rig.react(event.key === 'Enter' ? 'face' : 'hat');
     };
     this.canvas.onkeydown = this.onKey;
     this.onPageHide = () => this.destroy();

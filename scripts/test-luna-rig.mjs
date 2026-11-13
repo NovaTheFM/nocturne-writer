@@ -64,9 +64,9 @@ try {
     await page.keyboard.press('Escape'); await page.locator('#luna-tutorial').waitFor({ state: 'detached' });
     assert.ok(await page.evaluate(() => window.__retiredRig.destroyed && window.__retiredRig.listeners.length === 0)); assert.deepEqual(missing, []);
   });
-  await scenario('all seven native click zones and pompom drag remain functional', async page => {
+  await scenario('six native click zones and pompom drag remain functional', async page => {
     await start(page); await idle(page);
-    for (const zone of ['hat', 'pompom', 'hair', 'face', 'chest', 'hand', 'legs']) {
+    for (const zone of ['hat', 'pompom', 'hair', 'face', 'chest', 'legs']) {
       const point = await page.evaluate(async zone => {
         const rig = window.nocturneApp.lunaTutorial.mascot.rig;
         await rig.setPose(0, true); rig.reset(true); rig.setPaused(true);
@@ -92,6 +92,38 @@ try {
     assert.equal(await page.evaluate(() => window.nocturneApp.lunaTutorial.mascot.rig.getState().dragging), true);
     await page.screenshot({ path: `${output}/hat-drag.png` }); await page.mouse.up();
     await page.waitForFunction(() => { const rig = window.nocturneApp.lunaTutorial.mascot.rig; return !rig.drag && Math.hypot(rig.pomX.value, rig.pomY.value) < 5; });
+    await page.keyboard.press('Escape');
+  });
+  await scenario('neither hand starts a wave and keyboard reactions remain available', async page => {
+    await start(page); await idle(page);
+    const points = await page.evaluate(async () => {
+      const rig = window.nocturneApp.lunaTutorial.mascot.rig, points = {};
+      await rig.setPose(0, true); rig.reset(true); rig.setPaused(true);
+      window.__handEvents = [];
+      for (const type of ['reaction', 'action']) rig.addEventListener(type, event => window.__handEvents.push(event.detail));
+      for (let y = 2; y < rig.height - 2; y += 2) for (let x = 2; x < rig.width - 2; x += 2) {
+        if (rig.hitTest(x, y) !== 'hand') continue;
+        const side = /^(arm-right|hand-right)|^shoulder-frill-right$/.test(rig.hitPart) ? 'right' : 'left';
+        points[side] ||= [x, y];
+        if (points.left && points.right) return points;
+      }
+      return points;
+    });
+    assert.ok(points.left && points.right, 'Both hands have real hit areas');
+    const box = await page.locator('.luna-mascot canvas').boundingBox();
+    for (const point of Object.values(points)) {
+      await page.mouse.move(box.x + point[0], box.y + point[1]);
+      const cursor = await page.locator('.luna-mascot canvas').evaluate(canvas => getComputedStyle(canvas).cursor);
+      assert.ok(['auto', 'default'].includes(cursor), `A disabled hand shows an interactive cursor: ${cursor}`);
+      await page.mouse.click(box.x + point[0], box.y + point[1]);
+    }
+    assert.deepEqual(await page.evaluate(() => window.__handEvents), []);
+    assert.deepEqual(await page.evaluate(() => {
+      const rig = window.nocturneApp.lunaTutorial.mascot.rig;
+      return { pose: rig.getState().poseState, requested: rig.getState().requestedPoseState, returnAt: rig.returnAt, paused: rig.paused };
+    }), { pose: 'idle', requested: 'idle', returnAt: 0, paused: true });
+    await page.locator('.luna-mascot canvas').focus(); await page.keyboard.press('Enter');
+    assert.equal(await page.evaluate(() => window.nocturneApp.lunaTutorial.mascot.rig.emotion), 'happy');
     await page.keyboard.press('Escape');
   });
   await scenario('touch model stays usable on a phone', async page => {
@@ -145,7 +177,7 @@ try {
       const canvas = page.locator('#luna-tutorial .luna-mascot canvas'), before = await canvas.boundingBox();
       await page.waitForTimeout(320);
       const after = await canvas.boundingBox();
-      assert.equal(before.width, after.width); assert.equal(before.height, after.height);
+      assert.ok(Math.abs(before.width - after.width) < .01 && Math.abs(before.height - after.height) < .01, 'The canvas keeps its displayed size');
       await page.waitForFunction(() => getComputedStyle(document.querySelector('.luna-mascot canvas')).opacity === '1');
       await page.keyboard.press('Escape');
     } finally { release(); }

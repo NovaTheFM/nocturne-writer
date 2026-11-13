@@ -1,0 +1,40 @@
+[
+  {
+    "width": 1440,
+    "firstBack": {
+      "time": 243.60000000149012,
+      "step": "formatting",
+      "progressLeft": 136.515625,
+      "backOpacity": "1",
+      "animations": []
+    },
+    "before": {
+      "time": 225.89999999850988,
+      "step": "write",
+      "progressLeft": 190.921875,
+      "backOpacity": null,
+      "animations": []
+    },
+    "largestProgressJump": 54.40625,
+    "animatedControlFrames": 0
+  },
+  {
+    "width": 390,
+    "firstBack": {
+      "time": 267.0999999977648,
+      "step": "formatting",
+      "progressLeft": 0,
+      "backOpacity": "1",
+      "animations": []
+    },
+    "before": {
+      "time": 233.59999999776483,
+      "step": "write",
+      "progressLeft": 54.921875,
+      "backOpacity": null,
+      "animations": []
+    },
+    "largestProgressJump": 54.921875,
+    "animatedControlFrames": 0
+  }
+]

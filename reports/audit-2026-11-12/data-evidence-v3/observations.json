@@ -1,0 +1,98 @@
+[
+  {
+    "id": "after-Альфа",
+    "evidence": {
+      "state": [
+        "Альфа"
+      ],
+      "stored": [
+        "Альфа"
+      ],
+      "writes": [
+        {
+          "names": [
+            "Альфа"
+          ],
+          "stack": "Error\n    at a.db.put (eval at evaluate (:302:30), <anonymous>:5:106)\n    at NocturneWriter.saveLore (http://localhost:5373/src/main.js?v=1.2.2:20035:19)\n    at async http://localhost:5373/src/main.js?v=1.2.2:19783:9"
+        }
+      ]
+    }
+  },
+  {
+    "id": "after-Бета",
+    "evidence": {
+      "state": [
+        "Бета"
+      ],
+      "stored": [
+        "Бета"
+      ],
+      "writes": [
+        {
+          "names": [
+            "Бета"
+          ],
+          "stack": "Error\n    at a.db.put (eval at evaluate (:302:30), <anonymous>:5:106)\n    at NocturneWriter.saveLore (http://localhost:5373/src/main.js?v=1.2.2:20035:19)\n    at async http://localhost:5373/src/main.js?v=1.2.2:19783:9"
+        }
+      ]
+    }
+  },
+  {
+    "id": "two-tab-lore",
+    "evidence": {
+      "names": [
+        "Бета"
+      ],
+      "conflicts": [],
+      "trash": []
+    }
+  },
+  {
+    "id": "two-tab-direct-first",
+    "evidence": [
+      "Альфа",
+      "ПЕРВАЯ ВКЛАДКА"
+    ]
+  },
+  {
+    "id": "two-tab-direct-second",
+    "evidence": {
+      "names": [
+        "Бета",
+        "ВТОРАЯ ВКЛАДКА"
+      ],
+      "conflicts": 0
+    }
+  },
+  {
+    "id": "note-dump-immediate-edit",
+    "evidence": {
+      "editor": "НОВЫЙ ТЕКСТ ДЛЯ КОПИИ",
+      "exported": "ПРЕЖНИЙ ТЕКСТ"
+    }
+  },
+  {
+    "id": "note-spellcheck",
+    "evidence": {
+      "match": {
+        "id": "typo-match-8s7e58u-mwdwinfr",
+        "docId": "dump-note",
+        "paneId": "primary",
+        "blockId": "block-l6tiomc-mwdwinfg",
+        "startOffset": 0,
+        "endOffset": 5,
+        "rawText": "сдесь",
+        "normalizedText": "сдесь",
+        "ruleId": "builtin-сдесь",
+        "builtinKey": "сдесь",
+        "correct": "здесь",
+        "label": "Частая ошибка",
+        "source": "exact",
+        "smartConfidence": null
+      },
+      "before": "сдесь слово",
+      "after": "сдесь слово",
+      "applied": false
+    }
+  }
+]
