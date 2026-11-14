@@ -11,9 +11,12 @@ const results = [], port = await availablePort(), url = `http://127.0.0.1:${port
 const server = spawn(process.execPath, ['server.mjs'], { env: { ...process.env, PORT: String(port) }, windowsHide: true, stdio: 'ignore' });
 let browser;
 async function check(name, run, options = {}) {
+  const filters = (process.env.NOCTURNE_REVIEW_CASE || '').split(',').map(value => value.trim()).filter(Boolean);
+  if (filters.length && !filters.some(filter => name.includes(filter))) { results.push({ name, status: 'SKIP', reason: 'Filtered by NOCTURNE_REVIEW_CASE' }); return; }
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, ...options });
   const page = await context.newPage(), errors = [];
   page.on('pageerror', error => errors.push(error.message));
+  context.on('page', other => other.on('pageerror', error => errors.push(error.message)));
   try {
     await page.goto(url);
     await page.waitForFunction(() => window.nocturneApp?.startupInteractionReady || document.querySelector('[data-choose-language]'));
@@ -44,6 +47,18 @@ async function check(name, run, options = {}) {
   } finally { await context.close(); }
   await writeFile(join(output, 'results.json'), JSON.stringify(results, null, 2));
   console.log(`${results.at(-1).passed ? 'PASS' : 'FAIL'} ${name}${results.at(-1).error ? '\n' + results.at(-1).error : ''}`);
+}
+
+async function sharedNote(page) {
+  await page.evaluate(async () => {
+    const a = window.nocturneApp; a.state.settings.liveSave = false;
+    a.state.lore.notes.push(a.normalizeNote({ id: 'shared-note', title: 'Shared note', body: 'Original', notes: 'Original side notes' }));
+    await a.saveLore(); a.openNoteAsDocument('shared-note'); await a.saveDocById('shared-note', { silent: true });
+  });
+  const other = await page.context().newPage();
+  await other.goto(url); await other.waitForFunction(() => window.nocturneApp?.startupInteractionReady);
+  await other.evaluate(() => { const a = window.nocturneApp; a.state.settings.liveSave = false; a.openNoteAsDocument('shared-note'); });
+  return other;
 }
 
 try {
@@ -221,6 +236,81 @@ try {
     return result;
   });
 
+  await check('an untouched note adopts remote text and side notes before its next save', async page => {
+    const other = await sharedNote(page);
+    try {
+      await page.evaluate(async () => {
+        const a = window.nocturneApp, editor = a.nocturneEditor.get('primary'), doc = a.getFocusedDoc();
+        const { anchorAt, makeBookmark, editorIndex, textIndex } = await import('/src/features/bookmark-model.js');
+        editor.commands.setContent('<p><strong>Remote</strong> text</p>');
+        doc.notes = 'Remote side notes'; doc.fieldBookmarks = { notes: [makeBookmark(anchorAt(textIndex(doc.notes), 0, 6, 'range'))] };
+        a.nocturneEditor.applyDocumentContent(doc, { pmJson: editor.getJSON(), bookmarks: [makeBookmark(anchorAt(editorIndex(editor.state.doc), 1, 7, 'range'))] });
+        await a.saveDocById(doc.id, { silent: true });
+      });
+      const result = await other.evaluate(async () => {
+        const a = window.nocturneApp, editor = a.nocturneEditor.get('primary');
+        const first = await a.saveDocById('shared-note', { silent: true });
+        const afterFirst = { text: editor.getText(), html: editor.getHTML(), notes: a.getFocusedDoc().notes, bookmarks: a.getFocusedDoc().bookmarks, fields: a.getFocusedDoc().fieldBookmarks };
+        const second = await a.saveDocById('shared-note', { silent: true });
+        const stored = (await a.db.get('lore', 'world')).notes.find(note => note.id === 'shared-note');
+        return { first, second, afterFirst, stored: { body: stored.body, notes: stored.notes, bookmarks: stored.bookmarks, fields: stored.fieldBookmarks } };
+      });
+      assert.equal(result.first, true); assert.equal(result.second, true);
+      assert.equal(result.afterFirst.text, 'Remote text'); assert.match(result.afterFirst.html, /<strong>Remote<\/strong>/);
+      assert.equal(result.afterFirst.notes, 'Remote side notes'); assert.equal(result.stored.body, 'Remote text'); assert.equal(result.stored.notes, 'Remote side notes');
+      assert.equal(result.afterFirst.bookmarks[0].parts[0].anchor.quote, 'Remote'); assert.equal(result.stored.fields.notes[0].parts[0].anchor.quote, 'Remote');
+      return result;
+    } finally { await other.close(); }
+  });
+
+  await check('a local edit made while a remote note is saved keeps its original merge baseline', async page => {
+    const other = await sharedNote(page);
+    try {
+      await page.evaluate(async () => { const a = window.nocturneApp; a.nocturneEditor.get('primary').commands.setContent('<p>Remote text</p>'); await a.saveDocById('shared-note', { silent: true }); });
+      const result = await other.evaluate(async () => {
+        const a = window.nocturneApp, editor = a.nocturneEditor.get('primary'), save = a.saveLoreWorld.bind(a);
+        a.saveLoreWorld = async (...args) => { const result = await save(...args); editor.commands.insertContentAt(1, 'Pending '); return result; };
+        let first;
+        try { first = await a.saveDocById('shared-note', { silent: true }); } finally { a.saveLoreWorld = save; }
+        const second = await a.saveDocById('shared-note', { silent: true });
+        const stored = (await a.db.get('lore', 'world')).notes.find(note => note.id === 'shared-note');
+        const conflicts = (await a.db.getAll('syncConflicts')).filter(record => record.store === 'lore');
+        return { first, second, text: editor.getText(), stored: stored.body, local: conflicts.map(record => record.local.value.notes.find(note => note.id === 'shared-note')?.body) };
+      });
+      assert.equal(result.first, true); assert.equal(result.second, false); assert.equal(result.text, 'Pending Original'); assert.equal(result.stored, 'Remote text'); assert.ok(result.local.includes('Pending Original'));
+      return result;
+    } finally { await other.close(); }
+  });
+
+  await check('saving a note removed by another tab preserves a recoverable conflict', async page => {
+    const other = await sharedNote(page);
+    try {
+      await page.evaluate(async () => { const a = window.nocturneApp; a.state.lore.notes = a.state.lore.notes.filter(note => note.id !== 'shared-note'); await a.saveLore(); });
+      const result = await other.evaluate(async () => {
+        const a = window.nocturneApp, editor = a.nocturneEditor.get('primary');
+        const saved = await a.saveDocById('shared-note', { silent: true });
+        const stored = (await a.db.get('lore', 'world')).notes.some(note => note.id === 'shared-note');
+        const conflicts = (await a.db.getAll('syncConflicts')).filter(record => record.store === 'lore');
+        return { saved, stored, text: editor.getText(), local: conflicts.map(record => record.local.value.notes.find(note => note.id === 'shared-note')?.body) };
+      });
+      assert.equal(result.saved, false); assert.equal(result.stored, false); assert.equal(result.text, 'Original'); assert.ok(result.local.includes('Original'));
+      return result;
+    } finally { await other.close(); }
+  });
+
+  await check('encrypted backup summary updates after successful comparison decryption', async page => {
+    await page.evaluate(async () => {
+      const a = window.nocturneApp; a.state.settings.e2e = true; a.state.sessionPassword = 'isolated-summary-password';
+      a.state.lore.notes.push(a.normalizeNote({ id: 'summary-note', title: 'Protected note', body: 'Private text' }));
+      a.state.lore.characters.push(a.normalizeCharacter({ id: 'summary-character', firstName: 'Anna' }));
+      await a.saveLore(); const dump = await a.buildNocturneDump(); a.openProjectImportPreview(dump, 'protected.nocturnedump');
+    });
+    await page.locator('[data-backup-filter="same"]').waitFor();
+    const summary = await page.locator('.project-dump-modal').evaluate(modal => ({ counts: [...modal.querySelectorAll('.dump-summary-grid strong')].map(node => Number(node.textContent)), unavailable: modal.textContent.includes('карточки пока не подсчитаны') }));
+    assert.equal(summary.counts[1], 1); assert.equal(summary.counts[6], 1); assert.equal(summary.unavailable, false);
+    return summary;
+  });
+
   for (const width of [1440, 320]) await check(`backup comparison uses current unsaved editor and all worlds at ${width}px`, async page => {
     await page.evaluate(async () => {
       const a = window.nocturneApp, editor = a.nocturneEditor.get('primary');
@@ -262,5 +352,5 @@ try {
     }
     return result;
   });
-} finally { await browser?.close(); await killOwnedProcess(server); }
-if (results.some(result => !result.passed)) process.exitCode = 1;
+} finally { await browser?.close(); await killOwnedProcess(server); await writeFile(join(output, 'results.json'), JSON.stringify(results, null, 2)); }
+if (results.some(result => result.passed === false) || !results.some(result => typeof result.passed === 'boolean')) process.exitCode = 1;

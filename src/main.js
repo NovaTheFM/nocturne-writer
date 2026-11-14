@@ -67,6 +67,17 @@ const LIVE_PREFIX = 'nocturne-live-v3-';
 const STORAGE_WARNINGS = [];
 const REVIEW_MODES = new Set(['write', 'editor', 'finalization']);
 
+function noteDocumentContent(note) {
+  return structuredClone({
+    title: note.title || '', ast: note.ast || null, pmJson: note.pmJson || null,
+    body: note.pmJson ? plainTextFromTiptapJson(note.pmJson) : note.ast ? docText(note.ast) : note.body || '',
+    bookmarks: note.bookmarks || [], notes: note.notes || '', description: note.description || '',
+    fieldBookmarks: note.fieldBookmarks || {}, historyUndoId: note.historyUndoId || null,
+  });
+}
+
+const noteContentFingerprint = note => JSON.stringify(noteDocumentContent(note));
+
 function storageNotice(message) {
   STORAGE_WARNINGS.push(message);
 }
@@ -14583,17 +14594,32 @@ class NocturneWriter {
       this.setSaveStatus('saving', docId);
       try {
         if (world.locked || this.state.settings.e2e && !this.state.sessionPassword) throw new Error(t('Нужен мастер-пароль сессии для зашифрованного сохранения.'));
-        Object.assign(note, { title: noteDoc.title, ast: structuredClone(noteDoc.ast), pmJson: structuredClone(noteDoc.pmJson), bookmarks: structuredClone(noteDoc.bookmarks || []), notes: noteDoc.notes || '', description: noteDoc.description || '', fieldBookmarks: structuredClone(noteDoc.fieldBookmarks || {}), updatedAt: noteDoc.updatedAt || Date.now(), historyUndoId: noteDoc.historyUndoId });
-        note.body = noteDoc.pmJson ? plainTextFromTiptapJson(noteDoc.pmJson) : docText(noteDoc.ast);
+        const submitted = noteDocumentContent(noteDoc), fingerprint = JSON.stringify(submitted);
+        Object.assign(note, submitted, { updatedAt: noteDoc.updatedAt || Date.now() });
         noteDoc.body = note.body;
         this.writeLiveDraft(docId);
         await this.draftWrites.get(docId);
-        await this.saveLoreWorld(world, worldId, {}, this.noteDocBaselines?.get(`${worldId}:${docId}`));
-        this.noteDocBaselines?.set(`${worldId}:${docId}`, structuredClone(this.loreById.get(worldId)));
+        await this.saveLoreWorld(world, worldId, {}, this.noteDocBaselines?.get(`${worldId}:${docId}`), { requiredNoteId: docId });
+        const savedWorld = this.loreById.get(worldId), savedNote = savedWorld.notes.find(item => item.id === docId);
+        const changedDuringSave = noteContentFingerprint(noteDoc) !== fingerprint;
+        const committedFingerprint = noteContentFingerprint(savedNote);
+        if (!changedDuringSave && committedFingerprint !== fingerprint) {
+          Object.assign(noteDoc, noteDocumentContent(savedNote), { updatedAt: savedNote.updatedAt || Date.now() });
+          const suppressed = this.history.suppressed.has(docId);
+          this.history.suppressed.add(docId);
+          try { this.nocturneEditor.applyDocumentContent(noteDoc, { ast: noteDoc.ast, pmJson: noteDoc.pmJson, bookmarks: noteDoc.bookmarks }); }
+          finally { if (!suppressed) this.history.suppressed.delete(docId); }
+          for (const pane of Object.values(this.state.workspace?.panes || {})) if (pane.type === 'document' && pane.isNoteDoc && pane.docId === docId && pane.loreId === worldId) {
+            const title = document.querySelector(`[data-pane-id="${pane.id}"] > .workspace-pane-header strong`);
+            if (title) this.updateSurfaceHTML(title, escapeHtml(noteDoc.title));
+          }
+          this.renderNotes(); this.bookmarks.refresh(); this.refreshSearchSession(); this.updateElectronTitlebarTitle();
+        }
+        if (!changedDuringSave || committedFingerprint === fingerprint) this.noteDocBaselines?.set(`${worldId}:${docId}`, structuredClone(savedWorld));
         const draft = await this.db.get('drafts', docId);
         if (draft?.isNoteDoc && draft.loreId === worldId && draft.updatedAt <= note.updatedAt) await this.db.delete('drafts', docId);
-        this.noteDrafts?.delete(`${worldId}:${docId}`);
-        this.setSaveStatus('saved', docId);
+        if (!changedDuringSave) this.noteDrafts?.delete(`${worldId}:${docId}`);
+        this.setSaveStatus(changedDuringSave ? 'saving' : 'saved', docId);
         if (!options.silent) this.toast(t('Запись сохранена.'));
         return true;
       } catch (error) {
@@ -20133,17 +20159,17 @@ class NocturneWriter {
     catch (error) { this.toast(error.message); return false; }
   }
 
-  saveLoreWorld(world, worldId, records = {}, original = this.loreById?.get(worldId)) {
+  saveLoreWorld(world, worldId, records = {}, original = this.loreById?.get(worldId), options = {}) {
     if (!world || world.locked || this.state.settings.e2e && !this.state.sessionPassword) return Promise.reject(new Error(t('Нужен мастер-пароль сессии для зашифрованного сохранения.')));
     const local = structuredClone({ ...world, id: worldId });
     const baseline = structuredClone(original);
     this.loreSaves ||= new Map();
-    const operation = (this.loreSaves.get(worldId) || Promise.resolve()).catch(() => {}).then(() => this.commitLoreWorld(world, local, baseline, records));
+    const operation = (this.loreSaves.get(worldId) || Promise.resolve()).catch(() => {}).then(() => this.commitLoreWorld(world, local, baseline, records, options));
     this.loreSaves.set(worldId, operation);
     return operation;
   }
 
-  async commitLoreWorld(world, local, baseline, records = {}) {
+  async commitLoreWorld(world, local, baseline, records = {}, { requiredNoteId = null } = {}) {
     local.characters = (local.characters || []).map((item, index) => this.normalizeCharacter(item, index));
     local.locations = (local.locations || []).map((item, index) => this.normalizeLocation(item, index));
     local.timeline = (local.timeline || []).map((item, index) => this.normalizeTimelineEvent(item, index));
@@ -20163,6 +20189,7 @@ class NocturneWriter {
       const remote = raw ? await this.db.decodeRecord('lore', raw) : undefined;
       if (remote?.locked) throw new Error(t('Введите мастер-пароль сессии перед сохранением.'));
       const merged = mergeLoreWorld(baseline, local, remote);
+      if (requiredNoteId && !merged.value?.notes?.some(note => note.id === requiredNoteId)) merged.conflicts.push(`notes.${requiredNoteId}`);
       if (merged.conflicts.length) {
         await this.databaseSync.captureRecordConflict('lore', local);
         this.state.sync.conflicts = (await this.db.getAll('syncConflicts')).length;
@@ -20178,7 +20205,7 @@ class NocturneWriter {
         for (const [key, doc] of this.activeNoteDocs || []) {
           if (doc.loreId !== local.id) continue;
           const submitted = local.notes.find(note => note.id === doc.id), saved = merged.value.notes?.find(note => note.id === doc.id);
-          if (submitted && saved && ['body', 'ast', 'pmJson', 'bookmarks', 'title'].every(field => JSON.stringify(submitted[field]) === JSON.stringify(saved[field]))) this.noteDocBaselines?.set(key, structuredClone(merged.value));
+          if (submitted && saved && noteContentFingerprint(submitted) === noteContentFingerprint(saved)) this.noteDocBaselines?.set(key, structuredClone(merged.value));
         }
         Object.assign(world, mergeLoreWorld(local, { ...world, id: local.id }, merged.value).value);
         this.bookmarks.worldRecords = this.bookmarks.worldRecords.filter(item => item.id !== local.id).concat(structuredClone(merged.value));
@@ -24293,6 +24320,18 @@ ${raw}`;
     return backupStats(dump.payload);
   }
 
+  dumpPreviewSummary(stats) {
+    return ui`<div class="dump-summary-grid">
+      <span><strong>${stats.docs}</strong> документов</span>
+      <span><strong>${stats.characters}</strong> персонажей</span>
+      <span><strong>${stats.locations}</strong> локаций</span>
+      <span><strong>${stats.timeline}</strong> событий</span>
+      <span><strong>${stats.subtimelines}</strong> подсобытий</span>
+      <span><strong>${stats.snapshots}</strong> снапшотов</span>
+      <span><strong>${stats.notes}</strong> записей</span>
+    </div>${stats.unavailableWorlds ? ui('<p class="form-helper">Часть базы знаний зашифрована: её карточки пока не подсчитаны.</p>') : ''}`;
+  }
+
   openImportErrorModal(message, filename) {
     const overlay = document.getElementById('form-overlay');
     this.presentOverlay(overlay, ui`
@@ -24315,16 +24354,7 @@ ${raw}`;
           <div><h2>Предпросмотр импорта</h2><p>${escapeHtml(filename)} · схема ${escapeHtml(dump.schemaVersion || t('неизвестно'))}</p></div>
           <button class="btn-icon" data-close-form><i class="bx bx-x"></i></button>
         </div>
-        <div class="dump-summary-grid">
-          <span><strong>${stats.docs}</strong> документов</span>
-          <span><strong>${stats.characters}</strong> персонажей</span>
-          <span><strong>${stats.locations}</strong> локаций</span>
-          <span><strong>${stats.timeline}</strong> событий</span>
-          <span><strong>${stats.subtimelines}</strong> подсобытий</span>
-          <span><strong>${stats.snapshots}</strong> снапшотов</span>
-          <span><strong>${stats.notes}</strong> записей</span>
-        </div>
-        ${stats.unavailableWorlds ? ui('<p class="form-helper">Часть базы знаний зашифрована: её карточки пока не подсчитаны.</p>') : ''}
+        <div data-backup-summary>${this.dumpPreviewSummary(stats)}</div>
         <section class="backup-comparison" data-backup-comparison><h3>Сравнение с текущим проектом</h3><p class="form-helper" role="status">Сравниваем документы и карточки…</p></section>
         <p class="form-helper">Экспортирован: ${escapeHtml(dump.exportedAt || t('неизвестно'))} · checksum: ${escapeHtml(String(dump.checksum || '').slice(0, 16) || t('нет'))}</p>
         <div class="form-actions">
@@ -24338,6 +24368,7 @@ ${raw}`;
     const comparison = overlay.querySelector('[data-backup-comparison]');
     this.compareProjectBackup(dump).then(result => {
       if (!comparison.isConnected || !overlay.classList.contains('active')) return;
+      this.updateSurfaceHTML(overlay.querySelector('[data-backup-summary]'), this.dumpPreviewSummary(result.stats));
       const labels = { added: t('Есть только в копии'), changed: t('Отличаются'), missing: t('Нет в копии'), same: t('Совпадают'), unavailable: t('Недоступны для сравнения') };
       const kinds = { docs: t('Документ'), folders: t('Папка'), characters: t('Персонаж'), locations: t('Локация'), timeline: t('Событие'), notes: t('Запись'), rules: t('Правило мира'), lore: t('База знаний') };
       this.updateSurfaceHTML(comparison, ui`<h3>Сравнение с текущим проектом</h3><p class="form-helper">Различия содержимого: объединение создаёт копии, замена загружает содержимое копии целиком.</p><div class="backup-comparison-filters knowledge-search-scope workflow-choice">${Object.entries(labels).map(([state, label]) => `<button class="context-chip" data-backup-filter="${state}" aria-pressed="false">${label} · ${result.counts[state]}</button>`).join('')}</div><div class="backup-comparison-list utility-list" data-backup-comparison-list></div>`);
@@ -24388,7 +24419,7 @@ ${raw}`;
     }
     const incoming = { docs: payload.docs || [], folders: payload.folders || [], lores: backupWorlds(payload) };
     for (const [key, store] of [['docs', 'docs'], ['folders', 'folders'], ['lores', 'lore']]) incoming[key] = await Promise.all(incoming[key].map(record => this.db.decodeRecord(store, record)));
-    return compareBackup(current, incoming);
+    return { ...compareBackup(current, incoming), stats: backupStats(incoming) };
   }
 
   async animateProjectImportProgress(dump, mode) {

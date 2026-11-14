@@ -4,14 +4,17 @@ import { resolve } from 'node:path';
 import { _electron } from 'playwright';
 
 const output = process.env.NOCTURNE_QA_DIR || 'release/qa/luna-rig-native';
+const applicationRoot = resolve(process.env.NOCTURNE_NATIVE_APP_ROOT || '.');
 await mkdir(`${output}/profile`, { recursive: true });
 const env = { ...process.env, NOCTURNE_TEST_PROFILE: resolve(output, 'profile') };
 delete env.NOCTURNE_DEV_URL; delete env.ELECTRON_DEV_URL; delete env.ELECTRON_RUN_AS_NODE;
-let app;
+let app, page, authorBefore;
+const results = [], errors = [], consoleErrors = [];
 try {
-  app = await _electron.launch({ executablePath: resolve('node_modules/electron/dist/electron.exe'), args: ['electron/main.cjs'], env });
-  const page = await app.firstWindow(), errors = [];
+  app = await _electron.launch({ executablePath: resolve(applicationRoot, 'node_modules/electron/dist/electron.exe'), args: [resolve(applicationRoot, 'electron/main.cjs')], env });
+  page = await app.firstWindow();
   page.on('pageerror', error => errors.push(error.message));
+  page.on('console', message => { if (message.type() === 'error') consoleErrors.push(message.text().slice(0, 1000)); });
   assert.match(page.url(), /^file:/);
   await page.locator('[data-confirm-language]').click();
   await page.locator('[data-luna-rig-ready="true"]').waitFor({ timeout: 25000 });
@@ -19,9 +22,10 @@ try {
   assert.equal(state.layers, 56); assert.equal(state.poseState, 'wave');
   const image = await app.evaluate(async ({ BrowserWindow }) => (await BrowserWindow.getAllWindows()[0].webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG().toString('base64'));
   await writeFile(`${output}/electron-wave.png`, Buffer.from(image, 'base64'));
+  results.push({ name: 'real Electron loads the original rig from file origin', status: 'PASS' });
   await page.keyboard.press('Escape'); await page.locator('#luna-tutorial').waitFor({ state: 'detached' });
   await page.waitForFunction(() => window.nocturneApp.startupInteractionReady);
-  const before = await page.evaluate(async () => {
+  const before = authorBefore = await page.evaluate(async () => {
     const a = window.nocturneApp;
     await a.createDoc(a.defaultFolderId(), 'Native manuscript');
     a.nocturneEditor.get('primary').commands.setContent('<p>Keep the native author’s work.</p>'); await a.flushOpenDocuments();
@@ -39,6 +43,24 @@ try {
   await practice.locator('[data-luna-choice="skip"]').click(); await page.locator('iframe[data-luna-practice]').waitFor({ state: 'detached' });
   assert.deepEqual(await page.evaluate(() => window.nocturneApp.db.getAllRaw('docs')), before);
   assert.deepEqual(errors, []);
-  await writeFile(`${output}/results.json`, JSON.stringify([{ name: 'real Electron loads the original rig from file origin', status: 'PASS' }, { name: 'file-origin tutorial replay edits only its in-memory manuscript', status: 'PASS' }], null, 2));
+  results.push({ name: 'file-origin tutorial replay edits only its in-memory manuscript', status: 'PASS' });
   console.log('PASS real Electron loads original rig from file origin');
-} finally { await app?.close(); }
+} catch (error) {
+  const frames = await Promise.all((page?.frames() || []).map(async frame => {
+    try {
+      return await frame.evaluate(async () => {
+        let context, name;
+        try { context = (await import(new URL('./src/core/tutorial-context.js', document.baseURI).href)).tutorialContext; } catch {}
+        try { name = JSON.parse(window.name); } catch {}
+        const a = window.nocturneApp;
+        return { url: location.href, origin: location.origin, top: parent === window, nameLength: window.name.length, name: name && { kind: name.kind, session: name.session, locale: name.locale }, context: context && { kind: context.kind, session: context.session, locale: context.locale }, database: a?.db.constructor.name, startupReady: a?.startupInteractionReady, tutorialStep: a?.lunaTutorial?.step, bodyClass: document.body.className, text: document.querySelector('.app-error-panel')?.textContent };
+      });
+    } catch (error) { return { url: frame.url(), error: error.message }; }
+  }));
+  const documents = await page?.evaluate(() => window.nocturneApp?.db.getAllRaw('docs')).catch(() => null);
+  await page?.screenshot({ path: `${output}/electron-replay-failure.png` }).catch(() => {});
+  const diagnostics = { applicationRoot, frames, errors, consoleErrors, authorDocumentsPreserved: authorBefore ? JSON.stringify(authorBefore) === JSON.stringify(documents) : null };
+  await writeFile(`${output}/replay-diagnostics.json`, JSON.stringify(diagnostics, null, 2));
+  results.push({ name: 'file-origin tutorial replay edits only its in-memory manuscript', status: 'FAIL', error: error.stack, diagnostics });
+  console.error(error.stack); process.exitCode = 1;
+} finally { await app?.close(); await writeFile(`${output}/results.json`, JSON.stringify(results, null, 2)); }
