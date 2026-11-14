@@ -71,7 +71,7 @@ try {
         startError = Math.max(startError, Math.abs(first[i] - old[i]));
         if (Math.abs(old[i] - next[i]) > 20) changing++;
         if (i % 4 === 3) {
-          if (old[i] < 16 && next[i] < 16 && middle[i] > 240) intermediateOpaque++;
+          if (middle[i] > 240 && [1, 2, 3].some(offset => Math.abs(middle[i - offset] - (old[i - offset] + next[i - offset]) / 2) > 30)) intermediateOpaque++;
           if (old[i] > 240 && next[i] < 16 && middle[i] < 16) oldCleared++;
           if (next[i] > 240 && old[i] < 16 && middle[i] < 16) targetNotReached++;
         }

@@ -47,6 +47,10 @@ async function step(page, name) {
   await page.waitForFunction(() => !window.nocturneApp.lunaTutorial.changing && getComputedStyle(document.querySelector('.luna-dialog')).opacity > .99);
   await page.waitForFunction(() => !document.querySelector('.luna-companion').getAnimations().some(animation => animation.playState === 'running'));
   if (name !== 'settings-apology') await page.waitForFunction(() => !document.querySelector('body.luna-dock-surfaces [data-luna-dock="opening"], body.luna-dock-surfaces [data-luna-dock="moving"]'));
+  if (name === 'create-form') await page.waitForFunction(() => {
+    const form = document.getElementById('doc-form');
+    return form && (!window.nocturneApp.lunaTutorial.windowDock.enabled || form.dataset.lunaDock === 'settled') && !form.getAnimations().some(animation => animation.playState === 'running');
+  });
   const geometry = await page.evaluate(() => {
     const dialog = document.querySelector('.luna-dialog').getBoundingClientRect(), mascot = document.querySelector('[data-luna-mascot]').getBoundingClientRect();
     return { x: dialog.x, y: dialog.y, right: dialog.right, bottom: dialog.bottom, mascotX: mascot.x, width: innerWidth, height: innerHeight, overflow: document.documentElement.scrollWidth > innerWidth, titles: document.querySelectorAll('#luna-tutorial h1, #luna-tutorial h2, .luna-dialog-header').length };
@@ -371,7 +375,7 @@ try {
   ]) await scenario(`creation form appears then glides beside Luna: ${fixture.width}x${fixture.height}${fixture.reduced ? ' reduced' : ''}`, !!fixture.mobile, async page => {
     await page.goto(url); await choose(page, 'en'); await page.locator('[data-luna-choice="yes"]').click();
     if (await page.evaluate(() => window.nocturneApp.lunaTutorial.step === 'open-docs')) await (await step(page, 'open-docs')).click();
-    await step(page, 'create');
+    const target = await step(page, 'create');
     await page.evaluate(() => {
       window.__creationFrames = [];
       const until = performance.now() + 2400;
@@ -386,7 +390,6 @@ try {
       };
       sample();
     });
-    const target = await step(page, 'create');
     if (fixture.width === 1920) { await target.focus(); await page.keyboard.press('Enter'); } else await target.click();
     await page.locator('#form-overlay.active #doc-form').waitFor(); await step(page, 'create-form');
     await page.waitForTimeout(400);
@@ -394,6 +397,7 @@ try {
       const form = document.querySelector('#doc-form').getBoundingClientRect();
       return { form: { x: form.x, y: form.y, right: form.right, bottom: form.bottom }, width: innerWidth, height: innerHeight, frames: window.__creationFrames };
     });
+    await writeFile(`${output}/creation-frames-${fixture.width}-${fixture.height}${fixture.reduced ? '-reduced' : ''}.json`, JSON.stringify(state));
     if (fixture.mobile) assert.ok(Math.abs((state.form.x + state.form.right) / 2 - state.width / 2) < 2, 'The mobile document form keeps its horizontal center');
     else assert.ok(await page.locator('#doc-form').evaluate(form => form.getBoundingClientRect().left >= document.querySelector('.luna-companion').getBoundingClientRect().right + 20), 'The desktop form settles beside Luna');
     if (fixture.mobile) assert.ok(await page.locator('#doc-form button[type="submit"]').evaluate(button => button.getBoundingClientRect().bottom <= button.closest('form').getBoundingClientRect().bottom - 4), 'The mobile form shows Create without unnecessary scrolling');
@@ -417,9 +421,18 @@ try {
   for (const mobile of [false, true]) for (const motion of ['normal', 'reduced', ...(mobile ? ['application'] : [])]) {
     await scenario(`spotlight motion remains aligned and usable: ${motion}`, mobile, async page => {
       await page.goto(url); await choose(page, 'en'); await step(page, 'welcome');
-      const letters = await page.locator('.luna-letter').evaluateAll(nodes => nodes.map(node => Number(getComputedStyle(node).opacity)));
-      assert.ok(letters.length > 10);
-      if (motion === 'normal') assert.ok(Math.max(...letters) - Math.min(...letters) > .2, 'Text gently reveals one letter after another');
+      const speech = await page.evaluate(async () => {
+        void window.nocturneApp.lunaTutorial.show('welcome', false);
+        const samples = [];
+        for (let index = 0; index < 12; index++) {
+          await new Promise(resolve => requestAnimationFrame(resolve));
+          const values = [...document.querySelectorAll('.luna-letter')].map(node => Number(getComputedStyle(node).opacity));
+          samples.push({ count: values.length, min: Math.min(...values), max: Math.max(...values) });
+        }
+        return samples;
+      });
+      assert.ok(speech.every(sample => sample.count > 10));
+      if (motion === 'normal') assert.ok(speech.some(sample => sample.max - sample.min > .2), 'Text gently reveals one letter after another');
       await page.evaluate(reduce => { window.nocturneApp.state.settings.reduceMobileAnimations = reduce; }, motion === 'application');
       if (!mobile) await page.evaluate(() => { document.body.classList.add('theme-paper'); });
       await page.locator('[data-luna-choice="yes"]').click();
