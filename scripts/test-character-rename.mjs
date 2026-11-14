@@ -171,7 +171,7 @@ try {
     await page.locator('#lore-form [name="body"]').fill('Новое описание');
     await page.locator('#lore-form [type="submit"]').click();
     await page.waitForFunction(() => window.nocturneApp.state.lore.characters[0].body === 'Новое описание');
-    assert.equal(await page.locator('.character-rename-modal:visible').count(), 0);
+    assert.equal(await page.locator('#form-overlay .character-rename-modal').count(), 0);
     return { cancel: true, escape: true, draftRetained: true, unchanged: true };
   });
   for (const keepAlias of [false, true]) await check(`rename ${keepAlias ? 'with alias' : 'without alias'} updates every live text and survives reload`, async page => {
@@ -253,8 +253,11 @@ try {
       const a = window.nocturneApp;
       await a.db.put('lore', { id: 'locked', protectedStore: 'lore', encrypted: { invalid: true } });
     });
-    await propose(page); await page.locator('[data-rename-choice="alias"]').click();
-    await page.waitForFunction(() => document.querySelector('[data-rename-status]').textContent.includes('разблокируйте'));
+    await propose(page);
+    await page.waitForFunction(() => document.querySelector('[data-rename-preview]').textContent.includes('разблокируйте'));
+    assert.equal(await page.locator('[data-rename-choice="alias"]').isDisabled(), true);
+    assert.equal(await page.locator('[data-rename-choice="rename"]').isDisabled(), true);
+    assert.equal(await page.locator('[data-rename-choice="cancel"]').isEnabled(), true);
     assert.equal(await page.evaluate(() => window.nocturneApp.state.lore.characters[0].name), 'Эрион Вантас');
     await page.locator('[data-rename-choice="cancel"]').click();
     await page.evaluate(async () => {

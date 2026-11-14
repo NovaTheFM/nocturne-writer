@@ -39,7 +39,12 @@ body.theme-paper .luna-overview .luna-tutorial-shade > rect { fill: rgba(33, 24,
 .luna-progress { margin: 0 3px 0 0; color: var(--text-muted); white-space: nowrap; font-size: 10px; line-height: 1.4; font-variant-numeric: tabular-nums; letter-spacing: .02em; }
 .luna-progress[hidden] { display: none; }
 .luna-progress span:first-child { color: var(--text-main); }
-.luna-forward { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.luna-forward { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-left: auto; min-width: 0; max-width: 100%; }
+.luna-dialog-actions [hidden] { display: none !important; }
+.luna-fallback { display: block; position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; animation: luna-letter-in 300ms ease-out both; }
+.luna-fallback[hidden] { display: none; }
+.luna-mascot[data-luna-degraded="true"] canvas { visibility: hidden; }
+.luna-mascot[data-luna-degraded="true"] .luna-rig-retry { font-size: 10px; }
 .luna-dialog-actions .luna-back { width: 40px; padding: 0; flex-shrink: 0; justify-content: center; }
 .luna-back i { font-size: 17px; }
 .luna-skip { appearance: none; border: 0; border-radius: var(--radius-pill, 999px); background: transparent; min-height: 40px; padding: 6px 8px; margin-left: -8px; color: var(--text-muted); font: inherit; font-size: 11px; cursor: pointer; text-align: left; transition: color 220ms ease, background-color 220ms ease; }
@@ -55,6 +60,12 @@ body.theme-paper .luna-overview .luna-tutorial-shade > rect { fill: rgba(33, 24,
 .luna-mobile .luna-dialog-actions { gap: 7px 10px; margin-top: 14px; }
 .luna-mobile .luna-dialog-actions .pill-btn, .luna-mobile .luna-skip { min-height: 44px; }
 .luna-mobile .luna-dialog-actions .luna-back { width: 44px; }
+@media (max-width: 360px) {
+  .luna-mobile .luna-forward { flex: 1 1 100%; }
+  .luna-mobile .luna-forward > .ai-btn { flex: 1 1 60px; min-width: 0; padding-inline: 10px; white-space: normal; }
+  .luna-mobile .luna-forward > .ai-btn i { display: none; }
+  .luna-mobile .luna-progress { flex: 1 0 100%; text-align: right; }
+}
 .luna-mobile .luna-companion { padding-bottom: var(--app-safe-bottom); }
 .luna-surface-aside .luna-companion { --luna-mascot-width: var(--luna-side-mascot-width); --luna-companion-gap: 14px; width: var(--luna-side-coach-width); }
 .luna-surface-aside .luna-dialog { padding: 16px; }
@@ -69,13 +80,13 @@ body.mobile-shell-active.luna-tutorial-active[data-luna-step="notes"] .mobile-no
 body.mobile-shell-active.luna-tutorial-active[data-luna-step="settings"] #mobile-panel .mobile-panel-body { padding-bottom: calc(var(--luna-coach-space, 260px) + 20px); }
 .luna-reduced :is(.luna-companion, .luna-progress span, .luna-skip, .pill-btn, .ai-btn i), .luna-reduced .luna-tutorial-shade > rect { transition: none; }
 .luna-reduced .luna-dialog-actions :is(.pill-btn:active, .ai-btn:hover i) { transform: none; }
-.luna-reduced .luna-letter { animation: none; }
+.luna-reduced :is(.luna-letter, .luna-fallback) { animation: none; }
 .luna-reduced .luna-mascot canvas { transition: none; }
 .luna-reduced .luna-spotlight::after { animation: none; opacity: .35; }
 @media (prefers-reduced-motion: reduce) {
   #luna-tutorial :is(.luna-companion, .luna-progress span, .luna-skip, .pill-btn, .ai-btn i), .luna-tutorial-shade > rect { transition: none; }
   .luna-dialog-actions :is(.pill-btn:active, .ai-btn:hover i) { transform: none; }
-  .luna-letter { animation: none; }
+  .luna-letter, .luna-fallback { animation: none; }
   .luna-spotlight::after { animation: none; opacity: .35; }
 }
 .luna-practice-host { position: fixed; inset: 0; z-index: 21000; visibility: hidden; pointer-events: none; background: var(--bg-deep); }

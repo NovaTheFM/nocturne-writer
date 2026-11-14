@@ -178,3 +178,20 @@ export function textChangeMapping(before, after) {
     return { pos: assoc < 0 ? from : endAfter, deleted: endBefore > from && (pos > from && pos < endBefore || pos === from && assoc > 0 || pos === endBefore && assoc < 0) };
   } };
 }
+
+export function mapBookmarksBetweenBlocks(values, before, after, settings = bookmarkDefaults) {
+  const flat = blocks => textIndex(blocks.map(block => block.text).join('\n'));
+  const toFlat = (position, blocks, plain) => {
+    const index = Math.max(0, blocks.findIndex(block => position <= block.to));
+    return (plain[index]?.from || 0) + Math.max(0, Math.min(blocks[index]?.text.length || 0, position - (blocks[index]?.from || 0)));
+  };
+  const toRich = (position, blocks, plain) => {
+    const index = Math.max(0, plain.findIndex(block => position <= block.to));
+    return (blocks[index]?.from || 0) + Math.max(0, position - (plain[index]?.from || 0));
+  };
+  const a = flat(before), b = flat(after);
+  const plain = structuredClone(values).map(bookmark => ({ ...bookmark, parts: bookmark.parts.map(part => ({ ...part, anchor: part.anchor.status === 'attached' ? anchorAt(a, toFlat(part.anchor.from, before, a), toFlat(part.anchor.to, before, a), part.anchor.kind) || { ...part.anchor, status: 'unresolved' } : part.anchor })) }));
+  const mapped = mapBookmarks(plain, textChangeMapping(before.map(block => block.text).join('\n'), after.map(block => block.text).join('\n')), b, settings);
+  mapped.bookmarks = mapped.bookmarks.map(bookmark => ({ ...bookmark, parts: bookmark.parts.map(part => ({ ...part, anchor: part.anchor.status === 'attached' ? anchorAt(after, toRich(part.anchor.from, after, b), toRich(part.anchor.to, after, b), part.anchor.kind) || { ...part.anchor, status: 'unresolved' } : part.anchor })) }));
+  return mapped;
+}

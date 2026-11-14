@@ -3,6 +3,7 @@ import { InterfaceLanguage, LANGUAGE_OPTIONS, languageFlag } from './ui/interfac
 import { LunaTutorial, TUTORIAL_RECORD_ID } from './ui/luna-tutorial.js';
 import { inferLanguage } from './core/language-detection.js';
 import { Database } from './core/db.js';
+import { mergeLoreWorld } from './core/lore-merge.js';
 import { TutorialDatabase } from './core/tutorial-db.js';
 import { tutorialContext, notifyTutorialParent } from './core/tutorial-context.js';
 import { defaultSettings, seedDocs, seedFolders, seedLore } from './core/defaults.js';
@@ -34,17 +35,18 @@ import { detectRuntime, configureNativeBars, bindNativeLifecycle, discoverNative
 import { CommandPalette } from './features/command-palette.js';
 import { buildAiContext, serializeAiContextSafe } from './features/ai-context.js';
 import { KNOWLEDGE_SEARCH_TYPES, findTextMatches, queryTerms, highlightSearchText, searchKnowledge, searchSnippet } from './features/knowledge-search.js';
-import { characterNameReplacement, renameCharacterReferences, renameReviewAnchors } from './features/character-rename.js';
+import { characterNameReplacement, characterRenamePreview, renameCharacterReferences, renameReviewAnchors } from './features/character-rename.js';
 import { characterMentionForms, nameParadigm, inferCharacterGender } from './core/name-inflections.js';
 import { LocalSyncClient, buildHttpBase, SYNC_PROTOCOL_VERSION } from './features/local-sync.js';
 import { DatabaseSync } from './features/database-sync.js';
 import { ProjectBackups } from './features/backups.js';
+import { backupStats, backupWorlds, compareBackup } from './features/backup-comparison.js';
 import { HistoryController } from './features/history.js';
 import { workflowSettings, workflowSettingsContent, validateWorkflowSettings } from './features/workflow-settings.js';
 import { collectManuscriptMatches } from './features/manuscript-search.js';
 import { TrashController } from './features/trash-controller.js';
 import { BookmarkController } from './features/bookmark-controller.js';
-import { bookmarkDefaults, cloneBookmarks } from './features/bookmark-model.js';
+import { bookmarkDefaults, cloneBookmarks, normalizeBookmarks, textIndex, jsonEditorIndex, mapBookmarksBetweenBlocks } from './features/bookmark-model.js';
 import { NocturneEditorBridge } from './editor/nocturne-editor.js';
 import { closeHistory } from './vendor/tiptap/nocturne-tiptap.bundle.js';
 import { legacyAstToHtml, plainTextFromTiptapJson, textToLegacyAst } from './editor/document-adapter.js';
@@ -299,14 +301,14 @@ class NocturneWriter {
     this.nocturneEditor = new NocturneEditorBridge({
       bookmarkController: this.bookmarks,
       getSettings: () => this.state.settings,
-      getDoc: id => this.state.docs.find(doc => doc.id === id) || this.getNoteDoc(id),
+      getDoc: id => this.resolveDocument(id),
       motion: { run: (...args) => this.runMotion(...args), reduce: () => this.shouldReduceSurfaceMotion() },
       getMentionIndex: () => this.buildEntityMentionIndex(),
       getActiveBookmarkId: (paneId) => {
         const pane = this.getPane(paneId);
         if (pane?.type !== 'document' || !pane.docId) return null;
         const id = this.state.activeBookmarkIdByPane?.[paneId];
-        return (this.state.docs.find(doc => doc.id === pane.docId) || this.getNoteDoc(pane.docId))?.bookmarks?.some(bookmark => bookmark.id === id) ? id : null;
+        return this.resolveDocument(pane.docId, pane.loreId)?.bookmarks?.some(bookmark => bookmark.id === id) ? id : null;
       },
       onFocus: (paneId) => {
         if (this.state.workspace?.focusedPaneId !== paneId) this.setFocusedPane(paneId);
@@ -889,6 +891,7 @@ class NocturneWriter {
 
   async loadLore() {
     const lores = await this.db.getAll('lore');
+    this.noteDrafts = new Map((await this.db.getAll('drafts')).filter(draft => draft.isNoteDoc && !draft.locked).map(draft => [`${draft.loreId || 'world'}:${draft.id}`, draft]));
     if (!lores.some(p => p.id === 'world')) {
       const defaultLore = { id: 'world', title: 'Основное произведение', characters: [], locations: [], timeline: [], notes: [] };
       await this.db.put('lore', defaultLore);
@@ -1018,15 +1021,18 @@ class NocturneWriter {
   }
 
   emptyPaneDescriptor(id) {
-    return { id, type: null, docId: null, entityType: null, entityId: null, kbTab: null, subtimelineParentId: null };
+    return { id, type: null, docId: null, isNoteDoc: false, loreId: null, entityType: null, entityId: null, kbTab: null, subtimelineParentId: null };
   }
 
   normalizePaneDescriptor(raw = {}, id = 'primary', fallbackDocId = null) {
-    const validDocId = (docId) => this.state.docs.some((doc) => doc.id === docId) ? docId : (this.state.lore?.notes?.some((n) => n.id === docId) ? docId : null);
+    const worldId = raw.loreId || this.state.activeLoreId || 'world';
+    const world = worldId === (this.state.activeLoreId || 'world') ? this.state.lore : this.loreById?.get(worldId);
+    const validDocId = (docId) => this.state.docs.some((doc) => doc.id === docId) ? docId : (world?.notes?.some((n) => n.id === docId) ? docId : null);
     const type = raw.type || (raw.docId ? 'document' : null);
     if (type === 'document') {
       const docId = validDocId(raw.docId) || (raw.docId === undefined ? fallbackDocId : null);
-      return docId ? { ...this.emptyPaneDescriptor(id), type: 'document', docId, isNoteDoc: raw.isNoteDoc || !this.state.docs.some((doc) => doc.id === docId) } : this.emptyPaneDescriptor(id);
+      const isNoteDoc = !!docId && !this.state.docs.some(doc => doc.id === docId);
+      return docId ? { ...this.emptyPaneDescriptor(id), type: 'document', docId, isNoteDoc, loreId: isNoteDoc ? worldId : null } : this.emptyPaneDescriptor(id);
     }
     if (type === 'kb-tab') return { ...this.emptyPaneDescriptor(id), type, kbTab: ['characters', 'locations', 'timeline', 'notes', 'bookmarks', 'search'].includes(raw.kbTab) ? raw.kbTab : 'characters', subtimelineParentId: raw.subtimelineParentId || null };
     if (type === 'character-detail' || type === 'location-detail' || type === 'note-detail') return { ...this.emptyPaneDescriptor(id), type, entityType: raw.entityType || type.replace('-detail', ''), entityId: raw.entityId || null };
@@ -1211,33 +1217,59 @@ class NocturneWriter {
     }));
   }
 
-  getNoteDoc(id) {
+  resolveDocument(id, loreId = null) {
     if (!id) return null;
-    const note = (this.state.lore?.notes || []).find((item) => item.id === id);
+    if (!loreId) {
+      const doc = this.state.docs.find(doc => doc.id === id);
+      if (doc) return doc;
+      loreId = Object.values(this.state.workspace?.panes || {}).find(pane => pane.type === 'document' && pane.docId === id && pane.isNoteDoc)?.loreId;
+    }
+    return this.getNoteDoc(id, loreId);
+  }
+
+  getNoteDoc(id, loreId = this.state.activeLoreId || 'world') {
+    if (!id) return null;
+    loreId ||= this.state.activeLoreId || 'world';
+    const world = loreId === (this.state.activeLoreId || 'world') ? this.state.lore : this.loreById?.get(loreId);
+    let note = (world?.notes || []).find((item) => item.id === id);
     if (!note) return null;
+    const draft = this.noteDrafts?.get(`${loreId}:${id}`);
+    if (draft?.updatedAt > (note.updatedAt || 0)) note = { ...note, ...draft };
     this.activeNoteDocs ||= new Map();
-    let doc = this.activeNoteDocs.get(id);
+    const key = `${loreId}:${id}`;
+    let doc = this.activeNoteDocs.get(key);
     if (!doc) {
+      this.noteDocBaselines ||= new Map();
+      this.noteDocBaselines.set(key, structuredClone(this.loreById?.get(loreId) || { ...world, id: loreId }));
       const ast = note.ast || textToLegacyAst(note.body);
       doc = {
         id: note.id,
         isNoteDoc: true,
         noteId: note.id,
+        loreId,
         title: note.title || t('Без названия'),
         body: note.body || '',
+        notes: note.notes || '',
+        description: note.description || '',
+        fieldBookmarks: structuredClone(note.fieldBookmarks || {}),
+        historyUndoId: note.historyUndoId || null,
         ast,
         pmJson: note.pmJson || null,
-        bookmarks: Array.isArray(note.bookmarks) ? note.bookmarks : [],
+        bookmarks: Array.isArray(note.bookmarks) ? structuredClone(note.bookmarks) : [],
         locked: false,
         createdAt: note.createdAt || Date.now(),
         updatedAt: note.updatedAt || Date.now(),
         docType: 'document',
         folderId: null,
       };
-      this.activeNoteDocs.set(id, doc);
+      if (!note.ast && !note.pmJson && doc.bookmarks.length) {
+        let position = 1;
+        const blocks = ast.blocks.map(block => { const text = textFromHtml(block.html || ''), value = { id: block.id, text, from: position, to: position + text.length }; position += text.length + 2; return value; });
+        doc.bookmarks = mapBookmarksBetweenBlocks(normalizeBookmarks(doc.bookmarks, textIndex(note.body), { plain: true }), textIndex(note.body), blocks, { ...this.state.settings, bookmarkDeletedText: 'detach' }).bookmarks;
+      }
+      this.activeNoteDocs.set(key, doc);
     } else {
       doc.title = note.title || t('Без названия');
-      if (note.bookmarks) doc.bookmarks = note.bookmarks;
     }
     return doc;
   }
@@ -1245,7 +1277,7 @@ class NocturneWriter {
   isNoteDoc(docOrId) {
     if (!docOrId) return false;
     if (typeof docOrId === 'object') return !!docOrId.isNoteDoc;
-    return !!this.activeNoteDocs?.has(docOrId) || (this.state.lore?.notes || []).some((item) => item.id === docOrId);
+    return !!this.resolveDocument(docOrId)?.isNoteDoc;
   }
 
   openNoteAsDocument(noteId, paneId = this.state.workspace?.focusedPaneId || 'primary') {
@@ -1286,7 +1318,7 @@ class NocturneWriter {
 
     if (kbModal) this.closeOverlay(kbModal);
     if (this.isMobileLayout()) this.closeMobileToEditor();
-    this.openInPane(paneId, { type: 'document', docId: noteDoc.id, isNoteDoc: true });
+    this.openInPane(paneId, { type: 'document', docId: noteDoc.id, isNoteDoc: true, loreId: noteDoc.loreId });
     this.state.activeDocId = noteDoc.id;
     this.updateActiveDocHighlight();
     this.renderNotes();
@@ -1395,13 +1427,13 @@ class NocturneWriter {
 
   getDocForPane(paneId = this.state.workspace?.focusedPaneId || 'primary') {
     const pane = this.getPane(paneId);
-    return pane?.type === 'document' ? (this.state.docs.find((doc) => doc.id === pane.docId) || (pane.docId ? this.getNoteDoc(pane.docId) : null) || null) : null;
+    return pane?.type === 'document' ? this.resolveDocument(pane.docId, pane.isNoteDoc ? pane.loreId : null) : null;
   }
 
   getFocusedDoc() {
     const focused = this.getDocForPane(this.state.workspace?.focusedPaneId || 'primary');
     if (focused) return focused;
-    return this.getDocForPane('primary') || this.state.docs.find((doc) => doc.id === this.state.activeDocId) || (this.state.activeDocId ? this.getNoteDoc(this.state.activeDocId) : null) || null;
+    return this.getDocForPane('primary') || this.resolveDocument(this.state.activeDocId) || null;
   }
 
   getFocusedEditable() {
@@ -1547,7 +1579,7 @@ class NocturneWriter {
         return;
       }
     }
-    Object.assign(pane, { type: null, docId: null, entityType: null, entityId: null, kbTab: null, subtimelineParentId: null, readMode: false }, descriptor, { id: paneId });
+    Object.assign(pane, this.emptyPaneDescriptor(paneId), { readMode: false }, descriptor);
     this.state.workspace.focusedPaneId = paneId;
         this.persistWorkspaceState();
     this.renderWorkspace();
@@ -1888,7 +1920,7 @@ class NocturneWriter {
       return;
     }
     clearTimeout(paneEl.__paneCloseTimer); paneEl.__paneCloseTimer = null; paneEl.inert = false;
-    const docForPane = pane?.docId ? (this.state.docs.find(d => d.id === pane.docId) || this.getNoteDoc(pane.docId)) : null;
+    const docForPane = pane?.docId ? this.resolveDocument(pane.docId, pane.loreId) : null;
     const rev = docForPane ? this.ensureDocRenderRevision(docForPane) : 0;
     const paneConfigStr = `${ws.mode}:${ws.focusedPaneId}:${JSON.stringify(pane)}:rev-${rev}`;
     const isDocumentOrKb = pane?.type === 'document' || pane?.type === 'kb-tab';
@@ -1939,7 +1971,7 @@ class NocturneWriter {
     const title = this.paneTitle(pane);
     const kind = this.paneKindLabel(pane);
     
-    const docForPane = pane?.docId ? (this.state.docs.find(d => d.id === pane.docId) || this.getNoteDoc(pane.docId)) : null;
+    const docForPane = pane?.docId ? this.resolveDocument(pane.docId, pane.loreId) : null;
     const isNote = pane?.isNoteDoc || (docForPane && docForPane.isNoteDoc);
     const actionButtons = [];
     if (isNote) {
@@ -11193,6 +11225,7 @@ class NocturneWriter {
       kbTab: pane.kbTab || null,
       subtimelineParentId: pane.subtimelineParentId || null,
       isNoteDoc: !!pane.isNoteDoc,
+      loreId: pane.loreId || null,
     };
   }
 
@@ -13695,7 +13728,7 @@ class NocturneWriter {
 
   refreshSearchSession(options = {}) {
     if (!this.searchSession) return;
-    const doc = this.state.docs.find((item) => item.id === this.searchSession.docId);
+    const doc = this.resolveDocument(this.searchSession.docId);
     if (!doc) return this.closeDocumentSearch();
     this.searchSession.matches = this.collectDocMatches(doc, this.searchSession.query, this.searchSession);
     if (this.searchSession.activeIndex >= this.searchSession.matches.length) this.searchSession.activeIndex = Math.max(0, this.searchSession.matches.length - 1);
@@ -13729,6 +13762,7 @@ class NocturneWriter {
   }
 
   collectDocMatches(doc, query, options = {}) {
+    if (!doc || doc.locked) return [];
     if (!Object.hasOwn(options, 'find')) {
       const settings = this.state.settings;
       return collectManuscriptMatches(doc, query, {
@@ -14084,7 +14118,7 @@ class NocturneWriter {
 
   updateReplaceMatches() {
     if (!this.replaceSession) return;
-    const doc = this.state.docs.find((item) => item.id === this.replaceSession.docId);
+    const doc = this.resolveDocument(this.replaceSession.docId);
     this.replaceSession.matches = this.collectDocMatches(doc, this.replaceSession.find, this.replaceSession);
     if (this.replaceSession.activeIndex >= this.replaceSession.matches.length) this.replaceSession.activeIndex = Math.max(0, this.replaceSession.matches.length - 1);
     const summary = document.getElementById('replace-summary');
@@ -14149,7 +14183,7 @@ class NocturneWriter {
     if (match.source === 'smart') {
       this.syncSmartSpellerContext(this.getEffectiveTypoLookup(), this.buildProtectedLexicon());
     }
-    const doc = this.state.docs.find((item) => item.id === match.docId);
+    const doc = this.resolveDocument(match.docId);
     const block = doc?.ast?.blocks?.find((item) => item.id === match.blockId);
     if (!doc || !block) return false;
     if ((match.source === 'smart' && match.spellerGeneration !== this.spellerGeneration) || blockText(block).slice(match.startOffset, match.endOffset) !== match.rawText) {
@@ -14236,7 +14270,7 @@ class NocturneWriter {
   }
 
   applyReplaceMatch(match) {
-    const doc = this.state.docs.find((item) => item.id === match.docId);
+    const doc = this.resolveDocument(match.docId);
     const block = doc?.ast?.blocks?.find((item) => item.id === match.blockId);
     if (!doc || !block) return false;
     const current = blockText(block).slice(match.start, match.end);
@@ -14297,7 +14331,7 @@ class NocturneWriter {
       return;
     }
     if (!this.replaceSession.preview) return this.confirmReplaceAll();
-    const doc = this.state.docs.find((item) => item.id === this.replaceSession.docId);
+    const doc = this.resolveDocument(this.replaceSession.docId);
     const summary = document.getElementById('replace-summary');
     if (!summary) return;
     const modal = document.querySelector('.replace-modal');
@@ -14368,30 +14402,37 @@ class NocturneWriter {
       return { doc, matches };
     }).filter((group) => group.matches.length);
     const total = groups.reduce((sum, group) => sum + group.matches.length, 0);
+    const shown = new Map();
+    const results = () => groups.length ? groups.map(({ doc, matches }) => {
+      const limit = this.state.settings.searchShowAll ? matches.length : shown.get(doc.id) || 18;
+      return ui`<section class="search-result-doc" data-surface-key="mentions:${escapeHtml(doc.id)}"><header><strong>${escapeHtml(doc.title)}</strong><span>${formatCount(matches.length, 'mentions')}</span></header>
+        ${matches.slice(0, limit).map(match => `<button class="search-snippet" data-surface-key="${escapeHtml(doc.id)}:${escapeHtml(match.blockId)}:${match.start}" data-action="open-search-result" data-doc-id="${escapeHtml(doc.id)}" data-block-id="${escapeHtml(match.blockId)}" data-match-start="${match.start}" data-query="${escapeHtml(match.variant)}">${this.snippetForMatch(doc, match)}</button>`).join('')}
+        ${limit < matches.length ? ui`<button class="pill-btn search-show-more" data-mentions-more="${escapeHtml(doc.id)}">Показать ещё · осталось ${matches.length - limit}</button>` : ''}</section>`;
+    }).join('') : this.emptyStateMarkup('bx-search-alt', t('Упоминаний нет.'), t('Эта сущность пока не встречается в документах.'));
     const overlay = document.getElementById('form-overlay');
     this.presentOverlay(overlay, ui`
       <div class="form-modal global-search-modal mentions-modal">
         <div class="modal-head-row">
           <div>
             <h2>Все упоминания: ${escapeHtml(this.entityDisplayName(entity))}</h2>
-            <p>${kind === 'location' ? t('Локация') : t('Персонаж')} · ${total} упоминаний · ${groups.length} документов</p>
+            <p>${kind === 'location' ? t('Локация') : t('Персонаж')} · ${formatCount(total, 'mentions')} · ${formatCount(groups.length, 'documents')}</p>
           </div>
           <button class="btn-icon" data-close-form><i class="bx bx-x"></i></button>
         </div>
         <p class="mentions-variants">Учитывались варианты: ${escapeHtml(variants.slice(0, 8).join(', '))}</p>
         <div class="global-search-results">
-          ${groups.length ? groups.map(({ doc, matches }) => ui`
-            <section class="search-result-doc">
-              <header><strong>${escapeHtml(doc.title)}</strong><span>${matches.length} упомин.</span></header>
-              ${matches.slice(0, 18).map((match) => `
-                <button class="search-snippet" data-action="open-search-result" data-doc-id="${escapeHtml(doc.id)}" data-block-id="${escapeHtml(match.blockId)}" data-match-start="${match.start}" data-query="${escapeHtml(match.variant)}">
-                  ${this.snippetForMatch(doc, match)}
-                </button>`).join('')}
-            </section>`).join('') : this.emptyStateMarkup('bx-search-alt', t('Упоминаний нет.'), t('Эта сущность пока не встречается в документах.'))}
+          ${results()}
         </div>
       </div>`);
     overlay.classList.add('active');
     overlay.querySelector('[data-close-form]').onclick = () => overlay.classList.remove('active');
+    const box = overlay.querySelector('.mentions-modal .global-search-results');
+    box.onclick = event => {
+      const button = event.target.closest('[data-mentions-more]');
+      if (!button) return;
+      shown.set(button.dataset.mentionsMore, (shown.get(button.dataset.mentionsMore) || 18) + 36);
+      this.updateSurfaceHTML(box, results());
+    };
   }
 
 
@@ -14473,7 +14514,7 @@ class NocturneWriter {
   writeLiveDraft(docId = this.getFocusedDoc()?.id || this.state.activeDocId) {
     if (this.resettingData || this.deletedDocIds?.has(docId)) return;
     this.nocturneEditor?.syncDocFromEditorByDocId(docId);
-    const doc = this.state.docs.find((item) => item.id === docId);
+    const doc = this.resolveDocument(docId);
     if (!doc || doc.locked || !this.state.settings.liveSave) return;
     const copy = structuredClone(doc);
     const previous = this.draftWrites.get(doc.id) || Promise.resolve();
@@ -14533,21 +14574,33 @@ class NocturneWriter {
   async commitDocById(docId, options = {}) {
     if (this.resettingData || this.deletedDocIds?.has(docId)) return false;
     this.nocturneEditor?.syncDocFromEditorByDocId(docId);
-    const noteDoc = this.getNoteDoc(docId);
-    if (noteDoc) {
-      const note = (this.state.lore?.notes || []).find((item) => item.id === noteDoc.noteId || item.id === docId);
+    const noteDoc = this.resolveDocument(docId);
+    if (noteDoc?.isNoteDoc) {
+      const worldId = noteDoc.loreId || this.state.activeLoreId || 'world';
+      const world = worldId === (this.state.activeLoreId || 'world') ? this.state.lore : structuredClone(this.loreById?.get(worldId));
+      const note = world?.notes?.find(item => item.id === noteDoc.noteId);
       if (!note) return false;
       this.setSaveStatus('saving', docId);
-      note.title = noteDoc.title || note.title;
-      note.ast = noteDoc.ast;
-      note.pmJson = noteDoc.pmJson;
-      note.body = plainTextFromTiptapJson(noteDoc.pmJson) || docText(noteDoc.ast);
-      note.updatedAt = Date.now();
-      noteDoc.updatedAt = note.updatedAt;
-      await this.saveLore();
-      this.setSaveStatus('saved', docId);
-      if (!options.silent) this.toast(t('Запись сохранена.'));
-      return true;
+      try {
+        if (world.locked || this.state.settings.e2e && !this.state.sessionPassword) throw new Error(t('Нужен мастер-пароль сессии для зашифрованного сохранения.'));
+        Object.assign(note, { title: noteDoc.title, ast: structuredClone(noteDoc.ast), pmJson: structuredClone(noteDoc.pmJson), bookmarks: structuredClone(noteDoc.bookmarks || []), notes: noteDoc.notes || '', description: noteDoc.description || '', fieldBookmarks: structuredClone(noteDoc.fieldBookmarks || {}), updatedAt: noteDoc.updatedAt || Date.now(), historyUndoId: noteDoc.historyUndoId });
+        note.body = noteDoc.pmJson ? plainTextFromTiptapJson(noteDoc.pmJson) : docText(noteDoc.ast);
+        noteDoc.body = note.body;
+        this.writeLiveDraft(docId);
+        await this.draftWrites.get(docId);
+        await this.saveLoreWorld(world, worldId, {}, this.noteDocBaselines?.get(`${worldId}:${docId}`));
+        this.noteDocBaselines?.set(`${worldId}:${docId}`, structuredClone(this.loreById.get(worldId)));
+        const draft = await this.db.get('drafts', docId);
+        if (draft?.isNoteDoc && draft.loreId === worldId && draft.updatedAt <= note.updatedAt) await this.db.delete('drafts', docId);
+        this.noteDrafts?.delete(`${worldId}:${docId}`);
+        this.setSaveStatus('saved', docId);
+        if (!options.silent) this.toast(t('Запись сохранена.'));
+        return true;
+      } catch (error) {
+        this.setSaveStatus('error', docId, error.message);
+        if (!options.silent || error.code === 'LORE_CONFLICT') this.toast(error.message);
+        return false;
+      }
     }
     const doc = this.state.docs.find((item) => item.id === docId);
     if (!doc || doc.locked) return;
@@ -18088,21 +18141,24 @@ class NocturneWriter {
   }
 
   exportAllNotesAsDocx() {
-    const esc = (v) => String(v || '').trim()
-      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    let paragraphs = msg`<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Сводка записей</w:t></w:r></w:p>`;
-    (this.state.lore.notes || []).forEach((note) => {
-      const title = note.title || '';
-      paragraphs += `<w:p><w:pPr><w:pStyle w:val="Heading2"/></w:pPr><w:r><w:t>${esc(title)}</w:t></w:r></w:p>`;
-      if (note.body) {
-        paragraphs += note.body.split('\n').map(line => `<w:p><w:r><w:t xml:space="preserve">${esc(line)}</w:t></w:r></w:p>`).join('');
-      }
-    });
-    const blob = this.generateDocxBlob(t('Сводка записей'), paragraphs);
+    const blocks = [];
+    for (const note of this.state.lore.notes || []) {
+      const doc = this.getNoteDoc(note.id);
+      this.nocturneEditor.syncDocFromEditorByDocId(doc.id);
+      blocks.push({ id: uid('block'), type: 'heading', level: 2, html: escapeHtml(doc.title) }, ...structuredClone(doc.ast.blocks));
+    }
+    const blob = this.exportDocById(null, { returnBlob: true, includeNotes: false, docOverride: { title: t('Сводка записей'), ast: { type: 'doc', blocks } } });
     this.downloadBlob(blob, 'notes_dump.docx');
   }
 
   exportNoteAsDocx(note, cleanName) {
+    if (note.ast || note.pmJson || this.activeNoteDocs?.has(`${this.state.activeLoreId || 'world'}:${note.id}`)) {
+      const doc = this.getNoteDoc(note.id);
+      this.nocturneEditor?.syncDocFromEditorByDocId(doc.id);
+      const blob = this.exportDocById(doc.id, { returnBlob: true, docOverride: doc });
+      this.downloadBlob(blob, `${cleanName}.docx`);
+      return;
+    }
     const esc = (v) => String(v || '').trim()
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const title = note.title || '';
@@ -19282,6 +19338,7 @@ class NocturneWriter {
           <div class="confirm-icon"><i class="bx bx-user-pin" aria-hidden="true"></i></div>
           <h2>Вы уверены, что хотите изменить имя персонажа?</h2>
           <p id="character-rename-description">Имя «${escapeHtml(this.entityDisplayName(before))}» будет заменено на «${escapeHtml(this.entityDisplayName(after))}» во всех рукописях, заметках, записях, событиях таймлайна и остальных текстах приложения.</p>
+          <div class="character-rename-preview" data-rename-preview aria-live="polite"><p class="form-helper">Считаем затронутые тексты…</p></div>
           <p class="character-rename-status" data-rename-status role="status" aria-live="polite" hidden></p>
           <div class="form-actions character-rename-actions">
             <button type="button" class="pill-btn ai-btn" data-rename-choice="rename">Да, изменить</button>
@@ -19289,7 +19346,7 @@ class NocturneWriter {
             <button type="button" class="pill-btn" data-rename-choice="alias">Изменить с сохранением старого имени как алиаса</button>
           </div>
         </div>`);
-      let busy = false;
+      let busy = false, ready = false;
       const close = value => {
         if (busy || this.pendingConfirmation !== close) return;
         this.pendingConfirmation = null;
@@ -19301,10 +19358,20 @@ class NocturneWriter {
         resolve(value);
       };
       this.pendingConfirmation = close;
+      overlay.querySelectorAll('[data-rename-choice]:not([data-rename-choice="cancel"])').forEach(button => { button.disabled = true; });
+      this.previewCharacterRename(before, after).then(preview => {
+        if (this.pendingConfirmation !== close) return;
+        this.updateSurfaceHTML(overlay.querySelector('[data-rename-preview]'), ui`<div class="rename-impact"><span>${formatCount(preview.counts.docs, 'documents')}</span><span>${formatCount(preview.counts.cards, 'cards')}</span><span>${formatCount(preview.counts.other, 'records')}</span></div>${preview.ambiguous.length ? ui`<p class="form-error">Есть совпадающие имена: ${escapeHtml(preview.ambiguous.map(item => this.entityDisplayName(item)).join(', '))}. Проверьте примеры: короткое имя может относиться к другому персонажу.</p>` : ''}<div class="rename-samples">${preview.samples.map(sample => `<div class="rename-sample"><strong>${escapeHtml(sample.title)}</strong><del>${escapeHtml(sample.before)}</del><ins>${escapeHtml(sample.after)}</ins></div>`).join('')}</div><p class="form-helper">Показаны примеры. Правка также затронет связанные черновики и записи в корзине.</p>`);
+        ready = true;
+        overlay.querySelectorAll('[data-rename-choice]').forEach(button => { button.disabled = false; });
+      }).catch(error => {
+        if (this.pendingConfirmation !== close) return;
+        this.updateSurfaceHTML(overlay.querySelector('[data-rename-preview]'), `<p class="form-error" role="alert">${escapeHtml(error.message)}</p>`);
+      });
       overlay.querySelectorAll('[data-rename-choice]').forEach(button => {
         button.onclick = async () => {
           if (button.dataset.renameChoice === 'cancel') return close(false);
-          if (busy) return;
+          if (busy || !ready) return;
           await this.runSurfaceAction(button, t('Изменение имени…'), async () => {
             busy = true;
             const buttons = [...overlay.querySelectorAll('[data-rename-choice]')];
@@ -19324,6 +19391,24 @@ class NocturneWriter {
         };
       });
     });
+  }
+
+  async previewCharacterRename(before, after) {
+    for (const instance of this.nocturneEditor.instances.values()) this.nocturneEditor.syncDocFromEditor(instance.paneId);
+    const stores = ['docs', 'folders', 'lore', 'floatingNotes', 'reviewMarks'];
+    const records = Object.fromEntries(await Promise.all(stores.map(async store => [store, await this.db.getAll(store)])));
+    const global = await this.db.get('settings', 'global-notes');
+    records.settings = global ? [global] : [];
+    if (Object.values(records).flat().some(record => record.locked || record.protectedStore)) throw new Error(t('Сначала разблокируйте все зашифрованные записи мастер-паролем.'));
+    for (const store of ['docs', 'folders', 'floatingNotes', 'reviewMarks']) {
+      const current = new Map(records[store].map(record => [record.id, record]));
+      this.state[store].filter(record => !record.temporary).forEach(record => current.set(record.id, structuredClone(record)));
+      records[store] = [...current.values()];
+    }
+    const worldId = this.state.activeLoreId || 'world';
+    records.lore = [...records.lore.filter(world => world.id !== worldId), { ...structuredClone(this.state.lore), id: worldId }];
+    records.settings = [{ id: 'global-notes', text: this.state.globalNotes || '' }];
+    return characterRenamePreview(records, before, after, records.lore.flatMap(world => world.characters || []));
   }
 
   async renameCharacterEverywhere(before, after, { keepAlias = false } = {}) {
@@ -19416,6 +19501,13 @@ class NocturneWriter {
     if (!collection) return;
     let item = id ? collection.find((entry) => entry.id === id) : {};
     if (id && !item) return;
+    if (type === 'notes' && id) {
+      const cached = this.activeNoteDocs?.get(`${this.state.activeLoreId || 'world'}:${id}`);
+      if (cached) {
+        this.nocturneEditor.syncDocFromEditorByDocId(id);
+        Object.assign(item, { ast: structuredClone(cached.ast), pmJson: structuredClone(cached.pmJson), body: cached.pmJson ? plainTextFromTiptapJson(cached.pmJson) : docText(cached.ast), bookmarks: structuredClone(cached.bookmarks || []) });
+      }
+    }
     const isTimeline = type === 'timeline' || isSubtimeline;
     const iconOptions = [
       ['bx-user', t('Персона')],
@@ -19732,6 +19824,7 @@ class NocturneWriter {
           id: id || uid('note'),
           title: data.title,
           body: data.body,
+          ...(data.body !== item.body ? { ast: textToLegacyAst(data.body), pmJson: null, updatedAt: Date.now() } : {}),
           order,
         }, order);
       } else {
@@ -19762,14 +19855,30 @@ class NocturneWriter {
         return;
       }
       if (id) {
+        if (type === 'notes' && next.body !== item.body && item.bookmarks?.length) {
+          const blocks = value => {
+            if (value.pmJson) return jsonEditorIndex(value.pmJson);
+            if (!value.ast) return textIndex(value.body);
+            let position = 1;
+            return value.ast.blocks.map(block => { const text = textFromHtml(block.html || ''), entry = { id: block.id, text, from: position, to: position + text.length }; position += text.length + 2; return entry; });
+          };
+          const before = normalizeBookmarks(item.bookmarks, blocks(item), { plain: !item.ast && !item.pmJson });
+          const mapped = mapBookmarksBetweenBlocks(before, blocks(item), blocks(next), this.state.settings);
+          if (mapped.deleted.length && this.state.settings.bookmarkConfirmTextDeletion && this.state.settings.bookmarkDeletedText === 'delete' && !await this.bookmarks.confirmTextDeletion(mapped.deleted)) { this.presentOverlay(overlay, event.target, { activate: true }); return; }
+          const source = this.bookmarks.sources().find(source => source.owner.kind === 'lore' && source.owner.type === 'notes' && source.owner.id === id && source.owner.worldId === this.state.activeLoreId);
+          if (source) await this.bookmarks.reconcileTrash(source, before, mapped.bookmarks);
+          next.bookmarks = mapped.bookmarks;
+        }
         Object.assign(item, next);
-        if (type === 'notes' && this.activeNoteDocs?.has(id)) {
-          const cachedDoc = this.activeNoteDocs.get(id);
+        if (type === 'notes' && this.activeNoteDocs?.has(`${this.state.activeLoreId || 'world'}:${id}`)) {
+          const cachedDoc = this.activeNoteDocs.get(`${this.state.activeLoreId || 'world'}:${id}`);
           cachedDoc.title = next.title;
+          cachedDoc.bookmarks = structuredClone(next.bookmarks || []);
           if (cachedDoc.body !== next.body) {
             cachedDoc.body = next.body;
-            cachedDoc.ast = textToLegacyAst(next.body);
-            delete cachedDoc.pmJson;
+            cachedDoc.ast = structuredClone(next.ast);
+            cachedDoc.pmJson = null;
+            cachedDoc.updatedAt = next.updatedAt;
             this.nocturneEditor?.applyDocumentContent(cachedDoc, { ast: cachedDoc.ast });
           }
         }
@@ -19953,13 +20062,20 @@ class NocturneWriter {
     if (type === 'characters') await this.deleteFloatingNotesForLink('character', id);
     if (type === 'locations') await this.deleteFloatingNotesForLink('location', id);
     if (type === 'notes') {
-      this.activeNoteDocs?.delete(id);
+      this.activeNoteDocs?.delete(`${this.state.activeLoreId || 'world'}:${id}`);
+      this.noteDrafts?.delete(`${this.state.activeLoreId || 'world'}:${id}`);
+      await this.draftWrites.get(id)?.catch(() => {});
+      await this.db.delete('drafts', id);
       ['primary', 'secondary'].forEach((paneId) => {
         const pane = this.getPane(paneId);
         if (pane?.type === 'document' && pane.docId === id) {
           const fallbackDoc = this.state.docs[0];
           if (fallbackDoc) this.openInPane(paneId, { type: 'document', docId: fallbackDoc.id });
-          else Object.assign(pane, this.emptyPaneDescriptor(paneId));
+          else {
+            Object.assign(pane, this.emptyPaneDescriptor(paneId));
+            this.renderWorkspacePane(paneId);
+            this.persistWorkspaceState();
+          }
         }
       });
       (this.state.lore.timeline || []).forEach(evt => {
@@ -20010,14 +20126,29 @@ class NocturneWriter {
   }
 
   async saveLore() {
+    const world = this.state.lore, worldId = this.state.activeLoreId || 'world';
     if (!await this.bookmarks.prepareOwner('lore')) return;
-    await this.trash.captureWorld(this.state.lore, this.state.activeLoreId || 'world');
-    if (this.state.lore.locked || (this.state.settings.e2e && !this.state.sessionPassword)) return;
-    this.state.lore.characters = (this.state.lore.characters || []).map((item, index) => this.normalizeCharacter(item, index));
-    this.state.lore.locations = (this.state.lore.locations || []).map((item, index) => this.normalizeLocation(item, index));
-    this.state.lore.timeline = (this.state.lore.timeline || []).map((item, index) => this.normalizeTimelineEvent(item, index));
+    await this.trash.captureWorld(world, worldId);
+    try { return await this.saveLoreWorld(world, worldId); }
+    catch (error) { this.toast(error.message); return false; }
+  }
+
+  saveLoreWorld(world, worldId, records = {}, original = this.loreById?.get(worldId)) {
+    if (!world || world.locked || this.state.settings.e2e && !this.state.sessionPassword) return Promise.reject(new Error(t('Нужен мастер-пароль сессии для зашифрованного сохранения.')));
+    const local = structuredClone({ ...world, id: worldId });
+    const baseline = structuredClone(original);
+    this.loreSaves ||= new Map();
+    const operation = (this.loreSaves.get(worldId) || Promise.resolve()).catch(() => {}).then(() => this.commitLoreWorld(world, local, baseline, records));
+    this.loreSaves.set(worldId, operation);
+    return operation;
+  }
+
+  async commitLoreWorld(world, local, baseline, records = {}) {
+    local.characters = (local.characters || []).map((item, index) => this.normalizeCharacter(item, index));
+    local.locations = (local.locations || []).map((item, index) => this.normalizeLocation(item, index));
+    local.timeline = (local.timeline || []).map((item, index) => this.normalizeTimelineEvent(item, index));
     
-    let sortedNotes = (this.state.lore.notes || []).map((item, index) => this.normalizeNote(item, index));
+    let sortedNotes = (local.notes || []).map((item, index) => this.normalizeNote(item, index));
     sortedNotes.sort((a, b) => {
       if (a.completed && !b.completed) return 1;
       if (!a.completed && b.completed) return -1;
@@ -20026,15 +20157,35 @@ class NocturneWriter {
     sortedNotes.forEach((item, index) => {
       item.order = index;
     });
-    this.state.lore.notes = sortedNotes;
-
-    if (this.state.activeSubtimelineId && !this.timelineEvent(this.state.activeSubtimelineId)) this.state.activeSubtimelineId = null;
-    const activeId = this.state.activeLoreId || 'world';
-    this.loreById?.set(activeId, structuredClone(this.state.lore));
-    const storedWorld = { id: activeId, title: this.state.lore.title || t('Основное произведение'), ...this.state.lore };
-    await this.db.put('lore', storedWorld);
-    this.bookmarks.worldRecords = this.bookmarks.worldRecords.filter(world => world.id !== activeId).concat(structuredClone(storedWorld));
-    this.updateTypoHighlightsDebounced();
+    local.notes = sortedNotes;
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const raw = await this.db.getRaw('lore', local.id);
+      const remote = raw ? await this.db.decodeRecord('lore', raw) : undefined;
+      if (remote?.locked) throw new Error(t('Введите мастер-пароль сессии перед сохранением.'));
+      const merged = mergeLoreWorld(baseline, local, remote);
+      if (merged.conflicts.length) {
+        await this.databaseSync.captureRecordConflict('lore', local);
+        this.state.sync.conflicts = (await this.db.getAll('syncConflicts')).length;
+        this.updateSyncStatusUi();
+        const error = new Error(t('База знаний изменилась в другой вкладке. Обе версии сохранены в разделе «Разные версии».'));
+        error.code = 'LORE_CONFLICT';
+        throw error;
+      }
+      try {
+        await this.db.atomicWrite({ ...records, lore: [merged.value] }, { expect: { lore: [{ id: local.id, value: raw }] } });
+        this.loreById ||= new Map();
+        this.loreById.set(local.id, structuredClone(merged.value));
+        for (const [key, doc] of this.activeNoteDocs || []) {
+          if (doc.loreId !== local.id) continue;
+          const submitted = local.notes.find(note => note.id === doc.id), saved = merged.value.notes?.find(note => note.id === doc.id);
+          if (submitted && saved && ['body', 'ast', 'pmJson', 'bookmarks', 'title'].every(field => JSON.stringify(submitted[field]) === JSON.stringify(saved[field]))) this.noteDocBaselines?.set(key, structuredClone(merged.value));
+        }
+        Object.assign(world, mergeLoreWorld(local, { ...world, id: local.id }, merged.value).value);
+        this.bookmarks.worldRecords = this.bookmarks.worldRecords.filter(item => item.id !== local.id).concat(structuredClone(merged.value));
+        this.updateTypoHighlightsDebounced();
+        return true;
+      } catch (error) { if (error.code !== 'SYNC_RETRY' || attempt === 5) throw error; }
+    }
   }
 
   async toggleNoteCompleted(id) {
@@ -22319,7 +22470,7 @@ ${text}`;
     const parsed = this.parseAiProtocol(buffer, true);
     if (parsed.thinking) this.setAssistantOutput(parsed.thinking, 'busy');
     if (parsed.writing?.text && parsed.writing.complete && ['style', 'continue'].includes(kind) && !this.containsUnsafeAiOutput(parsed.writing.text)) {
-      const doc = this.state.docs.find((item) => item.id === request.docId);
+      const doc = this.resolveDocument(request.docId);
       if (doc) this.insertSuggestion(parsed.writing.text, { ok: true, doc, paneId: request.paneId, target: request.target, kind, mode: parsed.writing.mode, streaming: !parsed.writing.complete, silent: true });
     }
   }
@@ -22788,7 +22939,7 @@ ${raw}`;
   }
 
   applyAssistantSuggestionPatch(suggestion) {
-    const doc = this.state.docs.find((item) => item.id === suggestion?.docId);
+    const doc = this.resolveDocument(suggestion?.docId);
     const target = suggestion?.target;
     if (!doc || !target) return false;
     this.nocturneEditor.syncDocFromEditorByDocId(doc.id);
@@ -22962,6 +23113,9 @@ ${raw}`;
 
   async buildNocturneDump(options = {}) {
     await this.history.work;
+    for (const pane of Object.values(this.state.workspace?.panes || {})) {
+      if (pane.type === 'document' && pane.isNoteDoc && !await this.saveDocById(pane.docId, { silent: true })) throw new Error(t('Ошибка сохранения.'));
+    }
     const encryptedSafe = this.state.settings.e2e && !options.plaintextE2e;
     for (const doc of this.state.docs) {
       if (!doc.locked && (!this.state.settings.e2e || this.state.sessionPassword)) {
@@ -24136,17 +24290,7 @@ ${raw}`;
   }
 
   dumpPreviewStats(dump) {
-    const payload = dump.payload || {};
-    const lore = payload.lore || {};
-    return {
-      docs: payload.docs?.length || 0,
-      characters: lore.characters?.length || 0,
-      locations: lore.locations?.length || 0,
-      timeline: lore.timeline?.length || 0,
-      subtimelines: (lore.timeline || []).reduce((sum, item) => sum + (item.subEvents?.length || 0), 0),
-      snapshots: payload.snapshots?.length || 0,
-      floatingNotes: payload.floatingNotes?.length || 0,
-    };
+    return backupStats(dump.payload);
   }
 
   openImportErrorModal(message, filename) {
@@ -24178,7 +24322,10 @@ ${raw}`;
           <span><strong>${stats.timeline}</strong> событий</span>
           <span><strong>${stats.subtimelines}</strong> подсобытий</span>
           <span><strong>${stats.snapshots}</strong> снапшотов</span>
+          <span><strong>${stats.notes}</strong> записей</span>
         </div>
+        ${stats.unavailableWorlds ? ui('<p class="form-helper">Часть базы знаний зашифрована: её карточки пока не подсчитаны.</p>') : ''}
+        <section class="backup-comparison" data-backup-comparison><h3>Сравнение с текущим проектом</h3><p class="form-helper" role="status">Сравниваем документы и карточки…</p></section>
         <p class="form-helper">Экспортирован: ${escapeHtml(dump.exportedAt || t('неизвестно'))} · checksum: ${escapeHtml(String(dump.checksum || '').slice(0, 16) || t('нет'))}</p>
         <div class="form-actions">
           <button class="pill-btn" data-close-form>Отмена</button>
@@ -24188,6 +24335,25 @@ ${raw}`;
       </div>`);
     overlay.classList.add('active');
     overlay.querySelectorAll('[data-close-form]').forEach((button) => { button.onclick = () => overlay.classList.remove('active'); });
+    const comparison = overlay.querySelector('[data-backup-comparison]');
+    this.compareProjectBackup(dump).then(result => {
+      if (!comparison.isConnected || !overlay.classList.contains('active')) return;
+      const labels = { added: t('Есть только в копии'), changed: t('Отличаются'), missing: t('Нет в копии'), same: t('Совпадают'), unavailable: t('Недоступны для сравнения') };
+      const kinds = { docs: t('Документ'), folders: t('Папка'), characters: t('Персонаж'), locations: t('Локация'), timeline: t('Событие'), notes: t('Запись'), rules: t('Правило мира'), lore: t('База знаний') };
+      this.updateSurfaceHTML(comparison, ui`<h3>Сравнение с текущим проектом</h3><p class="form-helper">Различия содержимого: объединение создаёт копии, замена загружает содержимое копии целиком.</p><div class="backup-comparison-filters knowledge-search-scope workflow-choice">${Object.entries(labels).map(([state, label]) => `<button class="context-chip" data-backup-filter="${state}" aria-pressed="false">${label} · ${result.counts[state]}</button>`).join('')}</div><div class="backup-comparison-list utility-list" data-backup-comparison-list></div>`);
+      const limits = new Map();
+      const show = state => {
+        comparison.querySelectorAll('[data-backup-filter]').forEach(button => { const active = button.dataset.backupFilter === state; button.classList.toggle('active', active); button.setAttribute('aria-pressed', String(active)); });
+        const rows = result.rows.filter(row => row.state === state);
+        const limit = limits.get(state) || 50;
+        this.updateSurfaceHTML(comparison.querySelector('[data-backup-comparison-list]'), rows.slice(0, limit).map(row => `<div class="backup-comparison-row" data-surface-key="${escapeHtml(row.key)}"><span>${escapeHtml(kinds[row.type] || '')}</span><strong>${escapeHtml(row.title)}</strong></div>`).join('') + (rows.length > limit ? ui`<button class="pill-btn" data-backup-more>Показать ещё · осталось ${rows.length - limit}</button>` : '') || `<p class="form-helper">${t('В этой группе нет записей.')}</p>`);
+        comparison.querySelector('[data-backup-more]')?.addEventListener('click', () => { limits.set(state, limit + 50); show(state); });
+      };
+      comparison.querySelectorAll('[data-backup-filter]').forEach(button => { button.onclick = () => show(button.dataset.backupFilter); });
+      show(['changed', 'added', 'missing', 'unavailable', 'same'].find(state => result.counts[state]) || 'same');
+    }).catch(error => {
+      if (comparison.isConnected) this.updateSurfaceHTML(comparison, ui`<h3>Сравнение с текущим проектом</h3><p class="form-error">Не удалось сравнить: ${escapeHtml(error.message)}</p>`);
+    });
     overlay.querySelector('[data-action="merge-project-dump"]').onclick = async () => {
       const report = await this.importProjectDump(dump, { mode: 'merge' });
       overlay.classList.remove('active');
@@ -24206,6 +24372,23 @@ ${raw}`;
       overlay.classList.remove('active');
       this.openImportReport(report);
     };
+  }
+
+  async compareProjectBackup(dump) {
+    const payload = dump.payload || {};
+    for (const instance of this.nocturneEditor.instances.values()) this.nocturneEditor.syncDocFromEditor(instance.paneId);
+    const current = Object.fromEntries(await Promise.all(['docs', 'folders', 'lore'].map(async store => [store === 'lore' ? 'lores' : store, await this.db.getAll(store)])));
+    const merge = (key, records) => { const all = new Map(current[key].map(record => [record.id, record])); records.forEach(record => all.set(record.id, structuredClone(record))); current[key] = [...all.values()]; };
+    merge('docs', this.state.docs); merge('folders', this.state.folders);
+    const worldId = this.state.activeLoreId || 'world';
+    merge('lores', [{ ...this.state.lore, id: worldId }]);
+    for (const doc of this.activeNoteDocs?.values() || []) {
+      const note = current.lores.find(world => world.id === doc.loreId)?.notes?.find(note => note.id === doc.noteId);
+      if (note) Object.assign(note, { ast: structuredClone(doc.ast), pmJson: structuredClone(doc.pmJson), body: doc.body, title: doc.title, bookmarks: structuredClone(doc.bookmarks) });
+    }
+    const incoming = { docs: payload.docs || [], folders: payload.folders || [], lores: backupWorlds(payload) };
+    for (const [key, store] of [['docs', 'docs'], ['folders', 'folders'], ['lores', 'lore']]) incoming[key] = await Promise.all(incoming[key].map(record => this.db.decodeRecord(store, record)));
+    return compareBackup(current, incoming);
   }
 
   async animateProjectImportProgress(dump, mode) {
@@ -24455,7 +24638,7 @@ ${raw}`;
   }
 
   exportDocById(docId, { includeNotes = !!this.state.settings.exportIncludeNotes, returnBlob = false, docOverride = null } = {}) {
-    const doc = docOverride || this.state.docs.find(d => d.id === docId);
+    const doc = docOverride || this.resolveDocument(docId);
     if (!doc) {
       this.toast(t('Документ не найден.'));
       return;

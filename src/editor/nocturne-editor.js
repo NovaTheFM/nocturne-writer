@@ -668,7 +668,15 @@ export class NocturneEditorBridge {
             this.onKeydown?.(event);
             return false;
           },
-          focus: () => {
+          focus: view => {
+            if (!view.focused) {
+              // The upstream focus timer can restore stale selection over new keyboard input.
+              view.domObserver.stop();
+              view.dom.classList.add('ProseMirror-focused');
+              view.focused = true;
+              view.domObserver.start();
+              setTimeout(() => { if (view.docView && view.hasFocus() && !view.composing) view.domObserver.flush(); }, 20);
+            }
             this.onFocus?.(paneId);
             return false;
           },

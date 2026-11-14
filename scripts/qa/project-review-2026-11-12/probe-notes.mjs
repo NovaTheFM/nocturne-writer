@@ -35,13 +35,15 @@ try {
   await page.locator('.page-content-prosemirror').first().click();
   await page.keyboard.press('Control+f'); await page.waitForTimeout(350);
   record('note-search', await page.evaluate(() => ({ session: window.nocturneApp.searchSession, panelActive: document.getElementById('doc-search-panel').classList.contains('active'), activeDoc: window.nocturneApp.getFocusedDoc()?.id })));
-  await page.evaluate(() => window.nocturneApp.nocturneEditor.get('primary').commands.setTextSelection({ from: 1, to: 9 }));
+  await page.evaluate(() => { window.nocturneApp.closeDocumentSearch(); window.nocturneApp.nocturneEditor.get('primary').chain().focus().setTextSelection({ from: 1, to: 9 }).run(); });
   await page.keyboard.press('Control+Shift+b'); await page.waitForTimeout(500);
   record('note-bookmark', await page.evaluate(() => ({ source: window.nocturneApp.bookmarks.paneSource('primary')?.key || null, count: window.nocturneApp.state.lore.notes.find(n => n.id === 'audit-note').bookmarks.length, toast: document.getElementById('toast')?.textContent })));
   record('note-history', await page.evaluate(async () => {
     const a = window.nocturneApp; await a.createSnapshot(false, { name: 'Проверочная версия' }); await a.showHistory();
     return { snapshots: (await a.db.getAll('snapshots')).filter(s => s.docId === 'audit-note').length, modal: !!document.querySelector('.history-modal'), toast: document.getElementById('toast')?.textContent };
   }));
+  await page.evaluate(() => window.nocturneApp.closeOverlay(document.getElementById('form-overlay')));
+  await page.waitForTimeout(350);
   record('note-export', await page.evaluate(() => {
     const a = window.nocturneApp, blob = a.exportDocById('audit-note', { returnBlob: true });
     return { exported: !!blob, toast: document.getElementById('toast')?.textContent };
@@ -75,6 +77,7 @@ try {
   await page.evaluate(() => window.nocturneApp.openNoteAsDocument('audit-note'));
   await page.evaluate(async () => {
     const a = window.nocturneApp;
+    a.state.settings.bookmarkConfirmTextDeletion = false;
     a.nocturneEditor.get('primary').commands.setContent('<p><strong>СТАРЫЙ</strong> <em>текст.</em></p>');
     await a.flushOpenDocuments(); await a.exitNoteDoc();
   });

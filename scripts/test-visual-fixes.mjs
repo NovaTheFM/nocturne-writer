@@ -183,6 +183,16 @@ try {
         window.__visualKeyboardSnapshot = snapshot;
         window.__visualKeyboardListener = event => { if (event.type === 'selectionchange' || event.key === 'ArrowRight') snapshot(event.type); };
         for (const type of ['keydown', 'keyup', 'selectionchange']) document.addEventListener(type, window.__visualKeyboardListener, true);
+        window.__visualNativeMethods = new Map();
+        for (const name of ['collapse', 'extend', 'setBaseAndExtent', 'removeAllRanges', 'addRange']) {
+          const original = Selection.prototype[name];
+          window.__visualNativeMethods.set(name, original);
+          Selection.prototype[name] = function(...args) {
+            const result = original.apply(this, args);
+            if (window.__visualKeyboardAttempt === 0) { snapshot(`native:${name}`); window.__visualKeyboardEvents.at(-1).stack = new Error().stack; }
+            return result;
+          };
+        }
       });
       const keyboardRuns = [];
       for (let attempt = 0; attempt < 5; attempt++) {
@@ -193,6 +203,7 @@ try {
       }
       const keyboardEvents = await page.evaluate(() => {
         for (const type of ['keydown', 'keyup', 'selectionchange']) document.removeEventListener(type, window.__visualKeyboardListener, true);
+        for (const [name, original] of window.__visualNativeMethods) Selection.prototype[name] = original;
         return window.__visualKeyboardEvents;
       });
       results.push({ name: `${config.id}: keyboard selection stays native and exact`, ok: keyboardRuns.every(run => run.ok), detail: { runs: keyboardRuns, events: keyboardEvents } });

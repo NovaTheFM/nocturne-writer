@@ -79,6 +79,9 @@ export class LunaTutorial {
     this.companion = this.root.querySelector('.luna-companion');
     this.cutout = this.root.querySelector('.luna-cutout');
     this.spotlight = this.root.querySelector('.luna-spotlight');
+    const actions = this.root.querySelector('.luna-dialog-actions');
+    actions.innerHTML = `<button type="button" class="luna-skip" data-luna-choice="skip" hidden></button><button type="button" class="pill-btn" data-luna-choice="no" hidden></button><div class="luna-forward"><button type="button" class="pill-btn luna-back" data-luna-choice="back" hidden><i class="bx bx-left-arrow-alt" aria-hidden="true"></i></button>${['yes', 'next', 'done'].map(choice => `<button type="button" class="pill-btn ai-btn" data-luna-choice="${choice}" hidden><span></span><i class="bx bx-right-arrow-alt" aria-hidden="true"></i></button>`).join('')}</div>`;
+    actions.querySelector('.luna-forward').prepend(this.progress);
     if (this.preparedMascot) {
       this.mascot = this.preparedMascot;
       this.root.querySelector('[data-luna-mascot]').replaceWith(this.mascot.host);
@@ -228,15 +231,7 @@ export class LunaTutorial {
       const interval = Math.min(24, 2200 / Math.max(1, letters.length - 1));
       this.mascot.speak(Math.max(850, (letters.length - 1) * interval + 260));
       this.root.querySelector('.luna-dialog-copy').innerHTML = `<p id="luna-tutorial-text"><span class="luna-screen-reader">${escapeHtml(copy)}</span><span aria-hidden="true">${letters.map((letter, index) => `<span class="luna-letter" style="--luna-letter-delay:${index * interval}ms">${escapeHtml(letter)}</span>`).join('')}</span></p>`;
-      const primary = (choice, label) => `<button type="button" class="pill-btn ai-btn" data-luna-choice="${choice}">${escapeHtml(t(label))}<i class="bx bx-right-arrow-alt" aria-hidden="true"></i></button>`;
-      const skip = `<button type="button" class="luna-skip" data-luna-choice="skip">${escapeHtml(t('Пропустить обучение'))}</button>`;
-      const back = this.visitedTopics.filter(topic => this.topics().includes(topic)).length > 1 ? `<button type="button" class="pill-btn luna-back" data-luna-choice="back" aria-label="${escapeHtml(t('Вернуться к предыдущей теме'))}" title="${escapeHtml(t('Вернуться к предыдущей теме'))}"><i class="bx bx-left-arrow-alt" aria-hidden="true"></i></button>` : '';
-      this.root.querySelector('.luna-dialog-actions').innerHTML = step === 'welcome'
-        ? `<button type="button" class="pill-btn" data-luna-choice="no">${escapeHtml(t('Нет'))}</button>${primary('yes', 'Да')}`
-        : step === 'done' ? `${skip}<div class="luna-forward">${back}${primary('done', 'Начать писать')}</div>`
-          : `${skip}<div class="luna-forward">${back}${description.go ? primary('next', 'Дальше') : ''}</div>`;
-      (this.root.querySelector('.luna-forward') || this.root.querySelector('.luna-dialog-actions')).prepend(this.progress);
-      this.updateProgress();
+      this.updateNavigation(description, animate);
     }, { duration: animate ? 600 : 0, easing: 'cubic-bezier(.45, 0, .2, 1)' });
     this.updateTarget(); this.layout();
     outgoing?.animation?.cancel();
@@ -258,6 +253,23 @@ export class LunaTutorial {
       if (this.addedRole) this.target.removeAttribute('role');
     }
     this.target = null; this.extraTargets = []; this.addedTabIndex = false; this.addedRole = false;
+  }
+
+  updateNavigation(description, animate) {
+    const actions = this.root.querySelector('.luna-dialog-actions');
+    const labels = { skip: 'Пропустить обучение', no: 'Нет', yes: 'Да', next: 'Дальше', done: 'Начать писать', back: 'Вернуться к предыдущей теме' };
+    const show = { skip: this.step !== 'welcome', no: this.step === 'welcome', yes: this.step === 'welcome', done: this.step === 'done', next: !['welcome', 'done'].includes(this.step) && !!description.go, back: this.step !== 'welcome' && this.visitedTopics.filter(topic => this.topics().includes(topic)).length > 1 };
+    const update = () => {
+      for (const button of actions.querySelectorAll('[data-luna-choice]')) {
+        const choice = button.dataset.lunaChoice;
+        button.hidden = !show[choice];
+        if (choice === 'back') { button.setAttribute('aria-label', t(labels.back)); button.title = t(labels.back); }
+        else (button.querySelector('span') || button).textContent = t(labels[choice]);
+      }
+      this.updateProgress();
+    };
+    if (animate) this.app.animateLayoutTransition(actions, update, { targets: [this.progress, ...actions.querySelectorAll('button')], duration: .38 });
+    else update();
   }
 
   copy() {

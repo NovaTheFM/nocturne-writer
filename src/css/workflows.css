@@ -52,6 +52,28 @@
 .history-modal.utility-modal { display: flex; flex-direction: column; height: min(860px, calc(100dvh - 48px - var(--app-safe-top) - var(--app-safe-bottom))); }
 .history-modal > .modal-head-row, .history-modal > .workflow-toolbar { flex-shrink: 0; }
 .history-layout { flex: 1; min-height: 0; overflow: hidden; }
+.history-library { display: flex; flex-direction: column; gap: 10px; min-height: 0; min-width: 0; }
+.history-search .form-control { width: 100%; min-width: 0; }
+.history-search > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.history-filters { display: flex; flex-wrap: wrap; gap: 6px; flex-shrink: 0; }
+.history-filters .context-chip { font-size: 11px; padding: 7px 10px; }
+.history-library > .history-versions { flex: 1; margin: 0; }
+.history-fragment-tools { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; margin-top: 14px; }
+.history-fragment-tools p { margin: 0; }
+.history-fragment-tools .form-helper, .character-rename-preview > .form-helper { font-size: 12px; line-height: 1.65; }
+.character-rename-preview { text-align: left; min-width: 0; }
+.rename-impact { display: flex; flex-wrap: wrap; gap: 8px 16px; color: var(--accent); font-size: 12px; }
+.rename-samples { display: flex; flex-direction: column; gap: 10px; max-height: 25dvh; overflow: auto; margin-top: 14px; }
+.rename-sample { display: flex; flex-direction: column; gap: 6px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+.rename-sample del, .rename-sample ins { text-decoration: none; }
+.rename-sample del { color: var(--text-muted); }
+.rename-sample ins { color: var(--accent); }
+.backup-comparison { margin: 20px 0; min-width: 0; }
+.backup-comparison h3 { font-size: 14px; }
+.backup-comparison-filters { display: flex; flex-wrap: wrap; gap: 6px; }
+.backup-comparison-list { max-height: 24dvh; overflow: auto; margin-top: 12px; }
+.backup-comparison-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; font-size: 12px; overflow-wrap: anywhere; }
+.backup-comparison-row span { color: var(--text-muted); }
 .history-versions { min-height: 0; max-height: none; }
 .history-preview { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 .history-preview-scroll { flex: 1; min-height: 0; overflow: auto; padding: 0 4px 4px; scrollbar-gutter: stable; }
@@ -191,6 +213,27 @@ body.search-docked .main-workspace { margin-right: min(392px, calc(30vw + 32px))
   .range-motion-thumb { transition: none; }
   .history-flow-icon { animation: none !important; }
   .history-version { transition: none; }
+}
+@media (max-width: 760px) {
+  .history-modal.utility-modal { display: block; height: auto; overflow-y: auto; }
+  body.mobile-shell-active .history-modal.utility-modal { max-height: calc(100dvh - 32px - var(--app-safe-top) - var(--app-safe-bottom)); }
+  .history-modal > .modal-head-row p { display: none; }
+  .history-modal > .modal-head-row h2 { font-size: 18px; }
+  .history-modal > .workflow-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .history-modal > .workflow-toolbar .pill-btn { min-width: 0; padding: 9px 10px; font-size: 11px; white-space: normal; justify-content: center; }
+  .history-modal [data-history-undo] { grid-column: 1 / -1; }
+  .history-layout { display: block; overflow: visible; }
+  .history-library { max-height: none; }
+  .history-library > .history-versions { max-height: 140px; flex: 1 1 auto; }
+  .history-preview { display: block; overflow: visible; margin-top: 20px; }
+  .history-preview-scroll { overflow: visible; }
+  .history-paper-scroll { max-height: 45dvh; }
+  .history-filters .context-chip { min-height: 36px; }
+  .history-fragment-tools .pill-btn { min-height: 44px; }
+  .project-dump-modal > .form-actions { flex-direction: column; align-items: stretch; }
+  .project-dump-modal > .form-actions .pill-btn { width: 100%; min-width: 0; min-height: 44px; white-space: normal; justify-content: center; }
+  .backup-comparison > .form-helper { font-size: 12px; line-height: 1.6; }
+  .project-dump-modal > .form-helper { font-size: 11px; overflow-wrap: anywhere; }
 }
 .reduce-mobile-animations :is(.history-version) { transition: none; }
 .reduce-mobile-animations .history-flow-icon { animation: none !important; }

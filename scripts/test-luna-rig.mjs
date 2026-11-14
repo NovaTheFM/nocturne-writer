@@ -143,11 +143,13 @@ try {
   }, { reducedMotion: 'reduce' });
   await scenario('failed material load can be retried without blocking the tutorial', async page => {
     await page.route('**/luna-rig/assets/manifest.json', route => route.fulfill({ status: 503, body: 'unavailable' }));
-    await page.goto(url); await page.locator('.luna-rig-retry:not([hidden])').waitFor();
-    assert.equal(await page.locator('#preloader.hidden').count(), 0);
-    await page.unroute('**/luna-rig/assets/manifest.json'); await page.locator('.luna-rig-retry').click();
+    await page.goto(url);
+    await page.locator('[data-confirm-language]').waitFor();
+    await page.waitForFunction(() => getComputedStyle(document.getElementById('preloader')).visibility === 'hidden');
     await page.locator('[data-confirm-language]').click();
     await page.locator('#luna-tutorial').waitFor();
+    await page.locator('.luna-rig-retry:not([hidden])').waitFor();
+    await page.unroute('**/luna-rig/assets/manifest.json'); await page.locator('.luna-rig-retry').click();
     await page.locator('[data-luna-rig-ready="true"]').waitFor({ timeout: 20000 });
     assert.equal(await page.locator('.luna-rig-retry').isVisible(), false); await page.keyboard.press('Escape');
   });
@@ -169,10 +171,11 @@ try {
     try {
       await page.goto(url);
       await page.waitForFunction(() => window.nocturneApp?.lunaTutorial.preparedMascot);
-      assert.equal(await page.locator('.luna-mascot img').count(), 0);
+      assert.equal(await page.locator('.luna-mascot img:visible').count(), 0);
       assert.equal(await page.locator('#luna-tutorial').count(), 0);
       release(); await page.locator('[data-confirm-language]').click();
       await page.locator('#luna-tutorial [data-luna-rig-ready="true"]').waitFor({ timeout: 20000 });
+      assert.equal(await page.locator('.luna-mascot canvas').isVisible(), true);
       assert.equal(await page.evaluate(() => window.nocturneApp.lunaTutorial.mascot.rig.getState().poseState), 'wave');
       const canvas = page.locator('#luna-tutorial .luna-mascot canvas'), before = await canvas.boundingBox();
       await page.waitForTimeout(320);

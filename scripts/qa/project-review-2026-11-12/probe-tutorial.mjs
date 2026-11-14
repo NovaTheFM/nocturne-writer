@@ -19,7 +19,7 @@ try {
       HTMLCanvasElement.prototype.getContext = function(type, ...options) { return /^webgl|experimental-webgl/.test(type) ? null : getContext.call(this, type, ...options); };
     });
     const page = await context.newPage(); await page.goto(url);
-    await page.locator('.luna-startup-retry').waitFor(); await page.waitForTimeout(1500);
+    await page.locator('#language-onboarding.active').waitFor();
     record('no-webgl-startup', await page.evaluate(() => ({ startupReady: window.nocturneApp.startupInteractionReady || false, preloaderVisible: document.getElementById('preloader').checkVisibility(), retry: document.querySelector('.luna-startup-retry')?.textContent, tutorialVisible: !!document.getElementById('luna-tutorial'), languageVisible: !!document.getElementById('language-onboarding'), visibleButtons: [...document.querySelectorAll('#preloader button')].filter(button => button.checkVisibility()).map(button => button.textContent) })));
     await page.screenshot({ path: `${output}/no-webgl-startup.png` }); await context.close();
   }

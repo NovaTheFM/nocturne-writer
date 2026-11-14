@@ -133,7 +133,10 @@ export class BookmarkController {
       for (const type of ['characters', 'locations', 'notes', 'timeline', 'rules']) for (const item of world[type] || []) {
         if (!item || typeof item !== 'object') continue;
         const field = type === 'rules' ? 'text' : 'body';
-        add(item, { kind: 'lore', worldId: world.id, type, id: item.id, field }, item.title || item.displayName || item.name || t('Правило мира'));
+        const opened = type === 'notes' && [...(this.app.activeNoteDocs?.values() || [])].find(doc => doc.id === item.id && doc.loreId === world.id);
+        const rich = type === 'notes' && !!(opened || item.pmJson || item.ast);
+        const record = rich ? opened || this.app.getNoteDoc(item.id, world.id) : item;
+        add(record || item, { kind: 'lore', worldId: world.id, type, id: item.id, field }, item.title || item.displayName || item.name || t('Правило мира'), rich);
         if (type === 'timeline') for (const sub of item.subEvents || []) add(sub, { kind: 'lore', worldId: world.id, type: 'subtimeline', id: sub.id, parentId: item.id, field: 'body' }, sub.title);
       }
     }
@@ -160,7 +163,10 @@ export class BookmarkController {
     return element.closest('.ProseMirror, .page-content') ? this.paneSource(element.closest('.workspace-pane')?.dataset.paneId) : null;
   }
   async persist(source) {
-    if (source.owner.kind === 'doc') {
+    if (source.rich && source.record.isNoteDoc) {
+      source.record.updatedAt = Date.now();
+      if (!await this.app.saveDocById(source.record.id, { silent: true })) throw new Error(t('Ошибка сохранения.'));
+    } else if (source.owner.kind === 'doc') {
       source.record.updatedAt = Date.now(); await this.app.saveDocById(source.owner.id, { silent: true });
     } else if (source.owner.kind === 'global') await this.app.persistGlobalNotes();
     else if (source.owner.worldId === this.app.state.activeLoreId) await this.app.saveLore();
@@ -406,7 +412,13 @@ export class BookmarkController {
   }
   clearEditor(view) { if (view?.dom) { this.resizeObserver.unobserve(view.dom); clearBookmarkLayer(view.dom); } }
   async openOwner(source) {
-    if (source.rich) { this.app.selectDoc(source.owner.id); if (this.app.isMobileLayout()) this.app.closeMobileToEditor(); }
+    if (source.rich) {
+      if (source.owner.kind === 'lore') {
+        if (source.owner.worldId !== this.app.state.activeLoreId) { this.app.state.activeLoreId = source.owner.worldId; this.app.state.settings.activeLoreId = source.owner.worldId; this.app.state.lore = await this.app.loadLore(); }
+        this.app.openNoteAsDocument(source.owner.id);
+      } else this.app.selectDoc(source.owner.id);
+      if (this.app.isMobileLayout()) this.app.closeMobileToEditor();
+    }
     else if (source.owner.kind === 'doc' && source.owner.field === 'description') {
       this.app.selectDoc(source.owner.id); this.app.editDocForm(source.owner.id);
     } else if (source.owner.kind === 'doc' || source.owner.kind === 'global') {

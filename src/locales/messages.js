@@ -1,7 +1,13 @@
 import { tutorialMessages } from './tutorial.js';
+import { reviewImprovementsMessages } from './review-improvements.js';
 
 export const messages = {
   ...tutorialMessages,
+  ...reviewImprovementsMessages,
+  "База знаний изменилась в другой вкладке. Обе версии сохранены в разделе «Разные версии».": [
+    "База знань змінилася в іншій вкладці. Обидві версії збережено в розділі «Різні версії».",
+    "The knowledge base changed in another tab. Both versions are saved under Different versions."
+  ],
   "Шрифты интерфейса и рукописи, интервалы": [
     "Шрифти інтерфейсу й рукопису, інтервали",
     "Interface and manuscript fonts, spacing"

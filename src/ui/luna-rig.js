@@ -1,4 +1,5 @@
 import { LunaStateRig } from '../vendor/luna-rig/src/luna-state-rig.js';
+import { LunaRig } from '../vendor/luna-rig/src/luna-rig.js';
 import { rgbaPng } from '../vendor/luna-rig/src/png-rgba.js';
 import { LunaPoseTransition, LUNA_POSE_MOTION } from './luna-pose-transition.js';
 
@@ -56,6 +57,8 @@ export class LunaAppRig extends LunaStateRig {
     this.stateSprites = new LunaPoseTransition(canvas, {
       suspended: this.paused || this.visibilityHidden, gl: this.renderer.gl,
       reservedAttributes: [this.renderer.position, this.renderer.uv],
+      onStart: () => { this.poseMotionStart = Object.fromEntries(['left', 'right'].map(side => [side, this.armPoses[side].value])); },
+      onFrame: () => { this.pinPose(); LunaRig.prototype.render.call(this); },
     });
   }
 
@@ -72,11 +75,14 @@ export class LunaAppRig extends LunaStateRig {
     if (!this.poseState) return;
     const { pose, side } = this.poseState;
     this.manualPose = true; this.waveUntil = 0;
-    this.pose = this.poseTarget = pose;
+    const progress = this.stateSprites?.visible ? this.stateSprites.progress || 0 : 1;
     for (const arm of ['left', 'right']) {
-      this.armPoses[arm].reset(arm === side ? pose : 0);
-      this.armGestures[arm].reset(arm === side ? pose * 3.3 * this.options.motion : 0);
+      const from = this.poseMotionStart?.[arm] || 0, target = arm === side ? pose : 0;
+      const value = from + (target - from) * progress;
+      this.armPoses[arm].reset(value);
+      this.armGestures[arm].reset(value * 3.3 * this.options.motion);
     }
+    this.pose = this.poseTarget = this.armPoses[side].value;
   }
 
   getState() {

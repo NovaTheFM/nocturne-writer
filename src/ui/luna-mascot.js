@@ -1,11 +1,10 @@
 import { t } from '../core/i18n.js';
-import { notifyTutorialParent } from '../core/tutorial-context.js';
 
 let loading = Promise.resolve();
 
 export class LunaMascot {
   static markup() {
-    return `<div class="luna-mascot" data-luna-mascot><canvas tabindex="0" role="button" aria-label="${t('Луна')}"></canvas><button type="button" class="luna-rig-retry" hidden></button></div>`;
+    return `<div class="luna-mascot" data-luna-mascot><img class="luna-fallback" src="src/vendor/luna-rig/assets/luna_wave.png" alt="" hidden><canvas tabindex="0" role="button" aria-label="${t('Луна')}"></canvas><button type="button" class="luna-rig-retry" hidden></button></div>`;
   }
 
   constructor(tour, { host = tour.root.querySelector('[data-luna-mascot]'), preparing = false } = {}) {
@@ -13,6 +12,7 @@ export class LunaMascot {
     this.host = host;
     this.preparing = preparing;
     this.canvas = this.host.querySelector('canvas');
+    this.fallback = this.host.querySelector('.luna-fallback');
     this.retry = this.host.querySelector('button');
     this.destroyed = false;
     this.speech = 0;
@@ -63,6 +63,10 @@ export class LunaMascot {
       rig.setSuspended('startup', this.preparing);
       rig.start();
       this.host.dataset.lunaRigReady = 'true';
+      this.host.dataset.lunaDegraded = 'false';
+      if (!this.fallback.hidden && !this.preparing) this.tour.app.animateSurfaceContent(this.fallback, true);
+      this.fallback.hidden = true;
+      this.canvas.removeAttribute('aria-hidden');
       this.host.setAttribute('aria-busy', 'false');
       this.retry.hidden = true;
       if (this.retry.parentElement !== this.host) this.host.append(this.retry);
@@ -81,11 +85,10 @@ export class LunaMascot {
     this.host.setAttribute('aria-busy', 'false');
     this.retry.hidden = false;
     this.retry.textContent = t('Повторить загрузку Луны');
-    notifyTutorialParent('luna-practice-load-error');
-    if (this.preparing) {
-      this.retry.classList.add('luna-startup-retry', 'pill-btn');
-      document.querySelector('#preloader .preloader-content')?.append(this.retry);
-    }
+    this.host.dataset.lunaDegraded = 'true';
+    this.fallback.hidden = false;
+    this.canvas.setAttribute('aria-hidden', 'true');
+    this.resolveLoaded(this);
   }
 
   reveal() {
@@ -96,6 +99,7 @@ export class LunaMascot {
 
   syncPose(immediate = this.tour.app.shouldReduceSurfaceMotion()) {
     const greeting = !this.tour.active || this.tour.step === 'welcome';
+    if (this.fallback) this.fallback.src = `src/vendor/luna-rig/assets/${greeting ? 'luna_wave.png' : 'luna.png'}`;
     if (!this.rig) return;
     return this.rig.setPose(greeting ? 1 : 0, immediate);
   }
@@ -135,6 +139,7 @@ export class LunaMascot {
   destroy() {
     if (this.destroyed) return;
     this.destroyed = true; this.speech++;
+    this.resolveLoaded(this);
     this.rig?.destroy(); this.rig = null;
     window.removeEventListener('pagehide', this.onPageHide);
     this.canvas.onkeydown = null; this.retry.onclick = null;

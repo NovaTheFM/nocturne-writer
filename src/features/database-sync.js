@@ -120,17 +120,20 @@ export class DatabaseSync {
   }
 
   async captureDocumentConflict(doc) {
+    return this.captureRecordConflict('docs', doc);
+  }
+  async captureRecordConflict(store, doc) {
     await this.work;
-    const raw = await this.db.getRaw('docs', doc.id);
-    const meta = await this.db.get('syncJournal', keyOf('docs', doc.id));
-    const decoded = raw ? await this.db.decodeRecord('docs', raw) : null;
+    const raw = await this.db.getRaw(store, doc.id);
+    const meta = await this.db.get('syncJournal', keyOf(store, doc.id));
+    const decoded = raw ? await this.db.decodeRecord(store, raw) : null;
     const localHash = await contentHash(doc), remoteHash = await contentHash(decoded);
-    const id = `conflict:docs:${doc.id}:local:${this.instanceId}`;
+    const id = `conflict:${store}:${doc.id}:local:${this.instanceId}`;
     const clock = { ...meta?.clock };
-    const local = { clock: { ...clock, [this.deviceId]: (clock[this.deviceId] || 0) + 1 }, hash: localHash, deleted: false, value: await this.db.encodeRecord('docs', doc) };
+    const local = { clock: { ...clock, [this.deviceId]: (clock[this.deviceId] || 0) + 1 }, hash: localHash, deleted: false, value: await this.db.encodeRecord(store, doc) };
     const remote = { clock, hash: remoteHash, deleted: !raw, value: raw || null };
-    await this.db.put('syncConflicts', { id, type: 'database-record', origin: 'local-tab', store: 'docs', recordId: doc.id, local, remote, createdAt: Date.now() });
-    const draft = await this.db.getRaw('drafts', doc.id);
+    await this.db.put('syncConflicts', { id, type: 'database-record', origin: 'local-tab', store, recordId: doc.id, local, remote, createdAt: Date.now() });
+    const draft = store === 'docs' ? await this.db.getRaw('drafts', doc.id) : null;
     if (draft && await contentHash(await this.db.decodeRecord('drafts', draft)) === localHash) {
       try { await this.db.atomicWrite({}, { deletes: { drafts: [doc.id] }, expect: { drafts: [{ id: doc.id, value: draft }] }, origin: 'sync' }); }
       catch (error) { if (error.code !== 'SYNC_RETRY') throw error; }

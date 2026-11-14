@@ -20,7 +20,7 @@ try {
     const frames = await page.evaluate(async () => {
       const frames = [], started = performance.now(), tour = window.nocturneApp.lunaTutorial;
       const sample = () => {
-        const actions = document.querySelector('.luna-dialog-actions'), bounds = actions.getBoundingClientRect(), progress = document.querySelector('.luna-progress'), back = actions.querySelector('.luna-back');
+        const actions = document.querySelector('.luna-dialog-actions'), bounds = actions.getBoundingClientRect(), progress = document.querySelector('.luna-progress'), back = actions.querySelector('.luna-back:not([hidden])');
         frames.push({ time: performance.now() - started, step: tour.step, progressLeft: progress.getBoundingClientRect().left - bounds.left, backOpacity: back ? getComputedStyle(back).opacity : null, animations: actions.getAnimations({ subtree: true }).filter(animation => animation.playState === 'running').map(animation => ({ type: animation.constructor.name, frames: animation.effect.getKeyframes() })) });
         if (performance.now() - started < 1600) requestAnimationFrame(sample);
       };

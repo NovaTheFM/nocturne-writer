@@ -7,6 +7,8 @@ const scenarioReports = {
 const check = (id, args, areas, options = {}) => ({ id, args, areas, platforms: shared, executable: process.execPath, timeout: 120_000, modes: ['full'], ports: [], scenarioReport:scenarioReports[id], ...options });
 
 export const PROJECT_CHECKS = [
+  check('backup-comparison', ['--test', 'scripts/test-backup-comparison.mjs'], ['backups', 'import', 'bookmarks', 'database']),
+  check('review-improvements', ['--import', './scripts/qa/observe-playwright.mjs', 'scripts/test-review-improvements.mjs'], ['history', 'bookmarks', 'writing', 'lore', 'backups', 'import', 'motion', 'responsive', 'localization'], { ownScenarioReport: 'results.json', timeout: 300_000 }),
   check('luna-docking', ['scripts/test-luna-docking.mjs'], ['motion', 'visual', 'responsive', 'navigation'], { ports: [5361], ownScenarioReport: 'results.json', timeout: 300_000, modes: ['smoke', 'full'] }),
   check('luna-polish', ['scripts/test-luna-polish.mjs'], ['motion', 'visual', 'database', 'lore', 'writing', 'responsive', 'security'], { ports: [5360], ownScenarioReport: 'results.json', timeout: 300_000, modes: ['smoke', 'full'] }),
   check('luna-practice-unit', ['--test', 'scripts/test-luna-practice-unit.mjs'], ['database', 'localization', 'security'], { modes: ['smoke', 'full'] }),
@@ -23,6 +25,7 @@ export const PROJECT_CHECKS = [
   check('interface-font-motion', ['scripts/test-interface-font-motion.mjs'], ['settings', 'writing', 'motion', 'keyboard', 'responsive', 'visual'], { ports: [5356], ownScenarioReport: 'results.json', timeout: 180_000, modes: ['smoke', 'full'] }),
   check('syntax', ['scripts/check-source.mjs'], ['source'], { modes: ['smoke', 'full'] }),
   check('unit', ['--test', 'scripts/test-database-sync.mjs', 'scripts/test-project-backups.mjs', 'scripts/test-smart-speller.mjs', 'scripts/test-sync-auth.mjs'], ['database', 'sync', 'backups', 'dictionary', 'security']),
+  check('lore-merge', ['--test', 'scripts/test-lore-merge.mjs'], ['database', 'lore', 'sync']),
   check('smart-dictionary', ['--import', './scripts/qa/observe-playwright.mjs', 'scripts/test-smart-dictionary.mjs'], ['dictionary', 'writing', 'settings'], { ownScenarioReport: 'results.json', timeout: 300_000 }),
   check('audit-data', ['scripts/test-audit-data.mjs'], ['database', 'security', 'import', 'backups'], { ports: [5310, 8910] }),
   check('audit-editor', ['scripts/test-audit-editor.mjs'], ['writing', 'dictionary', 'pagination', 'review'], { ports: [5311, 8911] }),

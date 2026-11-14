@@ -1,5 +1,5 @@
 import { buildSummary, textFromHtml } from '../core/utils.js';
-import { tiptapJsonToLegacyAst } from '../editor/document-adapter.js';
+import { tiptapJsonToLegacyAst, plainTextFromTiptapJson } from '../editor/document-adapter.js';
 import { anchorAt, jsonEditorIndex, normalizeBookmarks, textIndex } from './bookmark-model.js';
 import { createCharacterNameReplacement } from '../core/name-inflections.js';
 
@@ -7,6 +7,45 @@ const technicalField = /^(?:id|type|scope|status|source|kind|category|color|colo
 const characterIdentity = new Set(['name', 'displayName', 'firstName', 'lastName', 'aliases', 'mentionForms']);
 export function characterNameReplacement(before, after, options) {
   return createCharacterNameReplacement(before, after, options);
+}
+
+export function characterRenamePreview(records, before, after, characters) {
+  const replacement = characterNameReplacement(before, after, { characters });
+  const counts = { docs: 0, cards: 0, other: 0 }, samples = [];
+  const inspect = (record, kind, wrapper = null) => {
+    if (!record || record.locked || record.protectedStore) return;
+    const original = wrapper ? { [wrapper]: [record] } : record;
+    if (JSON.stringify(renameCharacterReferences(original, replacement, { characterId: before.id })) === JSON.stringify(original)) return;
+    counts[kind]++;
+    const texts = [];
+    const visit = value => {
+      if (!value || typeof value !== 'object') return;
+      if (value.pmJson) texts.push(plainTextFromTiptapJson(value.pmJson));
+      else if (value.ast) texts.push((value.ast.blocks || []).map(block => textFromHtml(block.html || '')).join('\n'));
+      for (const [key, child] of Object.entries(value)) {
+        if (technicalField.test(key) || key.startsWith('_') || wrapper === 'characters' && characterIdentity.has(key)) continue;
+        if (typeof child === 'string') texts.push(child);
+        else if (typeof child === 'object') visit(child);
+      }
+    };
+    visit(record);
+    const text = texts.find(value => replacement.matches(value).length);
+    if (text && samples.length < 5) {
+      const match = replacement.matches(text)[0], start = Math.max(0, match.from - 60), end = Math.min(text.length, match.to + 85);
+      const snippet = `${start ? '…' : ''}${text.slice(start, end)}${end < text.length ? '…' : ''}`;
+      samples.push({ title: record.title || record.displayName || record.name || '', before: snippet, after: replacement.text(snippet) });
+    }
+  };
+  (records.docs || []).forEach(record => inspect(record, 'docs'));
+  for (const world of records.lore || []) for (const type of ['characters', 'locations', 'notes', 'timeline', 'rules']) {
+    (world[type] || []).forEach(record => inspect(record, 'cards', type));
+  }
+  for (const store of ['folders', 'floatingNotes', 'reviewMarks', 'settings']) (records[store] || []).forEach(record => inspect(record, 'other'));
+  const normalize = value => String(value || '').normalize('NFKC').toLocaleLowerCase().replace(/ё/g, 'е').replace(/\s+/gu, ' ').trim();
+  const names = character => [character.firstName, character.lastName, character.name, character.displayName, ...(character.aliases || [])].map(normalize).filter(Boolean);
+  const originalNames = new Set(names(before));
+  const ambiguous = characters.filter(character => character.id !== before.id && names(character).some(name => originalNames.has(name)));
+  return { counts, samples, ambiguous };
 }
 
 export function mapRenamePosition(position, edits, assoc = 1) {
