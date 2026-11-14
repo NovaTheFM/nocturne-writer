@@ -35,7 +35,7 @@ export async function protectRecord(store, record, { enabled = false, password =
     return { id: record.id, value, protectedStore: store, encrypted: await encryptJson(secrets, password) };
   }
   // Older profiles and backups must retain protection for records of removed features.
-  if (!(SENSITIVE.has(store) || (store === 'settings' && ['global-notes', 'books-library', 'ai-results'].includes(record.id)))) return record;
+  if (!(SENSITIVE.has(store) || (store === 'settings' && (['global-notes', 'books-library', 'ai-results'].includes(record.id) || record.id.startsWith('knowledge-workspace:'))))) return record;
   if (!password) {
     if (record.encrypted && record.locked) return record;
     throw new Error(t('Введите мастер-пароль для защищённого сохранения.'));

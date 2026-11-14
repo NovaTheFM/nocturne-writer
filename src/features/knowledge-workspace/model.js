@@ -1,0 +1,232 @@
+export const WORKSPACE_PREFIX = 'knowledge-workspace:';
+export const MIN_ZOOM = .15;
+export const MAX_ZOOM = 3;
+const copy = value => structuredClone(value);
+const finite = (value, fallback = 0, limit = 1e8) => Number.isFinite(Number(value)) ? Math.max(-limit, Math.min(limit, Number(value))) : fallback;
+export const newId = prefix => `${prefix}:${globalThis.crypto.randomUUID()}`;
+
+export function camera(value = {}) {
+  return { x: finite(value.x), y: finite(value.y), zoom: Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, finite(value.zoom, 1))) };
+}
+
+export function screenToWorld(point, view) {
+  return { x: (point.x - view.x) / view.zoom, y: (point.y - view.y) / view.zoom };
+}
+
+export function zoomAt(view, point, zoom) {
+  const world = screenToWorld(point, view), next = camera({ ...view, zoom });
+  return { x: point.x - world.x * next.zoom, y: point.y - world.y * next.zoom, zoom: next.zoom };
+}
+
+export function createWorkspace(title = 'Рабочая область', worldId = null) {
+  const now = Date.now();
+  return { id: newId(WORKSPACE_PREFIX.slice(0, -1)), version: 1, title, worldId, nodes: [], camera: camera(), grid: true, snap: false, gridSize: 24, folderId: null, folderViews: {}, windows: [], createdAt: now, updatedAt: now };
+}
+
+export function remapWorkspaceReferences(board, idMap, { bookmarkIds = new Map(), floatingIds = new Map() } = {}) {
+  const remap = ref => {
+    if (!ref) return ref;
+    const next = copy(ref);
+    if (next.worldId) next.worldId = idMap.get(next.worldId) || next.worldId;
+    if (next.parentId) next.parentId = idMap.get(next.parentId) || next.parentId;
+    if (next.type === 'bookmark') { next.id = bookmarkIds.get(next.id) || next.id; next.owner = remap(next.owner); }
+    else if (next.type === 'floatingNotes') next.id = floatingIds.get(next.id) || next.id;
+    else if (!['book', 'global-notes'].includes(next.type)) next.id = idMap.get(next.id) || next.id;
+    return next;
+  };
+  const result = normalizeWorkspace(board);
+  result.id = createWorkspace().id;
+  result.nodes.forEach(node => { if (node.ref) node.ref = remap(node.ref); });
+  result.windows.forEach(window => { window.id = newId('kw-window'); window.ref = remap(window.ref); });
+  result.createdAt = Date.now(); result.updatedAt = Date.now(); return result;
+}
+
+export function createNode(kind = 'reference', values = {}) {
+  return { id: newId('object'), kind, x: 0, y: 0, width: kind === 'group' ? 560 : 260, height: kind === 'group' ? 360 : kind === 'text' ? 150 : 180, parentId: null, pinned: false, title: kind === 'folder' ? 'Новая папка' : kind === 'group' ? 'Новая группа' : '', text: '', textStyle: 'body', z: 1, ...values };
+}
+
+export function normalizeWorkspace(raw) {
+  raw = copy(raw);
+  const board = { ...createWorkspace(), ...raw, version: 1 };
+  board.title = String(raw.title || 'Рабочая область');
+  board.camera = camera(raw.camera);
+  board.gridSize = Math.max(12, Math.min(96, finite(raw.gridSize, 24)));
+  board.grid = raw.grid !== false;
+  board.snap = !!raw.snap;
+  board.folderViews = raw.folderViews && typeof raw.folderViews === 'object' && !Array.isArray(raw.folderViews) ? raw.folderViews : {};
+  board.windows = Array.isArray(raw.windows) ? raw.windows.filter(item => item?.ref && typeof item.id === 'string') : [];
+  const ids = new Set();
+  board.nodes = (Array.isArray(raw.nodes) ? raw.nodes : []).filter(item => {
+    if (!item || typeof item.id !== 'string' || ids.has(item.id)) return false;
+    ids.add(item.id); return true;
+  }).map(item => ({ ...createNode(item.kind), ...item, x: finite(item.x), y: finite(item.y), width: Math.max(160, finite(item.width, 260, 1e5)), height: Math.max(80, finite(item.height, 180, 1e5)), z: finite(item.z, 1), pinned: !!item.pinned, title: String(item.title || ''), text: String(item.text || '') }));
+  const byId = indexNodes(board);
+  for (const node of board.nodes) {
+    if (!['folder', 'group'].includes(byId.get(node.parentId)?.kind)) node.parentId = null;
+    const seen = new Set([node.id]);
+    let parent = byId.get(node.parentId);
+    while (parent) {
+      if (seen.has(parent.id)) { node.parentId = null; break; }
+      seen.add(parent.id); parent = byId.get(parent.parentId);
+    }
+  }
+  if (byId.get(board.folderId)?.kind !== 'folder') board.folderId = null;
+  return board;
+}
+
+export const indexNodes = board => new Map(board.nodes.map(node => [node.id, node]));
+
+export function nodeStates(board) {
+  const byId = indexNodes(board), states = new Map();
+  const visit = node => {
+    if (states.has(node.id)) return states.get(node.id);
+    const parent = byId.get(node.parentId), inherited = parent ? visit(parent) : { folderId: null, pinned: false, depth: -1 };
+    const state = { folderId: parent?.kind === 'folder' ? parent.id : inherited.folderId, pinned: !!node.pinned || inherited.pinned, depth: inherited.depth + 1 };
+    states.set(node.id, state); return state;
+  };
+  board.nodes.forEach(visit); return states;
+}
+
+export function ancestors(board, id) {
+  const byId = indexNodes(board), result = [], seen = new Set([id]);
+  let node = byId.get(byId.get(id)?.parentId);
+  while (node && !seen.has(node.id)) { result.push(node); seen.add(node.id); node = byId.get(node.parentId); }
+  return result;
+}
+
+export function descendants(board, id, { spatial = false } = {}) {
+  const children = new Map();
+  for (const node of board.nodes) {
+    if (!children.has(node.parentId)) children.set(node.parentId, []);
+    children.get(node.parentId).push(node);
+  }
+  const result = [], seen = new Set([id]);
+  const visit = parentId => {
+    for (const node of children.get(parentId) || []) {
+      if (seen.has(node.id)) continue;
+      seen.add(node.id); result.push(node);
+      if (!spatial || node.kind !== 'folder') visit(node.id);
+    }
+  };
+  if (!spatial || board.nodes.find(node => node.id === id)?.kind !== 'folder') visit(id);
+  return result;
+}
+
+export function folderOf(board, id) {
+  return ancestors(board, id).find(node => node.kind === 'folder')?.id || null;
+}
+
+export function isPinned(board, id) {
+  return !!board.nodes.find(node => node.id === id)?.pinned || ancestors(board, id).some(node => node.pinned);
+}
+
+export function canTransform(board, id, { strictPins = true } = {}) {
+  return !isPinned(board, id) && (!strictPins || !descendants(board, id).some(node => node.pinned));
+}
+
+export function selectionRoots(board, ids) {
+  const selected = new Set(ids);
+  return board.nodes.filter(node => selected.has(node.id) && !ancestors(board, node.id).some(parent => selected.has(parent.id)));
+}
+
+export function bounds(nodes) {
+  if (!nodes.length) return { x: 0, y: 0, width: 520, height: 360 };
+  const x = Math.min(...nodes.map(node => node.x)), y = Math.min(...nodes.map(node => node.y));
+  return { x, y, width: Math.max(...nodes.map(node => node.x + node.width)) - x, height: Math.max(...nodes.map(node => node.y + node.height)) - y };
+}
+
+export function fitCamera(nodes, width, height) {
+  const box = bounds(nodes), zoom = Math.max(MIN_ZOOM, Math.min(1.25, (width - 120) / Math.max(box.width, 1), (height - 120) / Math.max(box.height, 1)));
+  return { x: width / 2 - (box.x + box.width / 2) * zoom, y: height / 2 - (box.y + box.height / 2) * zoom, zoom };
+}
+
+export function expandGroups(board) {
+  const groups = board.nodes.filter(node => node.kind === 'group').sort((a, b) => ancestors(board, b.id).length - ancestors(board, a.id).length);
+  for (const group of groups) {
+    const children = board.nodes.filter(node => node.parentId === group.id);
+    if (!children.length) continue;
+    const box = bounds(children), right = Math.max(group.x + group.width, box.x + box.width + 24), bottom = Math.max(group.y + group.height, box.y + box.height + 24);
+    group.x = Math.min(group.x, box.x - 24); group.y = Math.min(group.y, box.y - 72);
+    group.width = right - group.x; group.height = bottom - group.y;
+  }
+}
+
+export function moveNodes(board, ids, dx, dy, policy) {
+  const roots = selectionRoots(board, ids).filter(node => canTransform(board, node.id, policy)), moving = new Map();
+  for (const root of roots) for (const node of [root, ...descendants(board, root.id, { spatial: true })]) moving.set(node.id, node);
+  for (const node of moving.values()) { node.x = finite(node.x + dx); node.y = finite(node.y + dy); }
+  return [...moving.keys()];
+}
+
+export function canReparent(board, id, parentId, policy) {
+  const node = board.nodes.find(item => item.id === id), parent = board.nodes.find(item => item.id === parentId);
+  return !!node && canTransform(board, id, policy) && (!parentId || !!parent && ['folder', 'group'].includes(parent.kind) && !isPinned(board, parentId)) && id !== parentId && !ancestors(board, parentId).some(item => item.id === id);
+}
+
+export function reparentNodes(board, ids, parentId, point, policy) {
+  const roots = selectionRoots(board, ids);
+  if (!roots.length || roots.some(node => !canReparent(board, node.id, parentId, policy))) return false;
+  const parent = board.nodes.find(node => node.id === parentId), oldBox = bounds(roots);
+  if (point) {
+    const dx = point.x - oldBox.x, dy = point.y - oldBox.y;
+    moveNodes(board, roots.map(node => node.id), dx, dy, policy);
+  } else if (parent?.kind === 'folder') {
+    const occupied = board.nodes.filter(node => node.parentId === parentId);
+    moveNodes(board, roots.map(node => node.id), 60 - oldBox.x, (occupied.length ? bounds(occupied).y + bounds(occupied).height + 40 : 60) - oldBox.y, policy);
+  }
+  roots.forEach(node => { node.parentId = parentId || null; });
+  expandGroups(board); return true;
+}
+
+export function resizeNode(board, id, width, height, policy) {
+  const node = board.nodes.find(item => item.id === id);
+  if (!node || !canTransform(board, id, policy)) return false;
+  const children = node.kind === 'group' ? board.nodes.filter(item => item.parentId === id) : [];
+  const box = children.length ? bounds(children) : null;
+  node.width = Math.max(160, finite(width, node.width), box ? box.x + box.width + 24 - node.x : 0);
+  node.height = Math.max(node.kind === 'group' ? 140 : 80, finite(height, node.height), box ? box.y + box.height + 24 - node.y : 0);
+  expandGroups(board); return true;
+}
+
+export function removeNodes(board, ids, { explicit = false } = {}) {
+  const removing = new Set();
+  for (const node of selectionRoots(board, ids)) {
+    if (!explicit && !canTransform(board, node.id)) continue;
+    for (const item of [node, ...descendants(board, node.id)]) removing.add(item.id);
+  }
+  board.nodes = board.nodes.filter(node => !removing.has(node.id));
+  if (removing.has(board.folderId)) board.folderId = null;
+  return [...removing];
+}
+
+export function duplicateNodes(board, ids, { offset = 32, parentId } = {}) {
+  const roots = selectionRoots(board, ids);
+  const originals = new Map();
+  for (const node of roots) for (const item of [node, ...descendants(board, node.id)]) originals.set(item.id, item);
+  const idMap = new Map([...originals.keys()].map(id => [id, newId('object')]));
+  const clones = [...originals.values()].map(node => {
+    const clone = copy(node), root = !idMap.has(node.parentId);
+    clone.id = idMap.get(node.id); clone.parentId = idMap.get(node.parentId) || (root && parentId !== undefined ? parentId : node.parentId);
+    if (root || !ancestors(board, node.id).some(parent => originals.has(parent.id) && parent.kind === 'folder')) { clone.x += offset; clone.y += offset; }
+    return clone;
+  });
+  board.nodes.push(...clones); expandGroups(board);
+  return roots.map(node => idMap.get(node.id));
+}
+
+export class CanvasHistory {
+  constructor(limit = 80) { this.limit = limit; this.undoStack = []; this.redoStack = []; }
+  snapshot(board) { return copy(board.nodes); }
+  record(before, board) {
+    if (JSON.stringify(before) === JSON.stringify(board.nodes)) return false;
+    this.undoStack.push(before); if (this.undoStack.length > this.limit) this.undoStack.shift(); this.redoStack = []; return true;
+  }
+  undo(board) { return this.restore(board, this.undoStack, this.redoStack); }
+  redo(board) { return this.restore(board, this.redoStack, this.undoStack); }
+  restore(board, from, to) {
+    if (!from.length) return false;
+    to.push(this.snapshot(board)); board.nodes = from.pop();
+    if (!board.nodes.some(node => node.id === board.folderId && node.kind === 'folder')) board.folderId = null;
+    return true;
+  }
+}

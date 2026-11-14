@@ -7,6 +7,8 @@ const scenarioReports = {
 const check = (id, args, areas, options = {}) => ({ id, args, areas, platforms: shared, executable: process.execPath, timeout: 120_000, modes: ['full'], ports: [], scenarioReport:scenarioReports[id], ...options });
 
 export const PROJECT_CHECKS = [
+  check('knowledge-workspace', ['scripts/test-knowledge-workspace.mjs'], ['database', 'lore', 'writing', 'navigation', 'motion', 'security', 'responsive', 'keyboard'], { ownScenarioReport: 'results.json', timeout: 300_000, modes: ['smoke', 'full'] }),
+  check('knowledge-workspace-unit', ['--test', 'scripts/test-knowledge-workspace-unit.mjs'], ['database', 'lore', 'security', 'navigation'], { modes: ['smoke', 'full'] }),
   check('backup-comparison', ['--test', 'scripts/test-backup-comparison.mjs'], ['backups', 'import', 'bookmarks', 'database']),
   check('review-improvements', ['--import', './scripts/qa/observe-playwright.mjs', 'scripts/test-review-improvements.mjs'], ['history', 'bookmarks', 'writing', 'lore', 'backups', 'import', 'motion', 'responsive', 'localization'], { ownScenarioReport: 'results.json', timeout: 300_000 }),
   check('luna-docking', ['scripts/test-luna-docking.mjs'], ['motion', 'visual', 'responsive', 'navigation'], { ports: [5361], ownScenarioReport: 'results.json', timeout: 300_000, modes: ['smoke', 'full'] }),

@@ -64,11 +64,16 @@ export class BookmarkController {
     }
     return bookmark;
   }
-  cloneRecordBookmarks(record) {
+  cloneRecordBookmarks(record, idMap = null) {
+    const clone = values => {
+      const result = cloneBookmarks(values, '');
+      values.forEach((value, index) => { if (result[index]) idMap?.set(value.id, result[index].id); });
+      return result;
+    };
     const visit = value => {
       if (!value || typeof value !== 'object') return;
-      if (Array.isArray(value.bookmarks)) value.bookmarks = cloneBookmarks(normalizeBookmarks(value.bookmarks, value.pmJson ? jsonEditorIndex(value.pmJson) : textIndex(value.body || value.text || '')), '');
-      if (value.fieldBookmarks) for (const [field, values] of Object.entries(value.fieldBookmarks)) value.fieldBookmarks[field] = cloneBookmarks(normalizeBookmarks(values, textIndex(value[field] || ''), { plain: true }), '');
+      if (Array.isArray(value.bookmarks)) value.bookmarks = clone(normalizeBookmarks(value.bookmarks, value.pmJson ? jsonEditorIndex(value.pmJson) : textIndex(value.body || value.text || '')));
+      if (value.fieldBookmarks) for (const [field, values] of Object.entries(value.fieldBookmarks)) value.fieldBookmarks[field] = clone(normalizeBookmarks(values, textIndex(value[field] || ''), { plain: true }));
       for (const [key, child] of Object.entries(value)) if (!['bookmarks', 'fieldBookmarks', 'pmJson', 'ast'].includes(key)) { if (Array.isArray(child)) child.forEach(visit); else if (child && typeof child === 'object') visit(child); }
     };
     visit(record);

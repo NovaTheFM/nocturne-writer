@@ -1,0 +1,252 @@
+import { t } from '../../core/i18n.js';
+import { escapeHtml as esc } from '../../core/utils.js';
+import { isPinned, newId } from './model.js';
+import { referenceKey } from './entities.js';
+
+const commandButtons = [['bold', 'bx-bold', 'Жирный'], ['italic', 'bx-italic', 'Курсив'], ['underline', 'bx-underline', 'Подчёркнутый'], ['strike', 'bx-strikethrough', 'Зачёркнутый'], ['heading', 'bx-heading', 'Заголовок'], ['quote', 'bxs-quote-alt-left', 'Цитата'], ['left', 'bx-align-left', 'По левому краю'], ['center', 'bx-align-middle', 'По центру'], ['justify', 'bx-align-justify', 'По ширине'], ['undo', 'bx-undo', 'Отменить'], ['redo', 'bx-redo', 'Повторить']];
+
+export class WorkspaceWindows {
+  constructor(controller) { this.controller = controller; this.app = controller.app; this.records = new Map(); this.panes = new Map(); this.opening = new Map(); this.z = 20; }
+  documentForId(id) { return [...this.records.values()].find(record => record.doc?.id === id)?.doc || null; }
+
+  async open(view, node, { edit = false, restoring = null } = {}) {
+    if (node.ref?.type === 'bookmark') {
+      const record = await this.open(view, { ...node, ref: node.ref.owner }, { edit });
+      if (record?.pane) this.app.activateBookmark(record.pane.id, node.ref.id);
+      return record;
+    }
+    const key = referenceKey(node.ref), existing = [...this.records.values()].find(record => record.key === key);
+    if (existing) { if (edit) this.enableEditing(existing); this.focus(existing); return existing; }
+    if (this.opening.has(key)) return this.opening.get(key);
+    const operation = this.create(view, node, { edit, restoring }).finally(() => this.opening.delete(key));
+    this.opening.set(key, operation); return operation;
+  }
+
+  async create(view, node, { edit, restoring }) {
+    const resolved = this.controller.entities.resolve(node.ref);
+    if (!resolved) { this.app.toast(t('Материал недоступен. Возможно, он удалён или зашифрован.')); return; }
+    const readOnly = isPinned(view.board, node.id) && !edit;
+    const record = { id: restoring?.id || newId('kw-window'), key: referenceKey(node.ref), ref: structuredClone(node.ref), nodeId: node.id, view, readOnly, explicitEdit: edit, pending: false, geometry: restoring?.geometry || { x: 28 + this.records.size % 5 * 22, y: 70 + this.records.size % 5 * 22, width: Math.min(760, Math.max(310, view.root.clientWidth - 56)), height: Math.min(680, Math.max(300, view.root.clientHeight - 132)) } };
+    const element = document.createElement('section'); record.element = element;
+    element.className = 'knowledge-window workspace-pane'; element.setAttribute('role', 'region'); element.setAttribute('aria-label', resolved.title);
+    element.dataset.kwWindow = record.id;
+    element.innerHTML = `<header class="kw-window-header"><span class="kw-window-kind"><i class="bx ${resolved.icon}"></i></span><strong>${esc(resolved.title)}</strong><small class="kw-document-status" role="status"></small><button class="btn-icon" data-kw-window-menu title="${esc(t('Действия материала'))}"><i class="bx bx-dots-horizontal-rounded"></i></button><button class="btn-icon" data-kw-window-maximize title="${esc(t('Развернуть окно'))}"><i class="bx bx-expand"></i></button><button class="btn-icon" data-kw-window-close title="${esc(t('Закрыть'))}"><i class="bx bx-x"></i></button></header><div class="kw-window-body"></div><span class="kw-window-resize" aria-label="${esc(t('Изменить размер'))}"></span>`;
+    this.records.set(record.id, record); view.root.querySelector('.kw-window-layer').append(element);
+    this.position(record);
+    element.addEventListener('pointerdown', () => this.focus(record), { capture: true });
+    element.querySelector('[data-kw-window-close]').onclick = event => { event.stopPropagation(); void this.close(record); };
+    element.querySelector('[data-kw-window-maximize]').onclick = event => {
+      event.stopPropagation(); record.maximized = !record.maximized; element.classList.toggle('kw-maximized', record.maximized); this.app.nocturneEditor.scheduleVisualPages(record.id);
+    };
+    element.querySelector('[data-kw-window-menu]').onclick = event => {
+      event.stopPropagation(); const box = event.currentTarget.getBoundingClientRect();
+      this.controller.menu(box.left, box.bottom, [
+        { label: 'Переименовать', icon: 'bx-rename', run: () => this.controller.renameNode(view, node) },
+        { label: 'Редактировать', icon: 'bx-edit', run: () => this.enableEditing(record) },
+        { label: 'Сохранить', icon: 'bx-save', run: () => this.flush(record) },
+      ]);
+    };
+    this.bindGeometry(record);
+    element.querySelector('.kw-window-header').addEventListener('contextmenu', event => { event.preventDefault(); event.stopPropagation(); view.contextMenuAt(event.clientX, event.clientY, [node.id]); });
+    const body = element.querySelector('.kw-window-body');
+    try {
+      if (resolved.adapter.rich) {
+        const doc = node.ref.type === 'notes' ? this.app.getNoteDoc(node.ref.id, node.ref.worldId) : resolved.item;
+        const otherDoc = this.documentForId(doc.id);
+        if (otherDoc && otherDoc !== doc) throw new Error(t('Материал с таким ID уже открыт. Закройте его окно перед открытием другого произведения.'));
+        const sourcePaneId = this.app.paneIdForOpenDoc(doc.id);
+        if (sourcePaneId) {
+          if (!await this.app.saveDocById(doc.id, { silent: true })) throw new Error(t('Не удалось сохранить открытый документ.'));
+          Object.assign(this.app.getPane(sourcePaneId), this.app.emptyPaneDescriptor(sourcePaneId)); this.app.renderWorkspacePane(sourcePaneId);
+        }
+        record.doc = doc;
+        record.pane = { id: record.id, type: 'document', docId: doc.id, isNoteDoc: !!doc.isNoteDoc, loreId: doc.loreId || node.ref.worldId, readOnly };
+        this.panes.set(record.id, record.pane); element.dataset.paneId = record.id;
+        body.innerHTML = `<div class="kw-window-tools">${commandButtons.map(([command, icon, title]) => `<button class="btn-icon" data-kw-command="${command}" title="${esc(t(title))}" aria-label="${esc(t(title))}"><i class="bx ${icon}"></i></button>`).join('')}<span class="kw-editor-note">${esc(t('Все инструменты редактора доступны в верхней панели приложения'))}</span></div><div class="editor-scroll-area" data-editor-container data-pane-id="${esc(record.id)}"></div>`;
+        this.app.renderEditor(record.id);
+        body.querySelectorAll('[data-kw-command]').forEach(button => {
+          button.addEventListener('pointerdown', event => event.preventDefault());
+          button.onclick = event => {
+            event.stopPropagation(); const editor = this.app.nocturneEditor.get(record.id); if (!editor || record.readOnly) return;
+            const chain = editor.chain().focus(), command = button.dataset.kwCommand;
+            const actions = { bold: () => chain.toggleBold(), italic: () => chain.toggleItalic(), underline: () => chain.toggleUnderline(), strike: () => chain.toggleStrike(), heading: () => chain.toggleHeading({ level: 2 }), quote: () => chain.toggleBlockquote(), left: () => chain.setTextAlign('left'), center: () => chain.setTextAlign('center'), justify: () => chain.setTextAlign('justify'), undo: () => chain.undo(), redo: () => chain.redo() };
+            actions[command]?.().run();
+          };
+        });
+        this.app.setSaveStatus('saved', doc.id);
+      } else if (resolved.adapter.children) this.renderCollection(record, resolved);
+      else if (['characters', 'locations', 'timeline', 'subtimeline'].includes(node.ref.type)) this.renderLore(record, resolved);
+      else this.renderPlain(record, resolved);
+      this.enforceReadOnly(record); this.focus(record); this.persist(view);
+      this.app.runMotion(element, [{ opacity: 0, transform: 'translateY(12px) scale(.98)' }, { opacity: 1, transform: 'translateY(0) scale(1)' }], { channel: 'kw-window', duration: 240 });
+      return record;
+    } catch (error) {
+      this.records.delete(record.id); this.panes.delete(record.id); element.remove(); this.app.toast(error.message); return null;
+    }
+  }
+
+  renderCollection(record, resolved) {
+    const body = record.element.querySelector('.kw-window-body'), children = resolved.adapter.children(record.ref);
+    body.innerHTML = `<div class="kw-collection"><h2>${esc(resolved.title)}</h2><p>${esc(resolved.preview)}</p>${children.map((child, index) => `<button class="kw-material-row" data-kw-child="${index}"><i class="bx ${child.icon}"></i><span><strong>${esc(child.title)}</strong><small>${esc(child.label)}</small></span><i class="bx bx-chevron-right"></i></button>`).join('') || `<p>${esc(t('Здесь пока нет материалов.'))}</p>`}</div>`;
+    body.querySelectorAll('[data-kw-child]').forEach(button => { button.onclick = event => { event.stopPropagation(); void this.open(record.view, { id: record.nodeId, ref: children[Number(button.dataset.kwChild)].ref }, { edit: record.explicitEdit }); }; });
+    if (record.ref.type === 'world') {
+      const description = document.createElement('div'); description.className = 'kw-plain-content'; description.contentEditable = String(!record.readOnly); description.textContent = resolved.item.description || ''; description.dataset.placeholder = t('Описание произведения');
+      body.querySelector('.kw-collection h2').after(description); description.addEventListener('input', () => this.scheduleSave(record));
+      let baseline = structuredClone(this.app.loreById.get(record.ref.id));
+      record.save = async () => { resolved.item.description = description.innerText; await this.app.saveLoreWorld(resolved.item, record.ref.id, {}, baseline); baseline = structuredClone(this.app.loreById.get(record.ref.id)); };
+    }
+  }
+
+  renderLore(record, resolved) {
+    const body = record.element.querySelector('.kw-window-body'), world = this.controller.entities.world(record.ref.worldId);
+    const baseline = structuredClone(this.app.loreById.get(record.ref.worldId));
+    const surface = document.createElement('div'); surface.className = 'kw-embedded-form'; body.append(surface);
+    let original = baseline;
+    this.app.editLore(record.ref.type, record.ref.id, record.ref.parentId, {
+      surface, world, worldId: record.ref.worldId,
+      onSave: async () => {
+        await this.app.saveLoreWorld(world, record.ref.worldId, {}, original);
+        original = structuredClone(this.app.loreById.get(record.ref.worldId));
+        this.controller.refresh(); this.app.refreshVisibleEntityLinks(); return true;
+      },
+    });
+    const form = surface.querySelector('form');
+    if (!form) return;
+    for (const name of ['title', 'name', 'firstName', 'lastName']) if (form.elements[name]) form.elements[name].readOnly = true;
+    surface.querySelector('[data-delete-lore]')?.remove(); surface.querySelectorAll('[data-close-form]').forEach(button => button.remove());
+    surface.addEventListener('input', () => this.scheduleSave(record));
+    surface.addEventListener('change', () => this.scheduleSave(record));
+    const submit = form.onsubmit;
+    record.save = async () => {
+      if (!this.app.validateForm(form)) throw new Error(t('Заполните обязательные поля карточки.'));
+      await submit({ preventDefault() {}, target: form });
+    };
+    form.onsubmit = event => { event.preventDefault(); void this.flush(record).catch(() => {}); };
+  }
+
+  renderPlain(record, resolved) {
+    const body = record.element.querySelector('.kw-window-body'), ref = record.ref;
+    const field = resolved.adapter.plainField || (ref.type === 'rules' ? 'text' : 'description');
+    const value = typeof resolved.item === 'string' ? resolved.item : resolved.item[field] || '';
+    body.innerHTML = `<div class="kw-plain-document"><h2>${esc(resolved.title)}</h2><div class="kw-plain-content" contenteditable="${!record.readOnly}" role="textbox" aria-multiline="true" aria-label="${esc(resolved.label)}" data-placeholder="${esc(t('Начните писать…'))}">${esc(value)}</div></div>`;
+    const content = body.querySelector('[contenteditable]'); let baseline = ref.worldId ? structuredClone(this.app.loreById.get(ref.worldId)) : null;
+    content.addEventListener('input', () => this.scheduleSave(record));
+    record.save = async () => {
+      const text = content.innerText;
+      if (ref.type === 'global-notes') { if ((await this.app.db.get('settings', 'global-notes'))?.locked) throw new Error(t('Введите мастер-пароль для защищённого сохранения.')); this.app.state.globalNotes = text; await this.app.persistGlobalNotes(); }
+      else if (ref.type === 'document-notes') { resolved.item.notes = text; resolved.item.updatedAt = Date.now(); if (!await this.app.saveDocById(ref.id, { silent: true })) throw new Error(t('Ошибка сохранения.')); }
+      else if (ref.type === 'floatingNotes') { resolved.item.body = text; resolved.item.updatedAt = Date.now(); await this.app.db.put('floatingNotes', { ...resolved.item, forceVisible: false }); }
+      else if (ref.worldId) {
+        const world = this.controller.entities.world(ref.worldId);
+        if (ref.type === 'rules') { const index = world.rules.findIndex((rule, index) => String(rule.id ?? index) === ref.id); world.rules[index] = typeof resolved.item === 'string' ? { id: ref.id, text } : { ...world.rules[index], text }; }
+        else world.description = text;
+        await this.app.saveLoreWorld(world, ref.worldId, {}, baseline); baseline = structuredClone(this.app.loreById.get(ref.worldId));
+      }
+      this.controller.entities.refresh();
+    };
+  }
+
+  scheduleSave(record) {
+    if (record.readOnly) return;
+    record.pending = true; record.revision = (record.revision || 0) + 1; this.status(record, 'saving');
+    clearTimeout(record.saveTimer); record.saveTimer = setTimeout(() => { void this.flush(record).catch(() => {}); }, 450);
+  }
+
+  async flush(record) {
+    clearTimeout(record.saveTimer);
+    if (record.doc) {
+      if (!await this.app.saveDocById(record.doc.id, { silent: true, loreId: record.doc.loreId })) throw new Error(t('Не удалось сохранить документ. Окно осталось открытым.'));
+      return;
+    }
+    const previous = record.saving || Promise.resolve();
+    record.saving = previous.catch(() => {}).then(async () => {
+      if (!record.pending) return;
+      const revision = record.revision; this.status(record, 'saving');
+      try { await record.save?.(); record.pending = record.revision !== revision; this.status(record, record.pending ? 'saving' : 'saved'); }
+      catch (error) { record.pending = true; record.error = error; this.status(record, 'error', error.message); throw error; }
+    });
+    await record.saving;
+    if (record.pending) await this.flush(record);
+  }
+
+  status(record, state, message = '') {
+    const element = record.element.querySelector('.kw-document-status'); if (!element) return;
+    element.textContent = state === 'error' ? t('Ошибка сохранения') : state === 'saving' ? t('Сохраняем…') : record.readOnly ? t('Чтение') : t('Сохранено');
+    element.dataset.state = state; element.title = message;
+  }
+  documentStatus(docId, state, message) { for (const record of this.records.values()) if (record.doc?.id === docId) this.status(record, state, message); }
+
+  enableEditing(record) { record.readOnly = false; record.explicitEdit = true; if (record.pane) record.pane.readOnly = false; this.enforceReadOnly(record); this.focus(record); }
+  enforceReadOnly(record) {
+    if (record.pane) this.app.nocturneEditor.setEditable(record.id, !record.readOnly && this.app.state.reviewMode !== 'editor');
+    record.element.querySelectorAll('.kw-window-tools button, .kw-embedded-form input, .kw-embedded-form textarea, .kw-embedded-form select, .kw-embedded-form button').forEach(control => { control.disabled = record.readOnly; });
+    record.element.querySelector('.kw-plain-content')?.setAttribute('contenteditable', String(!record.readOnly));
+    record.element.classList.toggle('kw-window-readonly', record.readOnly);
+    if (!record.doc && !record.pending) this.status(record, 'saved');
+  }
+  enforcePins(view) { for (const record of this.records.values()) if (record.view === view && isPinned(view.board, record.nodeId)) { record.explicitEdit = false; record.readOnly = true; if (record.pane) record.pane.readOnly = true; this.enforceReadOnly(record); } }
+
+  focus(record) {
+    record.element.style.zIndex = String(++this.z);
+    if (record.pane && this.app.state.workspace.focusedPaneId !== record.id) this.app.setFocusedPane(record.id);
+  }
+
+  position(record) {
+    const box = { ...record.geometry }, root = record.view.root;
+    box.width = Math.min(Math.max(280, box.width), root.clientWidth - 16); box.height = Math.min(Math.max(240, box.height), root.clientHeight - 72);
+    box.x = Math.max(8, Math.min(root.clientWidth - box.width - 8, box.x)); box.y = Math.max(54, Math.min(root.clientHeight - 76, box.y));
+    Object.assign(record.element.style, { left: `${box.x}px`, top: `${box.y}px`, width: `${box.width}px`, height: `${box.height}px` });
+  }
+
+  reflow(view) { for (const record of this.records.values()) if (record.view === view) this.position(record); }
+
+  bindGeometry(record) {
+    const element = record.element, header = element.querySelector('.kw-window-header'), resize = element.querySelector('.kw-window-resize');
+    const start = event => {
+      if (event.button !== 0 || event.target.closest('button') || record.maximized) return;
+      event.preventDefault(); event.stopPropagation(); const geometry = { x: element.offsetLeft, y: element.offsetTop, width: element.offsetWidth, height: element.offsetHeight }, x = event.clientX, y = event.clientY, resizing = event.currentTarget === resize;
+      const target = event.currentTarget; target.setPointerCapture(event.pointerId);
+      const move = next => {
+        record.geometry = resizing ? { ...geometry, width: geometry.width + next.clientX - x, height: geometry.height + next.clientY - y } : { ...geometry, x: geometry.x + next.clientX - x, y: geometry.y + next.clientY - y };
+        this.position(record);
+      };
+      const finish = () => { target.removeEventListener('pointermove', move); target.removeEventListener('pointerup', finish); target.removeEventListener('pointercancel', cancel); this.persist(record.view); };
+      const cancel = () => { record.geometry = geometry; this.position(record); finish(); };
+      target.addEventListener('pointermove', move); target.addEventListener('pointerup', finish); target.addEventListener('pointercancel', cancel);
+    };
+    header.addEventListener('pointerdown', start); resize.addEventListener('pointerdown', start);
+  }
+
+  persist(view) {
+    view.board.windows = [...this.records.values()].filter(record => record.view === view).map(record => ({ id: record.id, nodeId: record.nodeId, ref: record.ref, geometry: record.geometry }));
+    this.controller.repository.changed(view.board.id);
+  }
+
+  async close(record) {
+    if (record.closing) return false; record.closing = true;
+    try { await this.flush(record); }
+    catch (error) { record.closing = false; this.app.toast(error.message); return false; }
+    this.app.nocturneEditor.destroy(record.id); this.panes.delete(record.id); this.records.delete(record.id);
+    record.element.inert = true; record.element.style.pointerEvents = 'none';
+    if (this.app.state.workspace.focusedPaneId === record.id) this.app.setFocusedPane(record.view.root.closest('.workspace-pane')?.dataset.paneId || 'primary');
+    this.app.runMotion(record.element, [{ opacity: 1 }, { opacity: 0, transform: 'translateY(8px) scale(.98)' }], { channel: 'kw-window', duration: 140 });
+    setTimeout(() => record.element.remove(), this.app.shouldReduceSurfaceMotion() ? 0 : 140); this.persist(record.view); this.controller.entities.refresh(); return true;
+  }
+
+  async flushView(view) { for (const record of this.records.values()) if (record.view === view) await this.flush(record); }
+  async flushAll() { for (const record of this.records.values()) await this.flush(record); }
+  restore(view) {
+    const windows = structuredClone(view.board.windows || []);
+    for (const saved of windows) {
+      const node = view.board.nodes.find(node => node.id === saved.nodeId);
+      if (node) void this.open(view, { ...node, ref: saved.ref }, { restoring: saved });
+    }
+  }
+  detach(view, { save = true } = {}) {
+    for (const record of [...this.records.values()]) if (record.view === view) {
+      if (save && record.doc) { this.app.nocturneEditor.syncDocFromEditor(record.id); this.app.writeLiveDraft(record.doc.id, record.doc.loreId); void this.app.saveDocById(record.doc.id, { silent: true, loreId: record.doc.loreId }); }
+      else if (save && record.pending) { void this.flush(record).catch(error => this.app.toast(error.message)); }
+      clearTimeout(record.saveTimer); this.app.nocturneEditor.destroy(record.id); this.panes.delete(record.id); this.records.delete(record.id);
+    }
+  }
+}

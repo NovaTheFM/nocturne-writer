@@ -46,6 +46,7 @@ import { workflowSettings, workflowSettingsContent, validateWorkflowSettings } f
 import { collectManuscriptMatches } from './features/manuscript-search.js';
 import { TrashController } from './features/trash-controller.js';
 import { BookmarkController } from './features/bookmark-controller.js';
+import { KnowledgeWorkspaceController } from './features/knowledge-workspace/controller.js';
 import { bookmarkDefaults, cloneBookmarks, normalizeBookmarks, textIndex, jsonEditorIndex, mapBookmarksBetweenBlocks } from './features/bookmark-model.js';
 import { NocturneEditorBridge } from './editor/nocturne-editor.js';
 import { closeHistory } from './vendor/tiptap/nocturne-tiptap.bundle.js';
@@ -350,6 +351,7 @@ class NocturneWriter {
       }
     });
     this.syncClient = new LocalSyncClient(this);
+    this.knowledgeWorkspace = new KnowledgeWorkspaceController(this);
                     this.lastAiContext = null;
     this.mobileResizeDebounced = debounce(() => this.handleMobileViewportChange(), 120);
 
@@ -433,6 +435,7 @@ class NocturneWriter {
     this.validateLoadedState();
     await this.bookmarks.init();
     await this.trash.init();
+    await this.knowledgeWorkspace.init();
     this.initWorkspace();
     this.renderShell();
     this.initElectronTitlebar();
@@ -1040,12 +1043,13 @@ class NocturneWriter {
     const world = worldId === (this.state.activeLoreId || 'world') ? this.state.lore : this.loreById?.get(worldId);
     const validDocId = (docId) => this.state.docs.some((doc) => doc.id === docId) ? docId : (world?.notes?.some((n) => n.id === docId) ? docId : null);
     const type = raw.type || (raw.docId ? 'document' : null);
+    if (type === 'knowledge-workspace') return { ...this.emptyPaneDescriptor(id), type, boardId: raw.boardId || null };
     if (type === 'document') {
       const docId = validDocId(raw.docId) || (raw.docId === undefined ? fallbackDocId : null);
       const isNoteDoc = !!docId && !this.state.docs.some(doc => doc.id === docId);
       return docId ? { ...this.emptyPaneDescriptor(id), type: 'document', docId, isNoteDoc, loreId: isNoteDoc ? worldId : null } : this.emptyPaneDescriptor(id);
     }
-    if (type === 'kb-tab') return { ...this.emptyPaneDescriptor(id), type, kbTab: ['characters', 'locations', 'timeline', 'notes', 'bookmarks', 'search'].includes(raw.kbTab) ? raw.kbTab : 'characters', subtimelineParentId: raw.subtimelineParentId || null };
+    if (type === 'kb-tab') return { ...this.emptyPaneDescriptor(id), type, kbTab: ['characters', 'locations', 'timeline', 'notes', 'bookmarks', 'search', 'workspaces'].includes(raw.kbTab) ? raw.kbTab : 'characters', subtimelineParentId: raw.subtimelineParentId || null };
     if (type === 'character-detail' || type === 'location-detail' || type === 'note-detail') return { ...this.emptyPaneDescriptor(id), type, entityType: raw.entityType || type.replace('-detail', ''), entityId: raw.entityId || null };
     return this.emptyPaneDescriptor(id);
   }
@@ -1230,6 +1234,8 @@ class NocturneWriter {
 
   resolveDocument(id, loreId = null) {
     if (!id) return null;
+    const floating = this.knowledgeWorkspace?.windows.documentForId(id);
+    if (floating && (!loreId || floating.loreId === loreId)) return floating;
     if (!loreId) {
       const doc = this.state.docs.find(doc => doc.id === id);
       if (doc) return doc;
@@ -1429,7 +1435,7 @@ class NocturneWriter {
   }
 
   getPane(paneId = this.state.workspace?.focusedPaneId || 'primary') {
-    return this.state.workspace?.panes?.[paneId] || null;
+    return this.knowledgeWorkspace?.windows.panes.get(paneId) || this.state.workspace?.panes?.[paneId] || null;
   }
 
   getFocusedPane() {
@@ -1572,7 +1578,14 @@ class NocturneWriter {
     this.renderSaveIndicator();
   }
 
-  openInPane(paneId, descriptor = {}) {
+  openInPane(paneId, descriptor = {}, { workspaceFlushed = false } = {}) {
+    if (!workspaceFlushed && this.getPane(paneId)?.type === 'knowledge-workspace' && (descriptor.type !== 'knowledge-workspace' || descriptor.boardId !== this.getPane(paneId).boardId)) {
+      this.knowledgeWorkspace.leavePane(paneId).then(() => this.openInPane(paneId, descriptor, { workspaceFlushed: true })).catch(error => this.toast(error.message)); return;
+    }
+    if (descriptor.type === 'document') {
+      const floating = [...(this.knowledgeWorkspace?.windows.records.values() || [])].find(record => record.doc?.id === descriptor.docId);
+      if (floating) { this.knowledgeWorkspace.windows.focus(floating); return; }
+    }
     const pane = this.getPane(paneId);
     if (!pane) return;
     if (descriptor.type === 'document' && descriptor.docId) {
@@ -1604,7 +1617,10 @@ class NocturneWriter {
     if (this.isMobileLayout()) this.closeMobileToEditor();
   }
 
-  closeSecondaryPane() {
+  closeSecondaryPane({ workspaceFlushed = false } = {}) {
+    if (!workspaceFlushed && this.getPane('secondary')?.type === 'knowledge-workspace') {
+      this.knowledgeWorkspace.leavePane('secondary').then(() => this.closeSecondaryPane({ workspaceFlushed: true })).catch(error => this.toast(error.message)); return;
+    }
     this.docPaneDropState = null;
     document.body.classList.remove('doc-pane-drop-active');
     document.querySelectorAll('.workspace-pane').forEach((pane) => pane.classList.remove('drop-available', 'drop-hover'));
@@ -1896,6 +1912,7 @@ class NocturneWriter {
         return;
       }
       clearTimeout(paneEl.__paneCloseTimer); paneEl.__paneCloseTimer = null; paneEl.inert = false;
+      if (pane?.type === 'knowledge-workspace' && paneEl.querySelector(`[data-knowledge-workspace="${CSS.escape(pane.boardId || '')}"]`)) return;
       const paneConfigStr = `${ws.mode}:${ws.focusedPaneId}:${JSON.stringify(pane)}`;
       const isDocumentOrKb = pane?.type === 'document' || pane?.type === 'kb-tab';
       if (isDocumentOrKb && paneEl.__paneConfig === paneConfigStr) {
@@ -1917,6 +1934,7 @@ class NocturneWriter {
     this.updateSplitMenuState();
     this.updateElectronTitlebarTitle();
     this.setupKbDragDrop();
+    this.knowledgeWorkspace?.mountAll();
   }
 
   renderWorkspacePane(paneId) {
@@ -1953,6 +1971,7 @@ class NocturneWriter {
     this.updateElectronTitlebarTitle();
     this.updateTypoHighlightsDebounced();
     this.updateReadabilityHighlights();
+    this.knowledgeWorkspace?.mountAll();
   }
 
   hideWorkspacePane(element, paneId) {
@@ -1962,6 +1981,7 @@ class NocturneWriter {
       element.__paneCloseTimer = null;
       if (this.state.workspace.mode === 'split') return;
       this.nocturneEditor?.destroy(paneId); element.replaceChildren();
+      this.knowledgeWorkspace?.mountAll();
       element.__paneConfig = null; element.__motionMarkup = null;
     };
     if (this.shouldReduceSurfaceMotion()) finish();
@@ -2010,6 +2030,7 @@ class NocturneWriter {
 
   renderPaneBody(paneId) {
     const pane = this.getPane(paneId);
+    if (pane?.type === 'knowledge-workspace') return this.knowledgeWorkspace.markup(pane.boardId);
     if (!pane?.type) {
       return ui`<div class="workspace-empty">
         <i class="bx bx-sidebar"></i>
@@ -2040,6 +2061,7 @@ class NocturneWriter {
 
   paneTitle(pane) {
     if (!pane?.type) return t('Пустая область');
+    if (pane.type === 'knowledge-workspace') return this.knowledgeWorkspace.repository.get(pane.boardId)?.title || t('Рабочая область');
     if (pane.type === 'document') return this.state.docs.find((doc) => doc.id === pane.docId)?.title || this.getNoteDoc(pane.docId)?.title || t('Документ');
     if (pane.type === 'kb-tab') return { characters: t('Персонажи'), locations: t('Локации'), timeline: t('Таймлайн'), notes: t('Записи'), search: t('Поиск в базе знаний') }[pane.kbTab] || t('База знаний');
     
@@ -2058,6 +2080,7 @@ class NocturneWriter {
 
   paneKindLabel(pane) {
     if (!pane?.type) return 'Split-screen';
+    if (pane.type === 'knowledge-workspace') return t('База знаний');
     if (pane.type === 'document') {
       const doc = this.getDocForPane(pane.id) || this.getNoteDoc(pane.docId);
       return doc?.isNoteDoc ? t('Запись') : t('Документ');
@@ -2095,6 +2118,7 @@ class NocturneWriter {
 
   renderKbPane(paneId, pane) {
     const tab = pane?.kbTab || 'characters';
+    if (tab === 'workspaces') return this.knowledgeWorkspace.managerMarkup();
     if (tab === 'bookmarks') return this.bookmarks.manager({ context: paneId });
     if (tab === 'search') return this.renderKnowledgeSearch();
     if (tab === 'locations') {
@@ -2224,7 +2248,7 @@ class NocturneWriter {
     }
     document.querySelectorAll('.page-content').forEach((editable) => {
       const doc = this.state.docs.find((item) => item.id === editable.dataset.docId);
-      const isLocked = !!(doc?.locked || mode === 'editor');
+      const isLocked = !!(doc?.locked || mode === 'editor' || this.getPane(editable.dataset.paneId)?.readOnly);
       editable.contentEditable = 'false';
       editable.classList.toggle('review-readonly', mode === 'editor');
       const paneId = editable.dataset.paneId || editable.closest('.workspace-pane')?.dataset.paneId;
@@ -2253,6 +2277,8 @@ class NocturneWriter {
   setSaveStatus(state, docId = this.getFocusedDoc()?.id || this.state.activeDocId, message = '') {
     if (!docId) return;
     this.state.saveStatusByDoc[docId] = { state, message, updatedAt: Date.now() };
+    this.knowledgeWorkspace?.windows.documentStatus(docId, state, message);
+    if (state === 'saved') this.knowledgeWorkspace?.refresh();
     this.renderSaveIndicator();
   }
 
@@ -2805,10 +2831,10 @@ class NocturneWriter {
           </div>
         </div>
         <div class="mobile-segmented mobile-lore-tabs">
-          ${[['characters', t('Персонажи')], ['locations', t('Локации')], ['timeline', t('Таймлайн')], ['notes', t('Записи')], ['bookmarks', t('Закладки')], ['search', t('Поиск')]].map(([id, label]) => `<button class="${active === id ? 'active' : ''}" data-mobile-kb-tab="${id}">${label}</button>`).join('')}
+          ${[['characters', t('Персонажи')], ['locations', t('Локации')], ['timeline', t('Таймлайн')], ['notes', t('Записи')], ['workspaces', t('Рабочие области')], ['bookmarks', t('Закладки')], ['search', t('Поиск')]].map(([id, label]) => `<button class="${active === id ? 'active' : ''}" data-mobile-kb-tab="${id}">${label}</button>`).join('')}
         </div>
         <div class="mobile-kb-content" data-surface-key="kb-content-${escapeHtml(active)}">
-        ${active === 'bookmarks' ? this.bookmarks.manager({ context: 'mobile' }) : active === 'search' ? this.renderKnowledgeSearch() : ui`
+        ${active === 'workspaces' ? this.knowledgeWorkspace.managerMarkup() : active === 'bookmarks' ? this.bookmarks.manager({ context: 'mobile' }) : active === 'search' ? this.renderKnowledgeSearch() : ui`
         ${this.kbViewTools()}
         <div class="mobile-search-field"><i class="bx bx-search" aria-hidden="true"></i><input data-mobile-lore-search aria-label="Поиск в базе знаний" type="search" placeholder="Поиск в базе" value="${escapeHtml(this.state.mobile.loreSearch || '')}"></div>
         <div class="mobile-panel-actions"><button class="pill-btn ai-btn" data-action="new-lore" data-lore-type="${active}"><i class="bx bx-plus"></i> Добавить</button><span class="mobile-drag-hint"><i class="bx bx-grid-vertical"></i> Удерживайте карточку, чтобы перенести</span></div>
@@ -3150,6 +3176,7 @@ class NocturneWriter {
     await this.trash.init();
     this.state.sync.conflicts = conflicts.length;
     this.state.sync.statusDetail = this.state.sync.conflicts ? msg`Есть ${this.state.sync.conflicts} конфликтов. Обе версии сохранены.` : t('Базы сверены. Все изменения сохранены на обоих устройствах.');
+    await this.knowledgeWorkspace?.reload();
     this.renderDocs(); this.renderKb(); this.renderNotes(); this.updateSyncStatusUi();
     if (focused && !this.resolveDocument(focused)) { this.initWorkspace(); this.renderWorkspace(); }
   }
@@ -3635,6 +3662,7 @@ class NocturneWriter {
           <div class="drop-item kb-drop-row" data-kb-open="locations"><i class="bx bx-map-alt"></i><span>Локации</span><button type="button" data-action="open-kb-right" data-kb-tab="locations" title="Открыть справа"><i class="bx bx-columns"></i></button></div>
           <div class="drop-item kb-drop-row" data-kb-open="timeline"><i class="bx bx-git-commit"></i><span>Таймлайн</span><button type="button" data-action="open-kb-right" data-kb-tab="timeline" title="Открыть справа"><i class="bx bx-columns"></i></button></div>
           <div class="drop-item kb-drop-row" data-kb-open="notes"><i class="bx bx-note"></i><span>Записи</span><button type="button" data-action="open-kb-right" data-kb-tab="notes" title="Открыть справа"><i class="bx bx-columns"></i></button></div>
+          <div class="drop-item kb-drop-row" data-kb-open="workspaces"><i class="bx bx-shape-circle"></i><span>Рабочие области</span><button type="button" data-action="open-kb-right" data-kb-tab="workspaces" title="Открыть справа"><i class="bx bx-columns"></i></button></div>
           <div class="drop-item kb-drop-row" data-kb-open="bookmarks"><i class="bx bx-bookmark"></i><span>Закладки</span><button type="button" data-action="open-kb-right" data-kb-tab="bookmarks" title="Открыть справа"><i class="bx bx-columns"></i></button></div>
           <div class="drop-item kb-drop-row" data-kb-open="search"><i class="bx bx-search"></i><span>Поиск</span><button type="button" data-action="open-kb-right" data-kb-tab="search" title="Открыть справа"><i class="bx bx-columns"></i></button></div>
         </div>
@@ -4256,6 +4284,7 @@ class NocturneWriter {
   }
 
   async flushOpenDocuments() {
+    await this.knowledgeWorkspace?.flush();
     await Promise.all(Object.values(this.state.workspace?.panes || {}).filter(pane => pane.type === 'document' && pane.docId).map(pane => this.saveDocById(pane.docId, { silent: true })));
     await this.persistGlobalNotes();
   }
@@ -10117,7 +10146,7 @@ class NocturneWriter {
     };
   }
 
-  async createDoc(folderId, payload, legacyDescription = '') {
+  async createDoc(folderId, payload, legacyDescription = '', { open = true } = {}) {
     let title = '';
     let description = '';
     let docType = 'document';
@@ -10166,6 +10195,10 @@ class NocturneWriter {
     }
 
     doc = this.sanitizeDoc(doc);
+    if (!open) {
+      await this.db.put('docs', doc);
+      this.state.docs.push(doc); this.docWordBaselines.set(doc.id, countWords(docText(doc.ast))); this.renderDocs(); return doc;
+    }
     this.state.docs.push(doc);
     this.docWordBaselines.set(doc.id, countWords(docText(doc.ast)));
     this.state.activeDocId = doc.id;
@@ -11099,9 +11132,15 @@ class NocturneWriter {
           };
 
           this.captureDocDragSnapshot(event);
+          this.knowledgeWorkspace.beginExternal({ type: 'docs', id: event.item.dataset.docId, worldId: this.state.docs.find(doc => doc.id === event.item.dataset.docId)?.loreId || 'world' });
           this.beginDocPaneDrag(event.item?.dataset.docId);
         },
         onEnd: async (event) => {
+          if (this.knowledgeWorkspace.finishExternal(event)) {
+            document.body.classList.remove('sortable-active');
+            event.from.classList.remove('is-dragging'); event.to.classList.remove('is-dragging');
+            this.kbSuppressClickUntil = Date.now() + 360; this.docDragSnapshot = null; return;
+          }
           const paneDrop = this.finishDocPaneDrag();
           document.body.classList.remove('sortable-active');
           event.from.classList.remove('is-dragging');
@@ -11230,6 +11269,7 @@ class NocturneWriter {
     return {
       id: pane.id,
       type: pane.type || null,
+      boardId: pane.boardId || null,
       docId: pane.docId || null,
       entityType: pane.entityType || null,
       entityId: pane.entityId || null,
@@ -11260,6 +11300,8 @@ class NocturneWriter {
   }
 
   applyDocumentPaneDrop(docId, targetPaneId) {
+    const floating = [...this.knowledgeWorkspace.windows.records.values()].find(record => record.doc?.id === docId);
+    if (floating) { this.knowledgeWorkspace.windows.focus(floating); return null; }
     const target = this.getPane(targetPaneId);
     const sourcePaneId = this.paneIdForOpenDoc(docId);
     const source = sourcePaneId ? this.getPane(sourcePaneId) : null;
@@ -11739,7 +11781,7 @@ class NocturneWriter {
       host,
       pageShell,
       overlay,
-      readOnly: doc.locked || this.state.reviewMode === 'editor',
+      readOnly: doc.locked || this.getPane(paneId)?.readOnly || this.state.reviewMode === 'editor',
     });
 
     const stateRecord = this.state.pageStates[paneId];
@@ -14522,10 +14564,10 @@ class NocturneWriter {
     this.restoreCaret(snapshot);
   }
 
-  writeLiveDraft(docId = this.getFocusedDoc()?.id || this.state.activeDocId) {
+  writeLiveDraft(docId = this.getFocusedDoc()?.id || this.state.activeDocId, loreId = null) {
     if (this.resettingData || this.deletedDocIds?.has(docId)) return;
     this.nocturneEditor?.syncDocFromEditorByDocId(docId);
-    const doc = this.resolveDocument(docId);
+    const doc = this.resolveDocument(docId, loreId);
     if (!doc || doc.locked || !this.state.settings.liveSave) return;
     const copy = structuredClone(doc);
     const previous = this.draftWrites.get(doc.id) || Promise.resolve();
@@ -14585,7 +14627,7 @@ class NocturneWriter {
   async commitDocById(docId, options = {}) {
     if (this.resettingData || this.deletedDocIds?.has(docId)) return false;
     this.nocturneEditor?.syncDocFromEditorByDocId(docId);
-    const noteDoc = this.resolveDocument(docId);
+    const noteDoc = this.resolveDocument(docId, options.loreId);
     if (noteDoc?.isNoteDoc) {
       const worldId = noteDoc.loreId || this.state.activeLoreId || 'world';
       const world = worldId === (this.state.activeLoreId || 'world') ? this.state.lore : structuredClone(this.loreById?.get(worldId));
@@ -14597,7 +14639,7 @@ class NocturneWriter {
         const submitted = noteDocumentContent(noteDoc), fingerprint = JSON.stringify(submitted);
         Object.assign(note, submitted, { updatedAt: noteDoc.updatedAt || Date.now() });
         noteDoc.body = note.body;
-        this.writeLiveDraft(docId);
+        this.writeLiveDraft(docId, worldId);
         await this.draftWrites.get(docId);
         await this.saveLoreWorld(world, worldId, {}, this.noteDocBaselines?.get(`${worldId}:${docId}`), { requiredNoteId: docId });
         const savedWorld = this.loreById.get(worldId), savedNote = savedWorld.notes.find(item => item.id === docId);
@@ -14648,7 +14690,7 @@ class NocturneWriter {
       safeRemoveStorageItem(localStorage, `${LIVE_PREFIX}${doc.id}`);
       await this.updateTodayStats(doc.id);
       this.drawSentiment();
-      this.setSaveStatus('saved', doc.id);
+      this.setSaveStatus(doc.updatedAt !== stored.updatedAt || doc.renderRevision !== stored.renderRevision ? 'saving' : 'saved', doc.id);
       if (!options.silent) this.toast(t('Сохранено.'));
       return true;
     } catch (error) {
@@ -17250,7 +17292,7 @@ class NocturneWriter {
       if (main) {
         this.kbRendering = true;
         try {
-          this.updateSurfaceHTML(main, detail ? this.renderLoreDetail(detail.type, detail.item, this.state.kbReadMode) : active === 'bookmarks' ? this.bookmarks.manager({ closeButton: true }) : active === 'search' ? this.renderKnowledgeSearch({ closeButton: true }) : ui`
+          this.updateSurfaceHTML(main, active === 'workspaces' ? this.knowledgeWorkspace.managerMarkup() : detail ? this.renderLoreDetail(detail.type, detail.item, this.state.kbReadMode) : active === 'bookmarks' ? this.bookmarks.manager({ closeButton: true }) : active === 'search' ? this.renderKnowledgeSearch({ closeButton: true }) : ui`
           ${this.kbViewTools()}
           <div class="kb-search-wrap">
             <i class="bx bx-search"></i>
@@ -17354,6 +17396,7 @@ class NocturneWriter {
         ['locations', 'bx-map-alt', t('Локации')],
         ['timeline', 'bx-git-commit', t('Таймлайн')],
         ['notes', 'bx-note', t('Записи')],
+        ['workspaces', 'bx-shape-circle', t('Рабочие области')],
          ['bookmarks', 'bx-bookmark', t('Закладки')],
         ['search', 'bx-search', t('Поиск')],
       ].map(([id, icon, label]) => `<div class="settings-tab ${active === id ? 'active' : ''}" data-kb-tab="${id}"><i class="bx ${icon}"></i> ${label}</div>`).join('')}
@@ -17362,7 +17405,7 @@ class NocturneWriter {
         </div>
       </aside>
       <main class="kb-main">
-        ${detail ? this.renderLoreDetail(detail.type, detail.item, this.state.kbReadMode) : active === 'bookmarks' ? this.bookmarks.manager({ closeButton: true }) : active === 'search' ? this.renderKnowledgeSearch({ closeButton: true }) : ui`
+        ${active === 'workspaces' ? this.knowledgeWorkspace.managerMarkup() : detail ? this.renderLoreDetail(detail.type, detail.item, this.state.kbReadMode) : active === 'bookmarks' ? this.bookmarks.manager({ closeButton: true }) : active === 'search' ? this.renderKnowledgeSearch({ closeButton: true }) : ui`
         ${this.kbViewTools()}
         <div class="kb-search-wrap">
           <i class="bx bx-search"></i>
@@ -18983,10 +19026,16 @@ class NocturneWriter {
           id: event.item.dataset.loreId,
           type: zoneType,
         };
+        this.knowledgeWorkspace.beginExternal({ type: zoneType, id: event.item.dataset.loreId, worldId: this.state.activeLoreId || 'world', ...(zoneType === 'subtimeline' ? { parentId: zone.dataset.parentId } : {}) });
         event.from.classList.add('is-dragging');
         this.updateTimelineConnectors(event.from);
       },
       onEnd: async (event) => {
+        if (this.knowledgeWorkspace.finishExternal(event)) {
+          document.body.classList.remove('sortable-active');
+          event.from.classList.remove('is-dragging'); event.to.classList.remove('is-dragging');
+          this.kbSuppressClickUntil = Date.now() + 360; this.kbDragState = null; return;
+        }
         const timelineDrop = isTimelineZone && event.to === event.from;
         const dropGeneration = this.kbEntranceGeneration;
         if (timelineDrop) event.to.classList.add('timeline-connecting');
@@ -19520,10 +19569,12 @@ class NocturneWriter {
     this.refreshVisibleEntityLinks();
   }
 
-  editLore(type, id = null, parentId = null) {
+  editLore(type, id = null, parentId = null, options = {}) {
+    const world = options.world || this.state.lore;
+    const worldId = options.worldId || this.state.activeLoreId || 'world';
     const isSubtimeline = type === 'subtimeline';
-    const parentEvent = isSubtimeline ? this.timelineEvent(parentId || this.state.activeSubtimelineId) : null;
-    let collection = isSubtimeline ? parentEvent?.subEvents : this.state.lore[type];
+    const parentEvent = isSubtimeline ? world.timeline.find(item => item.id === (parentId || this.state.activeSubtimelineId)) : null;
+    let collection = isSubtimeline ? parentEvent?.subEvents : world[type];
     if (!collection) return;
     let item = id ? collection.find((entry) => entry.id === id) : {};
     if (id && !item) return;
@@ -19545,8 +19596,8 @@ class NocturneWriter {
       ['bx-map-alt', t('Карта')],
       ['bx-castle', t('Замок')],
     ];
-    const overlay = document.getElementById('form-overlay');
-    this.presentOverlay(overlay, ui`
+    const overlay = options.surface || document.getElementById('form-overlay');
+    (options.surface ? ((surface, html) => { surface.innerHTML = html; }) : this.presentOverlay.bind(this))(overlay, ui`
       <form class="form-modal lore-form-${type}" id="lore-form" novalidate>
         <h2>${id ? t('Редактировать') : t('Создать')} ${isSubtimeline ? t('саб-событие') : isTimeline ? t('событие') : t('карточку')}</h2>
         <div class="form-grid">
@@ -19576,7 +19627,7 @@ class NocturneWriter {
                   <input type="text" class="form-control assoc-search-input" placeholder="Поиск персонажей..." data-assoc-search="char" autocomplete="off">
                 </div>
                 <div class="assoc-cards-grid" data-assoc-grid="char">
-                  ${this.state.lore.characters.map(char => {
+                  ${world.characters.map(char => {
                     const checked = Array.isArray(item.characterIds) && item.characterIds.includes(char.id);
                     const role = (item.characterRoles && item.characterRoles[char.id]) || 'regular';
                     const roleLabel = role === 'first_appearance' ? t('Появление') : role === 'death' ? t('Смерть') : t('Участие');
@@ -19607,7 +19658,7 @@ class NocturneWriter {
                   <input type="text" class="form-control assoc-search-input" placeholder="Поиск локаций..." data-assoc-search="loc" autocomplete="off">
                 </div>
                 <div class="assoc-cards-grid" data-assoc-grid="loc">
-                  ${this.state.lore.locations.map(loc => {
+                  ${world.locations.map(loc => {
                     const checked = Array.isArray(item.locationIds) && item.locationIds.includes(loc.id);
                     return ui`
                       <div class="assoc-card loc-assoc-card ${checked ? 'active' : ''}" data-id="${loc.id}">
@@ -19627,7 +19678,7 @@ class NocturneWriter {
                   <input type="text" class="form-control assoc-search-input" placeholder="Поиск записей..." data-assoc-search="note" autocomplete="off">
                 </div>
                 <div class="assoc-cards-grid" data-assoc-grid="note">
-                  ${(this.state.lore.notes || []).map(note => {
+                  ${(world.notes || []).map(note => {
                     const checked = Array.isArray(item.noteIds) && item.noteIds.includes(note.id);
                     return ui`
                       <div class="assoc-card note-assoc-card ${checked ? 'active' : ''}" data-id="${note.id}">
@@ -19776,7 +19827,7 @@ class NocturneWriter {
       let image = item.image || '';
       const file = event.target.elements.imageFile?.files?.[0];
       if (file) image = await this.fileToDataUrl(file);
-      collection = isSubtimeline ? this.timelineEvent(parentEvent?.id)?.subEvents : this.state.lore[type];
+      collection = isSubtimeline ? world.timeline.find(item => item.id === parentEvent?.id)?.subEvents : world[type];
       item = id ? collection?.find((entry) => entry.id === id) : {};
       if (!collection || !item) { this.toast(t('Карточка уже удалена. Закройте форму и обновите список.')); return; }
       const existingDocs = Array.isArray(item.documentIds) && item.documentIds.length ? item.documentIds : [this.state.activeDocId].filter(Boolean);
@@ -19788,18 +19839,18 @@ class NocturneWriter {
         const locationIds = [];
         const noteIds = [];
         const chapterIds = [];
-        this.state.lore.characters.forEach(char => {
+        world.characters.forEach(char => {
           if (event.target.elements[`char_assoc_${char.id}`]?.checked) {
             characterIds.push(char.id);
             characterRoles[char.id] = event.target.elements[`char_role_${char.id}`]?.value || 'regular';
           }
         });
-        this.state.lore.locations.forEach(loc => {
+        world.locations.forEach(loc => {
           if (event.target.elements[`loc_assoc_${loc.id}`]?.checked) {
             locationIds.push(loc.id);
           }
         });
-        (this.state.lore.notes || []).forEach(note => {
+        (world.notes || []).forEach(note => {
           if (event.target.elements[`note_assoc_${note.id}`]?.checked) {
             noteIds.push(note.id);
           }
@@ -19913,6 +19964,7 @@ class NocturneWriter {
         collection.push(next);
         this.state.kbSearch = '';
       }
+      if (options.onSave) { await options.onSave(); return; }
       overlay.classList.remove('active');
       setTimeout(async () => {
         await this.saveLore();
@@ -20210,6 +20262,7 @@ class NocturneWriter {
         Object.assign(world, mergeLoreWorld(local, { ...world, id: local.id }, merged.value).value);
         this.bookmarks.worldRecords = this.bookmarks.worldRecords.filter(item => item.id !== local.id).concat(structuredClone(merged.value));
         this.updateTypoHighlightsDebounced();
+        this.knowledgeWorkspace?.refresh();
         return true;
       } catch (error) { if (error.code !== 'SYNC_RETRY' || attempt === 5) throw error; }
     }
@@ -23139,6 +23192,7 @@ ${raw}`;
   }
 
   async buildNocturneDump(options = {}) {
+    await this.knowledgeWorkspace?.flush();
     await this.history.work;
     for (const pane of Object.values(this.state.workspace?.panes || {})) {
       if (pane.type === 'document' && pane.isNoteDoc && !await this.saveDocById(pane.docId, { silent: true })) throw new Error(t('Ошибка сохранения.'));
@@ -24476,6 +24530,7 @@ ${raw}`;
     await this.history.work;
     const payload = dump.payload || {};
     await this.validateDecodedImportedModels(payload);
+    await this.knowledgeWorkspace?.prepareReset();
     await this.databaseSync?.work;
     const rollback = Object.fromEntries(await Promise.all([...this.db.db.objectStoreNames].map(async store => [store, await this.db.getAllRaw(store)])));
     let committed = false;
@@ -24523,6 +24578,7 @@ ${raw}`;
     this.validateLoadedState();
     await this.bookmarks.init();
     await this.trash.init();
+    await this.knowledgeWorkspace?.reload({ reset: true });
     this.initWorkspace();
     this.applySettings();
     this.renderAll();
@@ -24602,8 +24658,13 @@ ${raw}`;
           : key === 'characterRoles' && isPlainObject(child) ? Object.fromEntries(Object.entries(child).map(([id, role]) => [idMap.get(id) || id, role])) : remapReferences(child)]));
     };
     const importedWorlds = worlds.map(remapReferences);
-    for (const record of [...docs, ...importedWorlds]) this.bookmarks.cloneRecordBookmarks(record);
-    const notes = (await decode('floatingNotes', payload.floatingNotes)).map(note => this.sanitizeFloatingNote({ ...remapReferences(note), id: uid('note') }));
+    const bookmarkIds = new Map(), floatingIds = new Map();
+    for (const record of [...docs, ...importedWorlds]) this.bookmarks.cloneRecordBookmarks(record, bookmarkIds);
+    const notes = (await decode('floatingNotes', payload.floatingNotes)).map(note => {
+      const id = uid('note'); floatingIds.set(note.id, id);
+      return this.sanitizeFloatingNote({ ...remapReferences(note), id });
+    });
+    const workspaces = await this.knowledgeWorkspace.importRecords(payload.settingsRecords, idMap, { bookmarkIds, floatingIds });
     const typoRules = (await decode('typoRules', payload.typoRules)).map(rule => this.sanitizeTypoRule({ ...rule, id: uid('typo-rule') })).filter(Boolean);
     const marks = (await decode('reviewMarks', payload.reviewMarks)).map(mark => this.sanitizeReviewMark({ ...remapReferences(mark), id: uid('review') })).filter(Boolean);
     const snapshots = (await decode('snapshots', payload.snapshots)).map(snap => ({ ...remapReferences(snap), id: uid('snap') }));
@@ -24615,7 +24676,7 @@ ${raw}`;
     const importedBookmarks = cloneBookmarks(payload.globalBookmarks || importedNotes?.bookmarks || [], '');
     for (const bookmark of importedBookmarks) for (const part of bookmark.parts || []) { part.anchor.from += shift; part.anchor.to += shift; }
     const globalBookmarks = [...this.state.globalBookmarks || [], ...importedBookmarks];
-    await this.db.atomicWrite({ folders, docs, lore: importedWorlds, floatingNotes: notes, typoRules, reviewMarks: marks, snapshots, trash, settings: [{ id: 'global-notes', text: globalNotes, bookmarks: globalBookmarks, updatedAt: Date.now() }] });
+    await this.db.atomicWrite({ folders, docs, lore: importedWorlds, floatingNotes: notes, typoRules, reviewMarks: marks, snapshots, trash, settings: [{ id: 'global-notes', text: globalNotes, bookmarks: globalBookmarks, updatedAt: Date.now() }, ...workspaces] });
     onCommit();
     this.state.folders.push(...folders); this.state.docs.push(...docs);
     this.state.floatingNotes.push(...notes); this.state.typoRules.push(...typoRules); this.state.reviewMarks.push(...marks);
@@ -25122,6 +25183,7 @@ ${raw}`;
   async setSessionPassword() {
     const value = this.settingsControl('session-password')?.value || '';
     await this.flushOpenDocuments();
+    await this.knowledgeWorkspace?.prepareReset();
     this.state.sessionPassword = value;
     safeSetStorageItem(sessionStorage, 'nocturne-master-password', value);
     this.state.docs = await this.loadDocs();
@@ -25140,10 +25202,12 @@ ${raw}`;
     this.initWorkspace();
     this.renderAll();
     this.toast(t('Пароль сессии применен, документы перечитаны.'));
+    await this.knowledgeWorkspace?.reload({ reset: true });
   }
 
   async migrateEncryption() {
     if (!this.state.sessionPassword) throw new Error(t('Введите мастер-пароль перед сменой режима шифрования.'));
+    await this.knowledgeWorkspace?.prepareReset();
     const records = {};
     for (const store of ['docs', 'drafts', 'lore', 'snapshots', 'floatingNotes', 'reviewMarks', 'typoRules', 'trash', 'backups', 'syncQueue', 'syncConflicts', 'settings']) {
       records[store] = await this.db.getAll(store);
@@ -25165,6 +25229,7 @@ ${raw}`;
     safeRemoveStorageItem(localStorage, 'nocturne_settings');
     this.state.docs = await this.loadDocs();
     this.state.lore = await this.loadLore();
+    await this.knowledgeWorkspace?.reload({ reset: true });
     this.renderAll();
   }
 

@@ -1,0 +1,100 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createWorkspace, createNode, normalizeWorkspace, remapWorkspaceReferences, camera, screenToWorld, zoomAt, moveNodes, reparentNodes, resizeNode, canTransform, isPinned, folderOf, expandGroups, duplicateNodes, removeNodes, CanvasHistory } from '../src/features/knowledge-workspace/model.js';
+import { WorkspaceRepository } from '../src/features/knowledge-workspace/storage.js';
+
+test('zoom preserves the world point under the pointer and rejects invalid coordinates', () => {
+  const view = { x: -250, y: 180, zoom: .4 }, pointer = { x: 420, y: 380 };
+  assert.deepEqual(screenToWorld(pointer, zoomAt(view, pointer, 2)), screenToWorld(pointer, view));
+  assert.deepEqual(camera({ x: Infinity, y: NaN, zoom: 0 }), { x: 0, y: 0, zoom: .15 });
+});
+
+test('normalization repairs cycles, missing containers and duplicates without losing valid links', () => {
+  const board = normalizeWorkspace({ ...createWorkspace(), nodes: [createNode('group', { id: 'a', parentId: 'b' }), createNode('group', { id: 'b', parentId: 'a' }), createNode('reference', { id: 'c', parentId: 'missing', ref: { type: 'notes', id: 'n', worldId: 'world' } }), createNode('text', { id: 'c' })] });
+  assert.equal(board.nodes.length, 3); assert.equal(board.nodes[0].parentId, null); assert.equal(board.nodes[2].parentId, null);
+  assert.equal(board.nodes[2].ref.worldId, 'world'); assert.equal(reparentNodes(board, ['a'], 'b'), false);
+});
+
+test('pinned descendants block all parent transforms, pinned ancestors block contents', () => {
+  const board = createWorkspace();
+  board.nodes = [createNode('group', { id: 'g' }), createNode('folder', { id: 'f', parentId: 'g' }), createNode('text', { id: 't', parentId: 'f', pinned: true })];
+  assert.equal(canTransform(board, 'g'), false); assert.equal(canTransform(board, 'f'), false);
+  assert.deepEqual(moveNodes(board, ['g'], 100, 100), []); assert.equal(resizeNode(board, 'g', 900, 900), false);
+  assert.equal(reparentNodes(board, ['g'], null, { x: 200, y: 200 }), false);
+  board.nodes[2].pinned = false; board.nodes[0].pinned = true;
+  assert.equal(isPinned(board, 't'), true); assert.equal(reparentNodes(board, ['t'], null), false);
+});
+
+test('group translation moves spatial descendants once and leaves the folder plane intact', () => {
+  const board = createWorkspace();
+  board.nodes = [createNode('group', { id: 'g', x: 10 }), createNode('text', { id: 't', x: 50, parentId: 'g' }), createNode('folder', { id: 'f', x: 90, parentId: 'g' }), createNode('text', { id: 'inside', x: 75, parentId: 'f' })];
+  moveNodes(board, ['g', 't'], 20, 30);
+  assert.deepEqual(board.nodes.map(node => node.x), [30, 70, 110, 75]); assert.equal(folderOf(board, 'inside'), 'f');
+});
+
+test('groups grow around contents and resizing cannot clip titles or cards', () => {
+  const board = createWorkspace(); board.nodes = [createNode('group', { id: 'g', x: 0, y: 0 }), createNode('text', { id: 't', parentId: 'g', x: -50, y: 20, width: 400, height: 220 })];
+  expandGroups(board); const group = board.nodes[0];
+  assert.ok(group.x <= -74 && group.y <= -52);
+  resizeNode(board, 'g', 160, 140);
+  assert.ok(group.x + group.width >= 374 && group.y + group.height >= 264);
+});
+
+test('copying containers remaps only canvas IDs and history never clones the source document', () => {
+  const board = createWorkspace(), history = new CanvasHistory();
+  board.nodes = [createNode('folder', { id: 'f' }), createNode('reference', { id: 'r', parentId: 'f', ref: { type: 'docs', id: 'source' } })];
+  const before = history.snapshot(board), ids = duplicateNodes(board, ['f']);
+  history.record(before, board); assert.equal(ids.length, 1);
+  const clone = board.nodes.find(node => node.id !== 'r' && node.ref);
+  assert.equal(clone.ref.id, 'source'); assert.equal(clone.parentId, ids[0]);
+  assert.ok(history.undo(board)); assert.equal(board.nodes.length, 2); assert.ok(history.redo(board)); assert.equal(board.nodes.length, 4);
+  removeNodes(board, ids); assert.equal(board.nodes.length, 2);
+});
+
+test('merging a backup remaps source identities without changing canvas topology', () => {
+  const board = createWorkspace(); board.nodes = [createNode('folder', { id: 'canvas-folder' }), createNode('reference', { id: 'canvas-link', parentId: 'canvas-folder', ref: { type: 'bookmark', id: 'old-bookmark', owner: { type: 'notes', id: 'old-note', worldId: 'old-world' } } })];
+  const restored = remapWorkspaceReferences(board, new Map([['old-note', 'new-note'], ['old-world', 'new-world']]), { bookmarkIds: new Map([['old-bookmark', 'new-bookmark']]) });
+  assert.notEqual(restored.id, board.id); assert.equal(restored.nodes[1].parentId, 'canvas-folder');
+  assert.deepEqual(restored.nodes[1].ref, { type: 'bookmark', id: 'new-bookmark', owner: { type: 'notes', id: 'new-note', worldId: 'new-world' } });
+});
+
+class MemoryDatabase {
+  constructor() { this.records = new Map(); this.writes = []; }
+  async getAllRaw() { return structuredClone([...this.records.values()]); }
+  async decodeRecord(_, raw) { return structuredClone(raw); }
+  async encodeRecord(_, record) { return record; }
+  async getRaw(_, id) { return structuredClone(this.records.get(id)); }
+  async atomicWrite(records, { expect = {}, deletes = {} } = {}) {
+    if (this.wait) { const wait = this.wait; this.wait = null; await wait; }
+    if (this.failure) throw this.failure;
+    for (const guard of expect.settings || []) if (JSON.stringify(this.records.get(guard.id)) !== JSON.stringify(guard.value)) { const error = new Error('Concurrent write'); error.code = 'SYNC_RETRY'; throw error; }
+    for (const record of records.settings || []) { this.records.set(record.id, structuredClone(record)); this.writes.push(structuredClone(record)); }
+    for (const id of deletes.settings || []) this.records.delete(id);
+  }
+}
+
+test('serial autosave drains edits made while an earlier transaction is pending', async () => {
+  const db = new MemoryDatabase(), statuses = [], repository = new WorkspaceRepository(db, { onStatus: (_, value) => statuses.push(value) });
+  const board = await repository.create('Test'); let release;
+  db.wait = new Promise(resolve => { release = resolve; }); board.title = 'First'; repository.changed(board.id);
+  const flushing = repository.flush(board.id); await new Promise(resolve => setImmediate(resolve));
+  board.title = 'Latest'; repository.changed(board.id); release(); await flushing; await repository.flushAll();
+  assert.equal(db.records.get(board.id).title, 'Latest'); assert.equal(repository.hasPending(), false); assert.equal(statuses.at(-1), 'saved');
+});
+
+test('a failed transaction stays dirty and can be retried without a false saved indicator', async () => {
+  const db = new MemoryDatabase(), states = [], repository = new WorkspaceRepository(db, { onStatus: (_, state) => states.push(state) });
+  const board = await repository.create('Test'); db.failure = new Error('Quota'); board.title = 'Unsaved'; repository.changed(board.id);
+  await assert.rejects(repository.flush(board.id), /Quota/); assert.equal(repository.hasPending(), true); assert.equal(states.at(-1), 'error');
+  db.failure = null; await repository.flushAll(); assert.equal(repository.hasPending(), false); assert.equal(db.records.get(board.id).title, 'Unsaved');
+});
+
+test('concurrent compositions are preserved and deletion cannot resurrect through a timer', async () => {
+  const db = new MemoryDatabase(), conflicts = [], repository = new WorkspaceRepository(db, { onConflict: record => conflicts.push(record) });
+  const board = await repository.create('Test'); board.title = 'Local'; repository.changed(board.id);
+  db.records.get(board.id).title = 'Other tab';
+  await assert.rejects(repository.flush(board.id), error => error.code === 'SYNC_RETRY');
+  assert.equal(db.records.get(board.id).title, 'Other tab'); assert.equal(conflicts[0].title, 'Local');
+  const other = await repository.create('Delete'); repository.changed(other.id); await repository.delete(other.id);
+  await new Promise(resolve => setTimeout(resolve, 180)); assert.equal(db.records.has(other.id), false);
+});
