@@ -39,7 +39,7 @@ async function scenario(name, mobile, action, options = {}) {
     await page.screenshot({ path: `${output}/failure-${results.length}.png` }).catch(() => {});
     results.push({ name, mobile, status: 'FAIL', error: error.stack, errors });
     console.error(`FAIL ${name}: ${error.message}`);
-  } finally { await context.close(); }
+  } finally { await context.close(); await writeFile(`${output}/results.json`, JSON.stringify(results, null, 2)); }
 }
 
 async function step(page, name) {

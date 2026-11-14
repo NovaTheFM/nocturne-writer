@@ -56,7 +56,7 @@ try {
     await page.evaluate(async () => { const rig = window.nocturneApp.lunaTutorial.mascot.rig; await rig.setPose(0, true); rig.render(); });
     await page.locator('.luna-mascot canvas').screenshot({ path: `${output}/model-idle.png` });
   });
-  await scenario('pose transition starts from the old frame and blends both silhouettes', async page => {
+  await scenario('pose transition starts at old geometry and keeps an opaque intermediate silhouette', async page => {
     await greeting(page);
     const evidence = await page.evaluate(async () => {
       const rig = window.nocturneApp.lunaTutorial.mascot.rig, gl = rig.renderer.gl;
@@ -66,16 +66,22 @@ try {
       rig.stateSprites.renderMix(0); const first = read();
       rig.stateSprites.renderMix(1); const next = read();
       rig.stateSprites.renderMix(.5); const middle = read();
-      let startError = 0, middleError = 0, changing = 0;
+      let startError = 0, changing = 0, intermediateOpaque = 0, oldCleared = 0, targetNotReached = 0;
       for (let i = 0; i < old.length; i++) {
         startError = Math.max(startError, Math.abs(first[i] - old[i]));
-        if (Math.abs(old[i] - next[i]) > 20) { changing++; middleError = Math.max(middleError, Math.abs(middle[i] - (old[i] + next[i]) / 2)); }
+        if (Math.abs(old[i] - next[i]) > 20) changing++;
+        if (i % 4 === 3) {
+          if (old[i] < 16 && next[i] < 16 && middle[i] > 240) intermediateOpaque++;
+          if (old[i] > 240 && next[i] < 16 && middle[i] < 16) oldCleared++;
+          if (next[i] > 240 && old[i] < 16 && middle[i] < 16) targetNotReached++;
+        }
       }
-      rig.stateSprites.cancel(); return { startError, middleError, changing };
+      rig.stateSprites.cancel(); return { startError, changing, intermediateOpaque, oldCleared, targetNotReached };
     });
-    await writeFile(`${output}/pose-blend.json`, JSON.stringify(evidence));
+    await writeFile(`${output}/pose-interpolation.json`, JSON.stringify(evidence));
     assert.ok(evidence.changing > 1000); assert.ok(evidence.startError <= 2, `New pose leaks into the first frame: ${JSON.stringify(evidence)}`);
-    assert.ok(evidence.middleError <= 2, 'Both poses fade together like the Cleaner');
+    assert.ok(evidence.intermediateOpaque > 40, `The moving geometry stays opaque: ${JSON.stringify(evidence)}`);
+    assert.ok(evidence.oldCleared > 40 && evidence.targetNotReached > 40, `Neither endpoint leaves a transparent ghost: ${JSON.stringify(evidence)}`);
   });
   await scenario('hat outline follows the hat and hair has no white cutout remnants', async page => {
     await greeting(page);
@@ -158,17 +164,26 @@ try {
     assert.deepEqual(await page.evaluate(async () => ({ docs: await window.nocturneApp.db.getAllRaw('docs'), lore: await window.nocturneApp.db.getAllRaw('lore') })), before);
     assert.equal(await page.evaluate(() => window.nocturneApp.state.sessionPassword), '');
   });
-  await scenario('replay loading failure offers a retry and can still be skipped', async page => {
+  await scenario('replay fallback remains usable and supports both retry and skip', async page => {
     await greeting(page); await page.locator('[data-luna-choice="no"]').click();
     await page.waitForFunction(() => window.nocturneApp.startupInteractionReady);
+    const before = await page.evaluate(async () => { const a = window.nocturneApp; await a.createDoc(a.defaultFolderId(), 'Fallback safety'); await a.flushOpenDocuments(); return a.db.getAllRaw('docs'); });
     await page.route('**/luna-rig/assets/manifest.json', route => route.fulfill({ status: 503, body: 'Unavailable' }));
-    await page.evaluate(() => { void window.nocturneApp.lunaTutorial.start(); });
-    await page.locator('.luna-practice-loading .luna-startup-retry').waitFor();
-    await page.unroute('**/luna-rig/assets/manifest.json');
-    await page.locator('.luna-practice-loading .luna-startup-retry').click();
-    await page.locator('.luna-practice-host.is-ready').waitFor();
+    const openFallback = async () => {
+      await page.evaluate(() => { void window.nocturneApp.lunaTutorial.start(); });
+      await page.locator('.luna-practice-host.is-ready').waitFor();
+      await page.frameLocator('iframe[data-luna-practice]').locator('[data-luna-degraded="true"] .luna-fallback').waitFor();
+    };
+    await openFallback();
     await page.frameLocator('iframe[data-luna-practice]').locator('[data-luna-choice="no"]').click();
     await page.locator('iframe[data-luna-practice]').waitFor({ state: 'detached' });
+    await openFallback();
+    await page.unroute('**/luna-rig/assets/manifest.json');
+    await page.frameLocator('iframe[data-luna-practice]').locator('.luna-rig-retry:not([hidden])').click();
+    await page.frameLocator('iframe[data-luna-practice]').locator('[data-luna-rig-ready="true"]').waitFor();
+    await page.frameLocator('iframe[data-luna-practice]').locator('[data-luna-choice="no"]').click();
+    await page.locator('iframe[data-luna-practice]').waitFor({ state: 'detached' });
+    assert.deepEqual(await page.evaluate(() => window.nocturneApp.db.getAllRaw('docs')), before);
   });
 } finally {
   await browser?.close(); server.kill();

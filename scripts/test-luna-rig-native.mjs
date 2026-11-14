@@ -46,6 +46,14 @@ try {
   assert.deepEqual(await page.evaluate(() => window.nocturneApp.db.getAllRaw('docs')), before);
   assert.deepEqual(errors, []);
   results.push({ name: 'file-origin tutorial replay edits only its in-memory manuscript', status: 'PASS' });
+  await page.evaluate(() => window.nocturneApp.db.delete('settings', 'luna-tutorial'));
+  await page.reload();
+  await page.locator('.luna-practice-host.is-ready').waitFor({ timeout: 25000 });
+  await page.frameLocator('iframe[data-luna-practice]').locator('[data-luna-choice="no"]').click();
+  await page.locator('iframe[data-luna-practice]').waitFor({ state: 'detached' });
+  await page.waitForFunction(() => window.nocturneApp.startupInteractionReady);
+  assert.deepEqual(await page.evaluate(() => window.nocturneApp.db.getAllRaw('docs')), before);
+  results.push({ name: 'existing file-origin profile prepares isolated training before startup', status: 'PASS' });
   console.log('PASS real Electron loads original rig from file origin');
 } catch (error) {
   const frames = await Promise.all((page?.frames() || []).map(async frame => {
