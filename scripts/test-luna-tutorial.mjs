@@ -444,18 +444,22 @@ try {
         const spot = document.querySelector('.luna-spotlight');
         return spot.dataset.kind === 'action' && Number(getComputedStyle(spot).opacity) > .99;
       });
+      const createTarget = page.locator('[data-luna-target]');
       await page.evaluate(() => {
         window.__spotlightFrames = [];
-        const until = performance.now() + 800;
+        const until = performance.now() + 12000;
+        let settledFrames = 0;
         const sample = () => {
           const ring = document.querySelector('.luna-spotlight'), hole = document.querySelector('.luna-cutout');
           const r = ring.getBoundingClientRect(), d = document.querySelector('.luna-dialog');
           window.__spotlightFrames.push({ x: r.x, y: r.y, width: r.width, height: r.height, opacity: Number(getComputedStyle(ring).opacity), holeOpacity: Number(getComputedStyle(hole).opacity), hole: ['x', 'y', 'width', 'height'].map(key => Number(hole.getAttribute(key))), shellOpacity: Number(getComputedStyle(d).opacity), tailVisible: document.querySelector('.luna-dialog-tail').checkVisibility() });
-          if (performance.now() < until) requestAnimationFrame(sample);
+          const tour = window.nocturneApp.lunaTutorial, form = document.getElementById('doc-form');
+          settledFrames = ring.dataset.kind === 'panel' && !tour.changing && Number(getComputedStyle(ring).opacity) > .99 && (!tour.windowDock.enabled || form?.dataset.lunaDock === 'settled') ? settledFrames + 1 : 0;
+          if (performance.now() < until && settledFrames < 3) requestAnimationFrame(sample);
         };
         sample();
       });
-      await (await step(page, 'create')).click(); await step(page, 'create-form');
+      await createTarget.click(); await step(page, 'create-form');
       await page.locator('#doc-form input[name="title"]').fill('Motion preserves this title');
       await page.waitForTimeout(850);
       const state = await page.evaluate(() => {
@@ -463,6 +467,7 @@ try {
         const ring = spot.getBoundingClientRect(), target = document.querySelector('[data-luna-target]').getBoundingClientRect();
         return { kind: spot.dataset.kind, ring: { x: ring.x, y: ring.y, width: ring.width, height: ring.height }, target: { x: target.x, y: target.y, right: target.right, bottom: target.bottom }, hole: ['x', 'y', 'width', 'height'].map(key => Number(hole.getAttribute(key))), samples: window.__spotlightFrames, animations: document.querySelector('#luna-tutorial').getAnimations({ subtree: true }).filter(a => a.playState === 'running' && a.animationName !== 'luna-letter-in').length, reduced: document.querySelector('#luna-tutorial').classList.contains('luna-reduced'), pointerEvents: getComputedStyle(spot).pointerEvents, width: innerWidth, height: innerHeight };
       });
+      await writeFile(`${output}/${mobile ? 'mobile' : 'desktop'}-spotlight-${motion}-frames.json`, JSON.stringify(state));
       assert.equal(state.kind, 'panel');
       assert.equal(state.pointerEvents, 'none');
       assert.ok(state.samples.length > 3);
