@@ -204,7 +204,7 @@ async function discoverFeatures(page, mobile, { stopAt, keyboardPalette = false 
 
 try {
   for (let i = 0; i < 70; i++) { try { if ((await fetch(url)).ok) break; } catch {} await new Promise(resolve => setTimeout(resolve, 100)); }
-  browser = await chromium.launch({ headless: true });
+  browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--enable-webgl', '--renderer-process-limit=1'] });
   for (const fixture of [
     { width: 1440, height: 1000, locale: 'en' },
     { width: 1180, height: 820, locale: 'ru' },
