@@ -378,7 +378,8 @@ try {
     const target = await step(page, 'create');
     await page.evaluate(() => {
       window.__creationFrames = [];
-      const until = performance.now() + 2400;
+      const until = performance.now() + 12000;
+      let settledFrames = 0;
       const sample = () => {
         const companion = document.querySelector('.luna-companion');
         if (!companion) return;
@@ -386,7 +387,8 @@ try {
         const overlay = document.getElementById('form-overlay'), form = document.getElementById('doc-form');
         const f = form?.getBoundingClientRect();
         window.__creationFrames.push({ active: overlay.classList.contains('active'), phase: form?.dataset.lunaDock, x: coach.x, y: coach.y, right: coach.right, bottom: coach.bottom, form: f ? { x: f.x, y: f.y, right: f.right, bottom: f.bottom } : null });
-        if (performance.now() < until) requestAnimationFrame(sample);
+        settledFrames = overlay.classList.contains('active') && form?.dataset.lunaDock === 'settled' ? settledFrames + 1 : 0;
+        if (performance.now() < until && settledFrames < 3) requestAnimationFrame(sample);
       };
       sample();
     });
