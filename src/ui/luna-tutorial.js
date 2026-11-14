@@ -235,7 +235,7 @@ export class LunaTutorial {
     }, { duration: animate ? 600 : 0, easing: 'cubic-bezier(.45, 0, .2, 1)' });
     this.updateTarget(); this.layout();
     outgoing?.animation?.cancel();
-    await this.app.runMotion(this.dialogCopy, [{ opacity: 0 }, { opacity: 1 }], { channel: 'tutorial-copy', duration: 340 }).finished;
+    await this.app.runMotion(this.dialogCopy, [{ opacity: 0 }, { opacity: 1 }], { channel: 'tutorial-copy', duration: animate ? 340 : 0 }).finished;
     await this.placementMotion?.finished;
     if (this.step !== 'settings-apology') await this.windowDock.settled();
     while (this.active && !this.finishing && this.companion.querySelector('.is-flipping')) await frame();

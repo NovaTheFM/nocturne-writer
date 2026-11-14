@@ -31,6 +31,8 @@ try {
     a.nocturneEditor.get('primary').commands.setContent('<p>Keep the native author’s work.</p>'); await a.flushOpenDocuments();
     return a.db.getAllRaw('docs');
   });
+  await page.addInitScript(() => { window.__practiceMessages = []; addEventListener('message', event => { window.__practiceMessages.push({ type: event.data?.type, session: event.data?.session, origin: event.origin, fromParent: event.source === parent }); }); });
+  await page.evaluate(() => { window.__practiceMessages = []; addEventListener('message', event => { window.__practiceMessages.push({ type: event.data?.type, session: event.data?.session, origin: event.origin, fromFrame: event.source === document.querySelector('iframe[data-luna-practice]')?.contentWindow }); }); });
   await page.evaluate(() => { void window.nocturneApp.lunaTutorial.start(); });
   await page.locator('.luna-practice-host.is-ready').waitFor({ timeout: 25000 });
   assert.ok(await page.locator('#electron-titlebar .titlebar-controls').evaluate(element => !element.closest('[inert]')));
@@ -53,7 +55,8 @@ try {
         try { context = (await import(new URL('./src/core/tutorial-context.js', document.baseURI).href)).tutorialContext; } catch {}
         try { name = JSON.parse(window.name); } catch {}
         const a = window.nocturneApp;
-        return { url: location.href, origin: location.origin, top: parent === window, nameLength: window.name.length, name: name && { kind: name.kind, session: name.session, locale: name.locale }, context: context && { kind: context.kind, session: context.session, locale: context.locale }, database: a?.db.constructor.name, startupReady: a?.startupInteractionReady, tutorialStep: a?.lunaTutorial?.step, bodyClass: document.body.className, text: document.querySelector('.app-error-panel')?.textContent };
+        const tour = a?.lunaTutorial, rig = tour?.mascot?.rig;
+        return { url: location.href, origin: location.origin, top: parent === window, nameLength: window.name.length, name: name && { kind: name.kind, session: name.session, locale: name.locale }, context: context && { kind: context.kind, session: context.session, locale: context.locale }, database: a?.db.constructor.name, startupReady: a?.startupInteractionReady, tutorialStep: tour?.step, changing: tour?.changing, practiceLoaded: tour?.practice?.loaded, practiceSession: tour?.practice?.session, visibility: document.visibilityState, mascot: tour?.mascot?.host?.dataset && { ...tour.mascot.host.dataset }, rigState: rig?.getState(), messages: window.__practiceMessages, animations: document.querySelector('.luna-companion')?.getAnimations().map(item => ({ state: item.playState, time: item.currentTime })), bodyClass: document.body.className, text: document.querySelector('.app-error-panel')?.textContent };
       });
     } catch (error) { return { url: frame.url(), error: error.message }; }
   }));

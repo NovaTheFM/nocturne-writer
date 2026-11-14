@@ -3151,7 +3151,7 @@ class NocturneWriter {
     this.state.sync.conflicts = conflicts.length;
     this.state.sync.statusDetail = this.state.sync.conflicts ? msg`Есть ${this.state.sync.conflicts} конфликтов. Обе версии сохранены.` : t('Базы сверены. Все изменения сохранены на обоих устройствах.');
     this.renderDocs(); this.renderKb(); this.renderNotes(); this.updateSyncStatusUi();
-    if (focused && !this.state.docs.some(doc => doc.id === focused)) { this.initWorkspace(); this.renderWorkspace(); }
+    if (focused && !this.resolveDocument(focused)) { this.initWorkspace(); this.renderWorkspace(); }
   }
 
   async receiveSyncProjectState(message) {

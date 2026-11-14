@@ -247,6 +247,7 @@ try {
         a.nocturneEditor.applyDocumentContent(doc, { pmJson: editor.getJSON(), bookmarks: [makeBookmark(anchorAt(editorIndex(editor.state.doc), 1, 7, 'range'))] });
         await a.saveDocById(doc.id, { silent: true });
       });
+      assert.equal(await other.evaluate(() => window.nocturneApp.nocturneEditor.get('primary')?.isDestroyed), false);
       const result = await other.evaluate(async () => {
         const a = window.nocturneApp, editor = a.nocturneEditor.get('primary');
         const first = await a.saveDocById('shared-note', { silent: true });
@@ -255,6 +256,7 @@ try {
         const stored = (await a.db.get('lore', 'world')).notes.find(note => note.id === 'shared-note');
         return { first, second, afterFirst, stored: { body: stored.body, notes: stored.notes, bookmarks: stored.bookmarks, fields: stored.fieldBookmarks } };
       });
+      await writeFile(join(output, 'untouched-note-evidence.json'), JSON.stringify(result, null, 2));
       assert.equal(result.first, true); assert.equal(result.second, true);
       assert.equal(result.afterFirst.text, 'Remote text'); assert.match(result.afterFirst.html, /<strong>Remote<\/strong>/);
       assert.equal(result.afterFirst.notes, 'Remote side notes'); assert.equal(result.stored.body, 'Remote text'); assert.equal(result.stored.notes, 'Remote side notes');
@@ -277,23 +279,34 @@ try {
         const conflicts = (await a.db.getAll('syncConflicts')).filter(record => record.store === 'lore');
         return { first, second, text: editor.getText(), stored: stored.body, local: conflicts.map(record => record.local.value.notes.find(note => note.id === 'shared-note')?.body) };
       });
+      await writeFile(join(output, 'late-edit-evidence.json'), JSON.stringify(result, null, 2));
       assert.equal(result.first, true); assert.equal(result.second, false); assert.equal(result.text, 'Pending Original'); assert.equal(result.stored, 'Remote text'); assert.ok(result.local.includes('Pending Original'));
       return result;
     } finally { await other.close(); }
   });
 
-  await check('saving a note removed by another tab preserves a recoverable conflict', async page => {
+  await check('a note deleted during an in-flight save retains a recoverable version', async page => {
     const other = await sharedNote(page);
     try {
+      await other.evaluate(() => {
+        const a = window.nocturneApp, save = a.saveLoreWorld.bind(a);
+        window.__releaseNoteSave = null;
+        const gate = new Promise(resolve => { window.__releaseNoteSave = resolve; });
+        a.saveLoreWorld = async (...args) => { window.__noteSaveWaiting = true; await gate; return save(...args); };
+        window.__pendingNoteSave = a.saveDocById('shared-note', { silent: true });
+      });
+      await other.waitForFunction(() => window.__noteSaveWaiting);
       await page.evaluate(async () => { const a = window.nocturneApp; a.state.lore.notes = a.state.lore.notes.filter(note => note.id !== 'shared-note'); await a.saveLore(); });
       const result = await other.evaluate(async () => {
-        const a = window.nocturneApp, editor = a.nocturneEditor.get('primary');
-        const saved = await a.saveDocById('shared-note', { silent: true });
+        const a = window.nocturneApp;
+        window.__releaseNoteSave();
+        const saved = await window.__pendingNoteSave;
         const stored = (await a.db.get('lore', 'world')).notes.some(note => note.id === 'shared-note');
         const conflicts = (await a.db.getAll('syncConflicts')).filter(record => record.store === 'lore');
-        return { saved, stored, text: editor.getText(), local: conflicts.map(record => record.local.value.notes.find(note => note.id === 'shared-note')?.body) };
+        return { saved, stored, local: conflicts.map(record => record.local.value.notes.find(note => note.id === 'shared-note')?.body) };
       });
-      assert.equal(result.saved, false); assert.equal(result.stored, false); assert.equal(result.text, 'Original'); assert.ok(result.local.includes('Original'));
+      await writeFile(join(output, 'deleted-note-evidence.json'), JSON.stringify(result, null, 2));
+      assert.equal(result.saved, false); assert.equal(result.stored, false); assert.ok(result.local.includes('Original'));
       return result;
     } finally { await other.close(); }
   });
