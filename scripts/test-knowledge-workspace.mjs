@@ -22,7 +22,8 @@ async function menu(label) { await page.locator('.kw-context-menu button').filte
 async function drag(locator, dx, dy) {
   await locator.hover();
   const box = await locator.boundingBox(); assert.ok(box);
-  await page.mouse.move(box.x + Math.min(50, box.width / 3), box.y + 45); await page.mouse.down(); await page.mouse.move(box.x + Math.min(50, box.width / 3) + dx, box.y + 45 + dy, { steps: 14 }); await page.mouse.up();
+  const offsetY = Math.min(45, box.height / 2);
+  await page.mouse.move(box.x + Math.min(50, box.width / 3), box.y + offsetY); await page.mouse.down(); await page.mouse.move(box.x + Math.min(50, box.width / 3) + dx, box.y + offsetY + dy, { steps: 14 }); await page.mouse.up();
 }
 try {
   for (let i = 0; i < 100; i++) { try { if ((await fetch(url)).ok) break; } catch {} await new Promise(resolve => setTimeout(resolve, 100)); }
@@ -53,6 +54,16 @@ try {
     await page.locator('#kb-modal [data-kw-new]').click(); await page.locator('.kw-prompt input').fill('Карта романа'); await page.locator('.kw-prompt [type="submit"]').click();
     await page.locator('.knowledge-workspace').waitFor(); await page.locator('.kw-empty h2').waitFor();
     assert.equal(await viewEval(view => view.board.title), 'Карта романа');
+    await page.locator('.knowledge-workspace').evaluate(async node => { await Promise.allSettled(node.getAnimations().filter(animation => animation.effect.getComputedTiming().iterations !== Infinity).map(animation => animation.finished)); });
+    const rect = await page.locator('.knowledge-workspace').boundingBox(); assert.ok(rect.x < 1 && rect.y < 1 && rect.width >= 1598 && rect.height >= 1098, JSON.stringify(rect));
+    const create = page.locator('[data-kw-action="create"]'); await create.click(); await page.locator('.kw-context-menu').waitFor();
+    const menuBox = await page.locator('.kw-context-menu').boundingBox(), anchor = await create.boundingBox(); assert.ok(Math.abs(menuBox.y - anchor.y - anchor.height) < 14);
+    await create.click(); await page.waitForFunction(() => !window.nocturneApp.knowledgeWorkspace.menuElement);
+    await page.locator('.kw-context-menu').waitFor({ state: 'hidden' });
+    await page.screenshot({ path: join(output, 'fullscreen-empty.png') });
+    const id = await viewEval(view => view.board.id); await page.locator('[data-kw-action="exit"]').click();
+    await page.locator('#kb-modal.active [data-kw-open]').waitFor(); assert.equal(await evaluate(() => document.body.classList.contains('kw-immersive')), false);
+    await page.locator(`[data-kw-open="${id}"]`).click(); await page.locator('.knowledge-workspace').waitFor();
   });
 
   await check('material picker lists all existing families and creates linked cards', async () => {
@@ -81,8 +92,11 @@ try {
 
   await check('full rich editor writes the original document and closes only after saving', async () => {
     await viewEval(view => view.fit()); await page.locator('.kw-reference').first().click(); await page.locator('.knowledge-window .ProseMirror').waitFor();
+    assert.equal(await page.locator('.knowledge-window > [data-kw-resize]').count(), 8);
+    const sizeBefore = await page.locator('.knowledge-window').boundingBox(); await drag(page.locator('.knowledge-window > [data-kw-resize="e"]'), 80, 0);
+    assert.ok((await page.locator('.knowledge-window').boundingBox()).width >= sizeBefore.width + 70);
     await page.locator('.knowledge-window .ProseMirror').fill('Новый текст главы с холста');
-    await page.locator('.knowledge-window [data-kw-command="bold"]').click(); await page.keyboard.type(' жирный фрагмент');
+    await page.keyboard.press('Control+b'); await page.keyboard.type(' жирный фрагмент');
     await page.locator('[data-kw-window-close]').click(); await page.waitForFunction(() => document.querySelectorAll('.knowledge-window').length === 0);
     const doc = await evaluate(async () => window.nocturneApp.db.get('docs', window.__kwDocId));
     assert.ok(JSON.stringify(doc.pmJson).includes('Новый текст главы')); assert.ok(JSON.stringify(doc.pmJson).includes('bold'));
@@ -111,14 +125,14 @@ try {
       text.pinned = true; view.changed(); view.fit(); return { folder: folder.id, group: group.id, text: text.id };
     });
     const before = await viewEval(view => view.board.nodes.find(node => node.kind === 'group').x);
-    await drag(page.locator(`[data-kw-node="${data.group}"] .kw-group-head`), 80, 60);
+    await drag(page.locator(`[data-kw-node="${data.group}"] > .kw-container-head`), 80, 60);
     assert.equal(await viewEval(view => view.board.nodes.find(node => node.kind === 'group').x), before);
     await viewEval(view => { view.board.nodes.find(node => node.kind === 'text').pinned = false; view.render(); });
-    await drag(page.locator(`[data-kw-node="${data.group}"] .kw-group-head`), 80, 60);
+    await drag(page.locator(`[data-kw-node="${data.group}"] > .kw-container-head`), 80, 60);
     assert.notEqual(await viewEval(view => view.board.nodes.find(node => node.kind === 'group').x), before);
-    await page.locator(`[data-kw-node="${data.folder}"]`).click(); assert.equal(await viewEval(view => view.board.folderId), data.folder);
+    await page.locator(`[data-kw-node="${data.folder}"] .kw-folder-caption`).click(); assert.equal(await viewEval(view => view.board.nodes.find(node => node.kind === 'folder').expanded), true);
     await viewEval(view => { view.addNode('text', { text: 'Внутри папки', x: 80, y: 100 }); view.addNode('folder', { title: 'Вложенная', x: 400, y: 100 }); });
-    await page.locator('.kw-breadcrumbs button').first().click(); assert.equal(await viewEval(view => view.board.folderId), null);
+    await page.locator(`[data-kw-node="${data.folder}"] > .kw-container-head [data-kw-action="collapse-folder"]`).click(); assert.equal(await viewEval(view => view.board.nodes.find(node => node.id === view.board.nodes.find(node => node.kind === 'folder').id).expanded), false);
   });
 
   await check('context pin allows reading and requires explicit editing; rename updates source', async () => {
@@ -142,14 +156,79 @@ try {
 
   await check('real Sortable drag from split notes adds a link without reordering or moving source', async () => {
     await evaluate(() => { const a = window.nocturneApp; a.state.workspace.mode = 'split'; a.openInPane('secondary', { type: 'kb-tab', kbTab: 'notes' }); });
+    const folderId = await viewEval(view => { view.view = { x: 0, y: 0, zoom: 1 }; return view.addNode('folder', { title: 'Из соседней панели', x: 70, y: 220 }).id; });
     const initial = await viewEval(view => view.board.nodes.length);
     const source = page.locator('.secondary-pane .note-card').first(); await source.hover();
     const target = await page.locator('.primary-pane .kw-viewport').boundingBox(), sourceBox = await source.boundingBox();
     assert.ok(target && sourceBox); await page.mouse.move(sourceBox.x + 50, sourceBox.y + 75); await page.mouse.down(); await page.mouse.move(sourceBox.x + 70, sourceBox.y + 85, { steps: 4 });
-    await page.mouse.move(target.x + 100, target.y + target.height - 130, { steps: 30 }); await page.mouse.up();
+    const folder = await page.locator(`[data-kw-node="${folderId}"]`).boundingBox();
+    await page.mouse.move(folder.x + 70, folder.y + 90, { steps: 30 });
+    await page.locator(`[data-kw-node="${folderId}"].kw-expanded .kw-insertion-slot`).waitFor(); await page.mouse.up();
     await page.waitForFunction(count => [...window.nocturneApp.knowledgeWorkspace.views.values()][0].board.nodes.length > count, initial);
     assert.equal(await evaluate(() => window.nocturneApp.state.lore.notes[0].id), 'kw-note');
+    assert.equal(await viewEval(view => view.board.nodes.at(-1).parentId), folderId);
+    assert.equal(await viewEval(view => view.board.nodes.at(-2).expanded), true);
     await page.screenshot({ path: join(output, 'split-screen.png') });
+  });
+
+  await check('expanded folder and group arrange cards, reorder, resize and preserve native editors', async () => {
+    await evaluate(async () => { const a = window.nocturneApp; await a.knowledgeWorkspace.leavePane('secondary'); a.closeSecondaryPane({ workspaceFlushed: true }); });
+    const originalBoard = await viewEval(view => view.board.id);
+    await evaluate(async () => { const k = window.nocturneApp.knowledgeWorkspace, board = await k.repository.create('Структура романа'); await k.openBoard(board.id, 'primary'); });
+    const ids = await viewEval(async view => {
+      const { placeInContainer } = await import('/src/features/knowledge-workspace/layout.js');
+      const folder = view.addNode('folder', { x: 80, y: 160, title: 'Материалы романа' }), group = view.addNode('group', { x: 780, y: 160, width: 650, title: 'Первый акт' });
+      const refs = [{ type: 'docs', id: window.__kwDocId, worldId: 'world' }, { type: 'notes', id: 'kw-note', worldId: 'world' }, { type: 'characters', id: 'kw-character', worldId: 'world' }, { type: 'locations', id: 'kw-location', worldId: 'world' }];
+      const nodes = refs.map(ref => view.addNode('reference', { ref })); placeInContainer(view.board, nodes.map(node => node.id), folder.id); view.changed(); view.view = { x: 0, y: 0, zoom: 1 }; view.render(); return { folder: folder.id, group: group.id, cards: nodes.map(node => node.id) };
+    });
+    await page.locator(`[data-kw-node="${ids.folder}"] .kw-folder-caption`).click();
+    await page.locator(`[data-kw-node="${ids.cards[0]}"]`).hover();
+    const rows = await viewEval(view => [...view.rects.values()].filter(rect => rect.parentId === view.board.nodes.find(node => node.title === 'Материалы романа').id).map(rect => ({ x: rect.x, y: rect.y, width: rect.width, height: rect.height })));
+    assert.equal(rows.length, 4); assert.ok(rows[1].x >= rows[0].x + rows[0].width); assert.ok(rows[2].y >= rows[0].y + rows[0].height);
+    const card = page.locator(`[data-kw-node="${ids.cards[0]}"]`), cardBox = await card.boundingBox(), groupBox = await page.locator(`[data-kw-node="${ids.group}"]`).boundingBox();
+    await drag(card, groupBox.x - cardBox.x + 80, groupBox.y - cardBox.y + 90);
+    assert.equal(await viewEval(view => view.board.nodes.find(node => node.ref?.type === 'docs' && node.parentId === view.board.nodes.find(node => node.title === 'Первый акт').id)?.parentId), ids.group);
+    const location = page.locator(`[data-kw-node="${ids.cards[3]}"]`); await location.hover(); const locationBox = await location.boundingBox();
+    await drag(location, groupBox.x - locationBox.x + 140, groupBox.y - locationBox.y + 130);
+    await card.hover(); const from = await card.boundingBox(), to = await page.locator(`[data-kw-node="${ids.cards[3]}"]`).boundingBox();
+    await drag(card, to.x + to.width - 25 - from.x - 50, 0);
+    assert.ok(await viewEval(view => { const nodes = view.board.nodes.filter(node => node.parentId === view.board.nodes.find(node => node.title === 'Первый акт').id); return nodes.find(node => node.ref.type === 'docs').order > nodes.find(node => node.ref.type === 'locations').order; }));
+    const handle = page.locator(`[data-kw-node="${ids.group}"] > [data-kw-resize="e"]`); await handle.hover(); const edge = await handle.boundingBox(); await page.mouse.move(edge.x + 3, edge.y + 40); await page.mouse.down(); await page.mouse.move(edge.x - 180, edge.y + 40, { steps: 16 }); await page.mouse.up();
+    assert.ok(await viewEval(view => { const group = view.board.nodes.find(node => node.title === 'Первый акт'), rect = view.rects.get(group.id); return !group.manualHeight && rect.height >= 450; }));
+    await page.locator(`[data-kw-node="${ids.group}"] > .kw-container-head`).click({ button: 'right' }); await menu('По названию');
+    assert.ok(await viewEval(view => { const nodes = view.board.nodes.filter(node => node.parentId === view.board.nodes.find(node => node.title === 'Первый акт').id); return nodes.find(node => node.ref.type === 'docs').order < nodes.find(node => node.ref.type === 'locations').order; }));
+    await page.locator(`[data-kw-node="${ids.folder}"] [data-kw-action="collapse-folder"]`).click(); assert.equal(await page.locator(`[data-kw-node="${ids.folder}"] .kw-mini-card`).count(), 2);
+    await page.waitForFunction(() => ![...window.nocturneApp.knowledgeWorkspace.views.values()][0].motion.active.size);
+    await page.screenshot({ path: join(output, 'folder-collapsed.png') });
+    await page.locator(`[data-kw-node="${ids.folder}"] .kw-folder-caption`).click(); await page.locator(`[data-kw-node="${ids.cards[1]}"]`).hover();
+    await page.waitForFunction(() => ![...window.nocturneApp.knowledgeWorkspace.views.values()][0].motion.active.size);
+    await page.screenshot({ path: join(output, 'containers-expanded.png') });
+    await evaluate(() => window.nocturneApp.openSettingsTab('workspace-controls'));
+    await page.locator('[data-setting-select="workspaceControlProfile"]').waitFor();
+    await page.waitForFunction(() => Number(getComputedStyle(document.getElementById('settings-overlay')).opacity) > .99);
+    await page.screenshot({ path: join(output, 'workspace-controls.png') });
+    await page.locator('[data-setting-select="workspaceControlProfile"] [data-setting-select-toggle]').click(); await page.locator('[data-setting-option="workspaceControlProfile"][data-value="classic"]').click();
+    assert.equal(await evaluate(() => window.nocturneApp.state.settings.workspaceControlProfile), 'classic');
+    await page.locator('[data-action="close-settings"]').click();
+    const cameraBefore = await viewEval(view => ({ ...view.view })); await page.mouse.move(1500, 900); await page.mouse.wheel(0, 120);
+    await page.waitForFunction(before => [...window.nocturneApp.knowledgeWorkspace.views.values()][0].view.y < before - 50, cameraBefore.y);
+    assert.equal(await viewEval(view => view.view.zoom), cameraBefore.zoom);
+    await evaluate(() => window.nocturneApp.openSettingsTab('workspace-controls'));
+    await page.locator('[data-action="reset-workspace-controls"]').click(); assert.equal(await evaluate(() => window.nocturneApp.state.settings.workspaceControlProfile), 'professional');
+    await page.locator('[data-action="close-settings"]').click();
+    await page.mouse.move(1500, 900); await page.mouse.wheel(0, -120);
+    await page.waitForFunction(before => [...window.nocturneApp.knowledgeWorkspace.views.values()][0].view.zoom > before + .1, cameraBefore.zoom);
+    await page.waitForFunction(() => ![...window.nocturneApp.knowledgeWorkspace.views.values()][0].camera.raf);
+    await page.locator('[data-kw-action="fit"]').click();
+    await page.waitForFunction(() => ![...window.nocturneApp.knowledgeWorkspace.views.values()][0].camera.raf);
+    const panBefore = await viewEval(view => ({ ...view.view })), positionBefore = await viewEval(view => view.board.nodes.map(node => [node.id, node.x, node.y]));
+    const groupHead = await page.locator(`[data-kw-node="${ids.group}"] > .kw-container-head`).boundingBox();
+    await page.mouse.move(groupHead.x + 60, groupHead.y + 25); await page.mouse.down({ button: 'middle' }); await page.mouse.move(groupHead.x + 150, groupHead.y + 85, { steps: 12 }); await page.mouse.up({ button: 'middle' });
+    const panAfter = await viewEval(view => ({ ...view.view })); assert.ok(Math.abs(panAfter.x - panBefore.x - 90) < 1 && Math.abs(panAfter.y - panBefore.y - 60) < 1, JSON.stringify({ panBefore, panAfter, groupHead }));
+    assert.deepEqual(await viewEval(view => view.board.nodes.map(node => [node.id, node.x, node.y])), positionBefore);
+    const leaving = await viewEval(async view => { const result = { id: view.board.id, zoom: view.view.zoom }; view.camera.zoom({ x: 400, y: 300 }, .8); await new Promise(requestAnimationFrame); return result; });
+    await evaluate(id => window.nocturneApp.knowledgeWorkspace.openBoard(id, 'primary'), originalBoard);
+    const savedCamera = await evaluate(async id => (await window.nocturneApp.db.get('settings', id)).camera, leaving.id); assert.ok(savedCamera.zoom < leaving.zoom);
   });
 
   await check('state, cameras, folders, pins and references survive reload exactly', async () => {
@@ -174,13 +253,18 @@ try {
     await page.locator(`[data-kw-node="${ids.folder}"]`).click(); await page.locator(`[data-kw-node="${ids.text}"]`).waitFor();
     await page.locator(`[data-kw-node="${ids.text}"]`).click({ button: 'right' }); await menu('Извлечь из контейнера');
     assert.equal(await viewEval(view => view.board.nodes.find(node => node.kind === 'text').parentId), null);
-    await page.locator('.kw-breadcrumbs button').first().click();
+    await page.locator(`[data-kw-node="${ids.folder}"] [data-kw-action="collapse-folder"]`).click();
     await page.locator(`[data-kw-node="${ids.text}"]`).waitFor();
   });
 
   await check('canvas text editing, grid settings and source creation remain inside the workspace', async () => {
     const text = page.locator('.kw-text-content').first(); await text.dblclick(); await text.fill('Заголовок\nВторая строка');
-    await page.locator('.kw-topbar').click(); assert.equal(await viewEval(view => view.board.nodes.find(node => node.kind === 'text').text), 'Заголовок\nВторая строка');
+    await page.locator('.kw-viewport').click({ position: { x: 40, y: 300 } }); assert.equal(await viewEval(view => view.board.nodes.find(node => node.kind === 'text').text), 'Заголовок\nВторая строка');
+    const textNode = text.locator('..'); await textNode.hover();
+    const hitbox = await textNode.evaluate(node => { const rect = node.getBoundingClientRect(), content = node.querySelector('.kw-text-content').getBoundingClientRect(), style = getComputedStyle(node); return { width: rect.width - content.width, height: rect.height - content.height, border: style.borderTopColor }; });
+    assert.ok(hitbox.width < 12 && hitbox.height < 12 && hitbox.border === 'rgba(0, 0, 0, 0)', JSON.stringify(hitbox));
+    await textNode.click({ button: 'right' }); await menu('Закрепить'); assert.equal(await textNode.locator('.kw-card-top, .kw-card-pin, .kw-container-pin').count(), 0);
+    await textNode.click({ button: 'right' }); await menu('Открепить');
     await page.locator('[data-kw-action="grid"]').click(); await page.locator('[data-kw-action="snap"]').click();
     assert.deepEqual(await viewEval(view => [view.board.grid, view.board.snap]), [false, true]);
     await viewEval(view => view.contextMenuAt(350, 350, [])); await menu('Новый документ');
@@ -264,9 +348,9 @@ try {
       const dump = await a.buildNocturneDump();
       a.state.settings.e2e = true; a.state.sessionPassword = 'workspace-test-password'; k.repository.changed(view.board.id); await k.repository.flushAll();
       const raw = await a.db.getRaw('settings', view.board.id), decoded = await a.db.decodeRecord('settings', raw);
-      a.state.settings.e2e = false; a.state.sessionPassword = ''; return { protected: raw.protectedStore, plaintext: JSON.stringify(raw).includes('Карта романа'), decoded: decoded.title, exported: dump.payload.settingsRecords.some(record => record.id === view.board.id) };
+      a.state.settings.e2e = false; a.state.sessionPassword = ''; return { protected: raw.protectedStore, plaintext: JSON.stringify(raw).includes(view.board.title), decoded: decoded.title, title: view.board.title, exported: dump.payload.settingsRecords.some(record => record.id === view.board.id) };
     });
-    assert.equal(result.protected, 'settings'); assert.equal(result.plaintext, false); assert.equal(result.decoded, 'Карта романа'); assert.equal(result.exported, true);
+    assert.equal(result.protected, 'settings'); assert.equal(result.plaintext, false); assert.equal(result.decoded, result.title); assert.equal(result.exported, true);
   });
 
   await check('no uncaught application errors', () => assert.deepEqual(errors, []));

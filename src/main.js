@@ -42,7 +42,7 @@ import { DatabaseSync } from './features/database-sync.js';
 import { ProjectBackups } from './features/backups.js';
 import { backupStats, backupWorlds, compareBackup } from './features/backup-comparison.js';
 import { HistoryController } from './features/history.js';
-import { workflowSettings, workflowSettingsContent, validateWorkflowSettings } from './features/workflow-settings.js';
+import { workflowDefaults, workflowSettings, workflowSettingsContent, validateWorkflowSettings } from './features/workflow-settings.js';
 import { collectManuscriptMatches } from './features/manuscript-search.js';
 import { TrashController } from './features/trash-controller.js';
 import { BookmarkController } from './features/bookmark-controller.js';
@@ -1949,6 +1949,7 @@ class NocturneWriter {
       return;
     }
     clearTimeout(paneEl.__paneCloseTimer); paneEl.__paneCloseTimer = null; paneEl.inert = false;
+    if (pane?.type === 'knowledge-workspace' && paneEl.querySelector(`[data-knowledge-workspace="${CSS.escape(pane.boardId || '')}"]`)) { this.knowledgeWorkspace?.mountAll(); return; }
     const docForPane = pane?.docId ? this.resolveDocument(pane.docId, pane.loreId) : null;
     const rev = docForPane ? this.ensureDocRenderRevision(docForPane) : 0;
     const paneConfigStr = `${ws.mode}:${ws.focusedPaneId}:${JSON.stringify(pane)}:rev-${rev}`;
@@ -2742,6 +2743,7 @@ class NocturneWriter {
     const tabs = [
       ['history', 'bx-history', t('История и восстановление'), t('Версии, условия сохранения и лимиты')],
       ['manuscript-search', 'bx-search-alt', t('Поиск рукописи'), t('Слова, псевдонимы, фильтры и результаты')],
+      ['workspace-controls', 'bx-mouse', t('Управление рабочей областью'), t('Мышь, масштабирование и плавность')],
       ['visual', 'bx-palette', t('Оформление'), t('Темы, акцент и каретка')],
       ['editor', 'bx-text', t('Микро-типографика'), t('Шрифты интерфейса и рукописи, интервалы')],
       ['bookmarks', 'bx-bookmark', t('Закладки'), t('Привязка, отображение и история')],
@@ -4271,6 +4273,7 @@ class NocturneWriter {
         if (this.interfaceLanguage.busy || document.getElementById('language-onboarding')) return;
         if (this.pendingConfirmation) { this.pendingConfirmation(false); return; }
         if (this.closeTopMobileOverlay()) return;
+        if (this.knowledgeWorkspace.handleBack()) return;
         if (canGoBack) window.history.back(); else this.openExitSheet();
       },
       onSuspend: () => this.flushOpenDocuments(),
@@ -8505,6 +8508,10 @@ class NocturneWriter {
         }
       },
       'open-settings': () => this.openSettingsTab(this.state.activeSettingsTab),
+      'reset-workspace-controls': async () => {
+        for (const item of workflowSettings.filter(item => item.tab === 'workspace-controls')) this.state.settings[item.key] = workflowDefaults[item.key];
+        await this.persistSettings(); this.renderSettings();
+      },
       'start-tutorial': () => this.lunaTutorial.start(),
       'open-command-palette': () => this.commandPalette.open(),
             'close-command-palette': () => this.commandPalette.close(),
@@ -20345,6 +20352,7 @@ class NocturneWriter {
       ['search', 'bx-search', t('Поиск настроек')],
       ['history', 'bx-history', t('История и восстановление')],
       ['manuscript-search', 'bx-search-alt', t('Поиск рукописи')],
+      ['workspace-controls', 'bx-mouse', t('Управление рабочей областью')],
       ['visual', 'bx-palette', t('Визуал и UI')],
       ['editor', 'bx-text', t('Микро-типографика')],
       ['dictionary', 'bx-book-content', t('Словарь ошибок')],
@@ -20412,7 +20420,7 @@ class NocturneWriter {
     this.state.activeSettingsTab = tab;
     this.closeAllFloatingMenus();
     if (this.isMobileLayout()) {
-      const settingsTab = ['history', 'manuscript-search', 'visual', 'editor', 'dictionary', 'review', 'bookmarks', 'focus', 'macros', 'formatting', 'ai', 'data', 'export', 'misc', 'search'].includes(tab) ? tab : null;
+      const settingsTab = ['history', 'manuscript-search', 'workspace-controls', 'visual', 'editor', 'dictionary', 'review', 'bookmarks', 'focus', 'macros', 'formatting', 'ai', 'data', 'export', 'misc', 'search'].includes(tab) ? tab : null;
       this.openMobilePanel('settings', 'more', { settingsTab });
       return;
     }
@@ -20491,7 +20499,7 @@ class NocturneWriter {
   }
 
   settingsContent(tab) {
-    if (['history', 'manuscript-search'].includes(tab)) return `<div class="tab-content active workflow-settings">${workflowSettingsContent(this, tab)}</div>`;
+    if (['history', 'manuscript-search', 'workspace-controls'].includes(tab)) return `<div class="tab-content active workflow-settings">${workflowSettingsContent(this, tab)}${tab === 'workspace-controls' ? `<button class="pill-btn" data-action="reset-workspace-controls">${t('Вернуть стандартные значения')}</button>` : ''}</div>`;
     const s = this.state.settings;
     const row = (label, note, control) => `<div class="setting-row ${/class="toggle /.test(control) ? 'setting-row-switch' : ''}"><div class="setting-info"><span>${label}${note ? `<i class="bx bx-info-circle info-icon" tabindex="0" data-tip="${escapeHtml(note)}"></i>` : ''}</span>${note ? `<small>${note}</small>` : ''}</div><div class="setting-control">${control}</div></div>`;
     const toggle = (key) => `<button type="button" class="toggle ${s[key] ? 'on' : ''}" data-setting="${key}" data-kind="toggle" role="switch" aria-checked="${!!s[key]}"></button>`;

@@ -9,9 +9,9 @@ export class WorkspaceRepository {
     const records = (await this.db.getAllRaw('settings')).filter(record => record.id.startsWith(WORKSPACE_PREFIX));
     if (reset) this.entries.clear();
     const ids = new Set(records.map(record => record.id));
-    for (const [id, entry] of this.entries) if (!ids.has(id) && !this.dirty(id)) this.entries.delete(id);
+    for (const [id, entry] of this.entries) if (!ids.has(id) && !this.dirty(id) && !entry.interacting) this.entries.delete(id);
     for (const raw of records) {
-      if (this.dirty(raw.id)) continue;
+      if (this.dirty(raw.id) || this.entries.get(raw.id)?.interacting) continue;
       const decoded = await this.db.decodeRecord('settings', raw);
       if (decoded.locked) { this.entries.set(raw.id, { record: decoded, raw, locked: true, revision: 0, saved: 0, tail: Promise.resolve() }); continue; }
       this.entries.set(raw.id, { record: normalizeWorkspace(decoded), raw, revision: 0, saved: 0, tail: Promise.resolve() });

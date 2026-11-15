@@ -1,6 +1,7 @@
 import { t } from '../../core/i18n.js';
 import { escapeHtml as esc } from '../../core/utils.js';
-import { CanvasHistory, folderOf, canReparent, reparentNodes, WORKSPACE_PREFIX, remapWorkspaceReferences } from './model.js';
+import { CanvasHistory, ancestors, canTransform, canReparent, WORKSPACE_PREFIX, remapWorkspaceReferences } from './model.js';
+import { containerLayout, insertionIndex, isExpanded, placeInContainer } from './layout.js';
 import { WorkspaceRepository } from './storage.js';
 import { WorkspaceEntities } from './entities.js';
 import { KnowledgeCanvas } from './canvas.js';
@@ -23,8 +24,8 @@ export class KnowledgeWorkspaceController {
         event.preventDefault(); event.stopImmediatePropagation();
         if (button.hasAttribute('data-kw-new')) void this.create();
         else if (button.hasAttribute('data-kw-open')) void this.openBoard(button.dataset.kwOpen, button.dataset.kwPane);
-        else { const box = button.getBoundingClientRect(); this.boardMenu(button.dataset.kwManage, box.left, box.bottom); }
-      } else if (this.menuElement && !this.menuElement.contains(event.target)) this.closeMenu();
+        else { const box = button.getBoundingClientRect(); this.boardMenu(button.dataset.kwManage, box.left, box.bottom, button); }
+      } else if (this.menuElement && !this.menuElement.contains(event.target) && !this.menuAnchor?.contains(event.target)) this.closeMenu();
     }, true);
     document.addEventListener('pointermove', event => this.trackExternal(event), { passive: true });
     document.addEventListener('touchmove', event => { if (event.touches[0]) this.trackExternal(event.touches[0]); }, { passive: true });
@@ -32,9 +33,11 @@ export class KnowledgeWorkspaceController {
       if (event.key === 'Escape' && this.external) { this.external.cancelled = true; this.clearDrop(); event.preventDefault(); }
       if (this.menuElement && event.key === 'Escape') { this.closeMenu(); event.stopImmediatePropagation(); }
     }, true);
+    window.addEventListener('resize', () => this.positionMenu());
+    document.addEventListener('scroll', () => this.positionMenu(), { capture: true, passive: true });
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') void this.flush().catch(() => {}); });
     window.addEventListener('beforeunload', event => {
-      if (this.repository.hasPending() || [...this.windows.records.values()].some(record => record.pending || record.doc && this.app.state.saveStatusByDoc[record.doc.id]?.state !== 'saved')) {
+      if (this.repository.hasPending() || [...this.views.values()].some(view => view.camera.raf) || [...this.windows.records.values()].some(record => record.pending || record.doc && this.app.state.saveStatusByDoc[record.doc.id]?.state !== 'saved')) {
         void this.flush().catch(() => {}); event.preventDefault(); event.returnValue = '';
       }
     });
@@ -47,7 +50,7 @@ export class KnowledgeWorkspaceController {
   mountAll() {
     for (const [root, view] of this.views) if (!root.isConnected) { view.destroy(); this.views.delete(root); }
     for (const root of document.querySelectorAll('[data-knowledge-workspace]')) {
-      if (this.views.has(root)) continue;
+      if (this.views.has(root)) { this.views.get(root).schedule(); continue; }
       const board = this.repository.get(root.dataset.knowledgeWorkspace);
       if (board) this.views.set(root, new KnowledgeCanvas(this, root, board));
       else root.innerHTML = `<div class="kw-empty"><i class="bx bx-lock"></i><h2>${esc(t('Рабочая область недоступна'))}</h2><p>${esc(t('Она удалена или защищена мастер-паролем.'))}</p><button class="pill-btn" data-kw-new>${esc(t('Создать область'))}</button></div>`;
@@ -58,6 +61,44 @@ export class KnowledgeWorkspaceController {
       }
       this.renderManager(manager, manager.querySelector('input')?.value || '');
     }
+    this.syncShell();
+  }
+
+  syncShell() {
+    document.body.classList.toggle('kw-active', [...this.views.keys()].some(root => root.isConnected));
+    if (document.body.classList.contains('kw-active')) { const shell = document.getElementById('app-shell'); if (shell) shell.scrollLeft = 0; }
+    const immersive = this.app.state.workspace?.mode === 'single' && this.app.getPane('primary')?.type === 'knowledge-workspace';
+    if (document.body.classList.contains('kw-immersive') === immersive) return;
+    const before = new Map([...this.views.values()].map(view => [view, view.root.getBoundingClientRect()]));
+    document.body.classList.toggle('kw-immersive', immersive);
+    this.windows.syncToolbar();
+    for (const [view, old] of before) {
+      if (!view.root.isConnected || this.app.shouldReduceSurfaceMotion()) continue;
+      const next = view.root.getBoundingClientRect();
+      this.app.runMotion(view.root, [{ translate: `${old.left - next.left}px ${old.top - next.top}px` }, { translate: '0px 0px' }], { channel: 'kw-shell', duration: 280 });
+    }
+    window.scrollTo(0, 0);
+  }
+
+  async exit(view) {
+    const paneId = view.root.closest('.workspace-pane')?.dataset.paneId || 'primary';
+    await this.leavePane(paneId);
+    const split = this.app.state.workspace.mode === 'split';
+    this.app.openInPane(paneId, split ? { type: 'kb-tab', kbTab: 'workspaces' } : { type: null }, { workspaceFlushed: true });
+    this.syncShell();
+    if (!split) { if (this.app.isMobileLayout()) { this.app.state.mobile.kbTab = 'workspaces'; this.app.switchMobileTab('lore'); } else this.app.openKb('workspaces'); }
+  }
+
+  handleBack() {
+    if (!document.body.classList.contains('kw-active')) return false;
+    if (this.menuElement) { this.closeMenu(); return true; }
+    const record = [...this.windows.records.values()].sort((a, b) => Number(b.element.style.zIndex) - Number(a.element.style.zIndex))[0];
+    if (record) { void this.windows.close(record); return true; }
+    const view = [...this.views.values()].find(view => view.root.isConnected && view.root.getBoundingClientRect().width > 0);
+    if (!view) return false;
+    const folder = [...view.board.nodes].reverse().find(node => node.kind === 'folder' && node.expanded && view.elements.has(node.id));
+    if (folder) view.toggleFolder(folder, false); else void this.exit(view).catch(error => this.app.toast(error.message));
+    return true;
   }
 
   renderManager(manager, query = '') {
@@ -77,7 +118,7 @@ export class KnowledgeWorkspaceController {
     const board = this.repository.get(id); if (!board) return;
     paneId = ['primary', 'secondary'].includes(paneId) ? paneId : ['primary', 'secondary'].includes(this.app.state.workspace.focusedPaneId) ? this.app.state.workspace.focusedPaneId : 'primary';
     try {
-      for (const view of this.views.values()) if (view.root.closest('.workspace-pane')?.dataset.paneId === paneId) await this.windows.flushView(view);
+      await this.leavePane(paneId);
       const doc = this.app.getDocForPane(paneId); if (doc && !await this.app.saveDocById(doc.id, { silent: true })) throw new Error(t('Сначала сохраните открытый документ.'));
       if (paneId === 'secondary') this.app.state.workspace.mode = 'split';
       this.app.closeOverlay(document.getElementById('kb-modal'));
@@ -86,13 +127,13 @@ export class KnowledgeWorkspaceController {
     } catch (error) { this.app.toast(error.message); }
   }
 
-  openManager(view) {
+  openManager(view, anchor = null) {
     const x = view.root.getBoundingClientRect().left + 16, y = view.root.getBoundingClientRect().top + 48;
     const paneId = view.root.closest('.workspace-pane')?.dataset.paneId;
-    this.menu(x, y, [{ label: 'Создать область', icon: 'bx-plus', run: () => this.create(paneId) }, ...this.repository.list().filter(board => !board.locked).map(board => ({ label: board.title, icon: 'bx-shape-circle', run: () => this.openBoard(board.id, paneId) }))]);
+    this.menu(x, y, [{ label: 'Создать область', icon: 'bx-plus', run: () => this.create(paneId) }, ...this.repository.list().filter(board => !board.locked).map(board => ({ label: board.title, icon: 'bx-shape-circle', run: () => this.openBoard(board.id, paneId) }))], { anchor, toggle: true });
   }
 
-  boardMenu(id, x, y) {
+  boardMenu(id, x, y, anchor = null) {
     const board = this.repository.get(id); if (!board) return;
     this.menu(x, y, [
       { label: 'Открыть', icon: 'bx-folder-open', run: () => this.openBoard(id) },
@@ -106,10 +147,10 @@ export class KnowledgeWorkspaceController {
         for (const pane of Object.values(this.app.state.workspace.panes)) if (pane.boardId === id) Object.assign(pane, this.app.emptyPaneDescriptor(pane.id));
         this.app.persistWorkspaceState(); this.app.renderWorkspace(); this.mountAll();
       } },
-    ]);
+    ], { anchor, toggle: true });
   }
 
-  areaMenu(view, x, y) {
+  areaMenu(view, x, y, anchor = null) {
     const ownPane = view.root.closest('.workspace-pane')?.dataset.paneId, other = ownPane === 'secondary' ? 'primary' : 'secondary';
     this.menu(x, y, [
       { label: 'Переименовать рабочую область', icon: 'bx-rename', run: async () => { const title = await this.prompt(t('Название рабочей области'), t('Название'), view.board.title); if (title) { view.board.title = title; view.changed(); view.render(); } } },
@@ -117,8 +158,9 @@ export class KnowledgeWorkspaceController {
       { label: 'Записи рядом', icon: 'bx-note', run: () => { this.app.state.workspace.mode = 'split'; this.app.openInPane(other, { type: 'kb-tab', kbTab: 'notes' }); this.mountAll(); } },
       { label: 'Другая рабочая область рядом', icon: 'bx-collection', run: () => this.menu(x, y, [{ label: 'Создать область', icon: 'bx-plus', run: () => this.create(other) }, ...this.repository.list().filter(board => !board.locked && board.id !== view.board.id).map(board => ({ label: board.title, icon: 'bx-shape-circle', run: () => this.openBoard(board.id, other) }))]) },
       { label: 'Плотность сетки', icon: 'bx-dots-horizontal', run: async () => { const value = await this.prompt(t('Плотность сетки'), t('Шаг от 12 до 96'), String(view.board.gridSize)); const size = Number(value); if (value && Number.isFinite(size)) { view.board.gridSize = Math.max(12, Math.min(96, size)); view.changed(); view.render(); } } },
+      { label: 'Управление рабочей областью', icon: 'bx-mouse', run: () => this.app.openSettingsTab('workspace-controls') },
       { label: 'Закрыть рабочую область', icon: 'bx-x', run: async () => { await this.windows.flushView(view); await this.repository.flush(view.board.id); this.app.openInPane(ownPane || 'primary', { type: null }); this.mountAll(); } },
-    ]);
+    ], { anchor, toggle: true });
   }
 
   refresh(id, except) {
@@ -158,11 +200,11 @@ export class KnowledgeWorkspaceController {
   }
   findObject(view) {
     const items = view.board.nodes.map(node => ({ node, title: node.ref ? this.entities.resolve(node.ref)?.title || t('Материал недоступен') : node.title || node.text || t('Текст'), label: node.kind === 'folder' ? t('Папка') : node.kind === 'group' ? t('Группа') : node.kind === 'text' ? t('Текст') : this.entities.resolve(node.ref)?.label || '', icon: node.kind === 'folder' ? 'bx-folder' : 'bx-search' }));
-    this.picker(t('Найти объект'), items, item => { view.openFolder(folderOf(view.board, item.node.id)); view.selection = new Set([item.node.id]); view.fit([item.node]); });
+    this.picker(t('Найти объект'), items, item => { for (const parent of ancestors(view.board, item.node.id)) if (parent.kind === 'folder') parent.expanded = true; view.render(); view.selection = new Set([item.node.id]); view.fit([item.node]); });
   }
   chooseFolder(view, ids) {
-    const items = [{ id: null, title: t('Корень рабочей области'), icon: 'bx-home', label: '' }, ...view.board.nodes.filter(node => node.kind === 'folder' && ids.every(id => canReparent(view.board, id, node.id))).map(node => ({ id: node.id, title: node.title, label: t('Папка'), icon: 'bx-folder' }))];
-    this.picker(t('Переместить в папку'), items, item => view.transact(() => { reparentNodes(view.board, ids, item.id, item.id ? null : { x: 60, y: 60 }); view.selection.clear(); }));
+    const items = [{ id: null, title: t('Корень рабочей области'), icon: 'bx-home', label: '' }, ...view.board.nodes.filter(node => node.kind === 'folder' && canTransform(view.board, node.id) && ids.every(id => canReparent(view.board, id, node.id))).map(node => ({ id: node.id, title: node.title, label: t('Папка'), icon: 'bx-folder' }))];
+    this.picker(t('Переместить в папку'), items, item => view.transact(() => { placeInContainer(view.board, ids, item.id); if (!item.id) for (const id of ids) { const node = view.board.nodes.find(node => node.id === id); node.x = 60; node.y = 60; } view.selection.clear(); }));
   }
 
   prompt(title, label, value, multiline = false) {
@@ -197,11 +239,11 @@ export class KnowledgeWorkspaceController {
     requestAnimationFrame(() => input.focus());
   }
 
-  menu(x, y, actions) {
-    this.closeMenu(); const element = document.createElement('div'); element.className = 'kw-context-menu popover-surface'; element.setAttribute('role', 'menu');
+  menu(x, y, actions, { anchor = null, toggle = false } = {}) {
+    if (toggle && anchor && this.menuElement && this.menuAnchor === anchor) { this.closeMenu(); return; }
+    const element = this.menuPortal || document.createElement('div'); this.menuPortal = element; element.className = 'kw-context-menu popover-surface'; element.setAttribute('role', 'menu'); element.inert = false; element.style.pointerEvents = ''; element.hidden = false;
     element.innerHTML = actions.map((action, index) => `<button type="button" role="menuitem" data-kw-menu-index="${index}" class="${action.danger ? 'danger' : ''}" ${action.disabled ? 'disabled' : ''}><i class="bx ${action.icon}"></i><span>${esc(t(action.label))}</span></button>`).join('');
-    document.body.append(element); this.menuElement = element;
-    const box = element.getBoundingClientRect(); element.style.left = `${Math.max(8, Math.min(innerWidth - box.width - 8, x))}px`; element.style.top = `${Math.max(8, Math.min(innerHeight - box.height - 8, y))}px`;
+    if (!element.isConnected) document.body.append(element); this.menuElement = element; this.menuAnchor = anchor; this.menuPoint = { x, y }; this.positionMenu();
     element.onclick = async event => {
       const button = event.target.closest('[data-kw-menu-index]'); if (!button || button.disabled) return;
       event.stopPropagation(); const action = actions[Number(button.dataset.kwMenuIndex)]; this.closeMenu();
@@ -213,38 +255,78 @@ export class KnowledgeWorkspaceController {
     };
     this.app.runMotion(element, [{ opacity: 0, transform: 'translateY(-4px)' }, { opacity: 1, transform: 'translateY(0)' }], { channel: 'kw-menu', duration: 170 }); element.querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
   }
-  closeMenu() { this.menuElement?.remove(); this.menuElement = null; }
+  positionMenu() {
+    const element = this.menuElement; if (!element) return;
+    if (this.menuAnchor && !this.menuAnchor.isConnected) { this.closeMenu(); return; }
+    const anchor = this.menuAnchor?.getBoundingClientRect(), box = element.getBoundingClientRect();
+    const x = anchor ? anchor.left : this.menuPoint.x, below = anchor ? anchor.bottom + 6 : this.menuPoint.y;
+    const top = below + box.height <= innerHeight - 8 ? below : anchor && anchor.top > box.height + 8 ? anchor.top - box.height - 6 : innerHeight - box.height - 8;
+    element.style.left = `${Math.max(8, Math.min(innerWidth - box.width - 8, x))}px`; element.style.top = `${Math.max(8, top)}px`;
+  }
+  closeMenu() {
+    const element = this.menuElement; if (!element) return; this.menuElement = null; this.menuAnchor = null; element.inert = true; element.style.pointerEvents = 'none';
+    const animation = this.app.runMotion(element, [{ opacity: 1, transform: 'translateY(0)' }, { opacity: 0, transform: 'translateY(-3px)' }], { channel: 'kw-menu', duration: 120 });
+    const finish = () => { if (this.menuElement !== element) element.hidden = true; };
+    if (animation?.finished) animation.finished.then(finish).catch(() => {}); else setTimeout(finish, this.app.shouldReduceSurfaceMotion() ? 0 : 120);
+  }
 
   beginExternal(ref) { this.external = { ref, cancelled: false }; }
   trackExternal(event) {
     if (!this.external) return;
     this.external.point = { clientX: event.clientX, clientY: event.clientY };
-    this.clearDrop();
+    for (const view of this.views.values()) view.root.classList.remove('kw-external-drop');
     if (this.external.cancelled) return;
     for (const view of this.views.values()) {
       const box = view.viewport.getBoundingClientRect();
       if (event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom && ![...this.windows.records.values()].some(record => record.view === view && (() => { const box = record.element.getBoundingClientRect(); return event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom; })())) {
-        view.root.classList.add('kw-external-drop'); this.external.view = view; return;
+        view.root.classList.add('kw-external-drop'); this.external.view = view;
+        for (const other of this.views.values()) if (other !== view) this.previewExternal(other, null);
+        this.previewExternal(view, this.external.point); return;
       }
     }
     this.external.view = null;
+    for (const view of this.views.values()) this.previewExternal(view, null);
   }
-  clearDrop() { for (const view of this.views.values()) view.root.classList.remove('kw-external-drop'); }
+  previewExternal(view, point) {
+    const target = point && view.dropTarget(point), rects = target && containerLayout(view.board, { textSize: (node, width) => view.textSize(node, width), autoExpanded: view.autoExpanded, scroll: view.scrollOffsets });
+    const preview = target ? { parentId: target.id, index: insertionIndex(rects, view.board, target.id, view.worldPoint(point)) } : null;
+    if (JSON.stringify(preview) !== JSON.stringify(view.externalPreview || null)) {
+      const before = view.motion.capture(view.elements); view.externalPreview = preview; view.render(); view.motion.layout(before, view.elements);
+    }
+    if (target?.kind === 'folder' && !isExpanded(target, view.autoExpanded)) {
+      if (this.external?.hoverFolder !== target.id) {
+        clearTimeout(this.externalHover); this.external.hoverFolder = target.id;
+        this.externalHover = setTimeout(() => {
+          if (this.external?.view !== view || view.externalPreview?.parentId !== target.id) return;
+          const before = view.motion.capture(view.elements); view.autoExpanded.add(target.id); view.render(); view.motion.layout(before, view.elements, { containerId: target.id });
+        }, 650);
+      }
+    } else if (this.external?.view === view) { clearTimeout(this.externalHover); this.external.hoverFolder = null; }
+  }
+  clearDrop() {
+    clearTimeout(this.externalHover);
+    for (const view of this.views.values()) {
+      view.root.classList.remove('kw-external-drop');
+      if (!view.externalPreview && !view.autoExpanded.size) continue;
+      const before = view.motion.capture(view.elements); view.externalPreview = null; view.autoExpanded.clear(); view.render(); view.motion.layout(before, view.elements);
+    }
+  }
   finishExternal(event) {
     const external = this.external; if (!external) return false;
+    const container = external.view?.externalPreview, expanded = external.view && new Set(external.view.autoExpanded);
     this.external = null; this.clearDrop();
     if (!external.view && !external.cancelled) return false;
     const siblings = [...event.from.children].filter(child => child !== event.item && !child.classList.contains('sortable-ghost'));
     event.from.insertBefore(event.item, siblings[event.oldIndex] || null);
     this.app.docPaneDropState = null; document.body.classList.remove('doc-pane-drop-active'); document.querySelectorAll('.workspace-pane').forEach(element => element.classList.remove('drop-available', 'drop-hover'));
     if (!external.cancelled && external.view && external.point) {
-      const node = external.view.addNode('reference', { ref: external.ref }, external.view.worldPoint(external.point));
-      if (node) { const target = external.view.dropTarget(external.point, [node.id]); if (target) external.view.transact(() => { reparentNodes(external.view.board, [node.id], target.id); }); }
+      if (container && expanded.has(container.parentId)) { const parent = external.view.board.nodes.find(node => node.id === container.parentId); if (parent) parent.expanded = true; }
+      external.view.addNode('reference', { ref: external.ref }, external.view.worldPoint(external.point), container);
     }
     return true;
   }
 
-  async flush() { await this.windows.flushAll(); await this.repository.flushAll(); }
+  async flush() { for (const view of this.views.values()) if (view.camera.raf) view.camera.flush(); await this.windows.flushAll(); await this.repository.flushAll(); }
 
   async retrySave(view) {
     const status = this.statuses.get(view.board.id);
@@ -262,7 +344,7 @@ export class KnowledgeWorkspaceController {
   }
 
   async leavePane(paneId) {
-    for (const view of this.views.values()) if (view.root.closest('.workspace-pane')?.dataset.paneId === paneId) { await this.windows.flushView(view); await this.repository.flush(view.board.id); }
+    for (const view of this.views.values()) if (view.root.closest('.workspace-pane')?.dataset.paneId === paneId) { view.camera.flush(); await this.windows.flushView(view); await this.repository.flush(view.board.id); }
   }
 
   async prepareReset() {

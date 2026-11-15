@@ -2,6 +2,8 @@ import { t, ui, msg, localizedSettings } from '../core/i18n.js';
 import { escapeHtml } from '../core/utils.js';
 
 export const workflowDefaults = {
+  workspaceControlProfile: 'professional', workspaceZoomSpeed: 100, workspacePanSpeed: 100,
+  workspaceZoomSmoothness: 150, workspacePanSmoothness: 90,
   historyOpenMode: 'text', historyAutoGrowth: true, historyGrowthPages: 5, historyPageChars: 1800,
   historyAutoLargeEdit: true, historyBulkSentences: 5, historyBulkChars: 500,
   historyAutoTimer: true, historyTimerMinutes: 30, historyIdleSeconds: 60, historyTimerKeep: 5,
@@ -11,6 +13,11 @@ export const workflowDefaults = {
 };
 
 export const workflowSettings = localizedSettings([
+  { tab: 'workspace-controls', key: 'workspaceControlProfile', label: 'Профиль управления', note: 'Средняя кнопка мыши и пробел с перетаскиванием перемещают камеру в обоих профилях.', type: 'select', options: [['professional', 'Профессиональный — колёсико масштабирует'], ['classic', 'Классический — колёсико перемещает, Ctrl масштабирует']] },
+  { tab: 'workspace-controls', key: 'workspaceZoomSpeed', label: 'Скорость масштабирования', note: 'Насколько меняется масштаб при повороте колёсика.', type: 'range', min: 25, max: 200, step: 5, suffix: '%' },
+  { tab: 'workspace-controls', key: 'workspacePanSpeed', label: 'Чувствительность перемещения холста', note: 'Скорость камеры при прокрутке и перетаскивании средней кнопкой мыши.', type: 'range', min: 50, max: 200, step: 5, suffix: '%' },
+  { tab: 'workspace-controls', key: 'workspaceZoomSmoothness', label: 'Плавность масштабирования', note: 'Короткий переход к новому масштабу. Ноль отключает сглаживание.', type: 'range', min: 0, max: 300, step: 10, suffix: ' мс' },
+  { tab: 'workspace-controls', key: 'workspacePanSmoothness', label: 'Плавность прокрутки холста', note: 'Сглаживает колёсико в классическом профиле. Прямое перетаскивание остаётся точным.', type: 'range', min: 0, max: 240, step: 10, suffix: ' мс' },
   { tab: 'history', key: 'historyOpenMode', label: 'Открывать версию', note: 'Первый экран после выбора сохранённой версии.', type: 'select', options: [['text', 'Просмотр текста'], ['compare', 'Сравнение'], ['copy', 'Отдельная копия главы']] },
   { tab: 'history', key: 'timeMachine', label: 'Автоматическая история', note: 'Фоновые версии по включённым ниже условиям. Ручные версии доступны всегда.', type: 'toggle' },
   { tab: 'history', key: 'historyAutoGrowth', label: 'Версия при росте текста', note: 'Сохраняет версию после добавления заданного объёма. Размер шрифта и пагинация на порог не влияют.', type: 'toggle' },

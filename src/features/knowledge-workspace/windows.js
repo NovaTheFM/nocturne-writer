@@ -2,6 +2,8 @@ import { t } from '../../core/i18n.js';
 import { escapeHtml as esc } from '../../core/utils.js';
 import { isPinned, newId } from './model.js';
 import { referenceKey } from './entities.js';
+import { resizeHandles, smoothScroll, cancelSmoothScroll } from './motion.js';
+import { MagneticAxis } from './camera.js';
 
 const commandButtons = [['bold', 'bx-bold', 'Жирный'], ['italic', 'bx-italic', 'Курсив'], ['underline', 'bx-underline', 'Подчёркнутый'], ['strike', 'bx-strikethrough', 'Зачёркнутый'], ['heading', 'bx-heading', 'Заголовок'], ['quote', 'bxs-quote-alt-left', 'Цитата'], ['left', 'bx-align-left', 'По левому краю'], ['center', 'bx-align-middle', 'По центру'], ['justify', 'bx-align-justify', 'По ширине'], ['undo', 'bx-undo', 'Отменить'], ['redo', 'bx-redo', 'Повторить']];
 
@@ -30,7 +32,7 @@ export class WorkspaceWindows {
     const element = document.createElement('section'); record.element = element;
     element.className = 'knowledge-window workspace-pane'; element.setAttribute('role', 'region'); element.setAttribute('aria-label', resolved.title);
     element.dataset.kwWindow = record.id;
-    element.innerHTML = `<header class="kw-window-header"><span class="kw-window-kind"><i class="bx ${resolved.icon}"></i></span><strong>${esc(resolved.title)}</strong><small class="kw-document-status" role="status"></small><button class="btn-icon" data-kw-window-menu title="${esc(t('Действия материала'))}"><i class="bx bx-dots-horizontal-rounded"></i></button><button class="btn-icon" data-kw-window-maximize title="${esc(t('Развернуть окно'))}"><i class="bx bx-expand"></i></button><button class="btn-icon" data-kw-window-close title="${esc(t('Закрыть'))}"><i class="bx bx-x"></i></button></header><div class="kw-window-body"></div><span class="kw-window-resize" aria-label="${esc(t('Изменить размер'))}"></span>`;
+    element.innerHTML = `<header class="kw-window-header"><span class="kw-window-kind"><i class="bx ${resolved.icon}"></i></span><strong>${esc(resolved.title)}</strong><small class="kw-document-status" role="status"></small><button class="btn-icon" data-kw-window-menu title="${esc(t('Действия материала'))}"><i class="bx bx-dots-horizontal-rounded"></i></button><button class="btn-icon" data-kw-window-maximize title="${esc(t('Развернуть окно'))}"><i class="bx bx-expand"></i></button><button class="btn-icon" data-kw-window-close title="${esc(t('Закрыть'))}"><i class="bx bx-x"></i></button></header><div class="kw-window-body"></div>${resizeHandles()}`;
     this.records.set(record.id, record); view.root.querySelector('.kw-window-layer').append(element);
     this.position(record);
     element.addEventListener('pointerdown', () => this.focus(record), { capture: true });
@@ -41,10 +43,10 @@ export class WorkspaceWindows {
     element.querySelector('[data-kw-window-menu]').onclick = event => {
       event.stopPropagation(); const box = event.currentTarget.getBoundingClientRect();
       this.controller.menu(box.left, box.bottom, [
-        { label: 'Переименовать', icon: 'bx-rename', run: () => this.controller.renameNode(view, node) },
+        ...(this.controller.entities.canRename(record.ref) ? [{ label: 'Переименовать', icon: 'bx-rename', run: () => this.controller.renameNode(view, node) }] : []),
         { label: 'Редактировать', icon: 'bx-edit', run: () => this.enableEditing(record) },
         { label: 'Сохранить', icon: 'bx-save', run: () => this.flush(record) },
-      ]);
+      ], { anchor: event.currentTarget, toggle: true });
     };
     this.bindGeometry(record);
     element.querySelector('.kw-window-header').addEventListener('contextmenu', event => { event.preventDefault(); event.stopPropagation(); view.contextMenuAt(event.clientX, event.clientY, [node.id]); });
@@ -78,6 +80,10 @@ export class WorkspaceWindows {
       else if (['characters', 'locations', 'timeline', 'subtimeline'].includes(node.ref.type)) this.renderLore(record, resolved);
       else this.renderPlain(record, resolved);
       this.enforceReadOnly(record); this.focus(record); this.persist(view);
+      element.querySelectorAll('.editor-scroll-area, .kw-window-body, .kw-embedded-form').forEach(scroll => {
+        scroll.addEventListener('wheel', event => { if (!event.defaultPrevented && event.target.closest('.editor-scroll-area, .kw-embedded-form') === scroll || !event.defaultPrevented && scroll.classList.contains('kw-window-body') && !event.target.closest('.editor-scroll-area, .kw-embedded-form')) smoothScroll(event, scroll, this.app); }, { passive: false });
+        scroll.addEventListener('pointerdown', () => cancelSmoothScroll(scroll), { passive: true });
+      });
       this.app.runMotion(element, [{ opacity: 0, transform: 'translateY(12px) scale(.98)' }, { opacity: 1, transform: 'translateY(0) scale(1)' }], { channel: 'kw-window', duration: 240 });
       return record;
     } catch (error) {
@@ -189,32 +195,59 @@ export class WorkspaceWindows {
   focus(record) {
     record.element.style.zIndex = String(++this.z);
     if (record.pane && this.app.state.workspace.focusedPaneId !== record.id) this.app.setFocusedPane(record.id);
+    this.syncToolbar(record);
+  }
+
+  syncToolbar(record = [...this.records.values()].find(item => item.id === this.app.state.workspace?.focusedPaneId)) {
+    this.toolbarHomes ||= new Map();
+    if (record?.doc && document.body.classList.contains('kw-immersive')) {
+      const host = record.element.querySelector('.kw-window-tools');
+      for (const group of document.querySelectorAll('.toolbar-formatting, .toolbar-history')) {
+        if (!this.toolbarHomes.has(group)) this.toolbarHomes.set(group, { parent: group.parentElement, next: group.nextSibling });
+        host.append(group);
+      }
+    } else {
+      for (const [group, home] of this.toolbarHomes) if (home.parent.isConnected) home.parent.insertBefore(group, home.next?.parentNode === home.parent ? home.next : null);
+    }
   }
 
   position(record) {
     const box = { ...record.geometry }, root = record.view.root;
     box.width = Math.min(Math.max(280, box.width), root.clientWidth - 16); box.height = Math.min(Math.max(240, box.height), root.clientHeight - 72);
-    box.x = Math.max(8, Math.min(root.clientWidth - box.width - 8, box.x)); box.y = Math.max(54, Math.min(root.clientHeight - 76, box.y));
+    box.x = Math.max(8, Math.min(root.clientWidth - box.width - 8, box.x)); box.y = Math.max(54, Math.min(root.clientHeight - box.height - 8, box.y));
     Object.assign(record.element.style, { left: `${box.x}px`, top: `${box.y}px`, width: `${box.width}px`, height: `${box.height}px` });
+    record.element.style.setProperty('--kw-window-radius', `${Math.min(18, box.width / 8, box.height / 8)}px`);
   }
 
   reflow(view) { for (const record of this.records.values()) if (record.view === view) this.position(record); }
 
   bindGeometry(record) {
-    const element = record.element, header = element.querySelector('.kw-window-header'), resize = element.querySelector('.kw-window-resize');
+    const element = record.element, header = element.querySelector('.kw-window-header');
     const start = event => {
       if (event.button !== 0 || event.target.closest('button') || record.maximized) return;
-      event.preventDefault(); event.stopPropagation(); const geometry = { x: element.offsetLeft, y: element.offsetTop, width: element.offsetWidth, height: element.offsetHeight }, x = event.clientX, y = event.clientY, resizing = event.currentTarget === resize;
+      event.preventDefault(); event.stopPropagation(); const geometry = { x: element.offsetLeft, y: element.offsetTop, width: element.offsetWidth, height: element.offsetHeight }, x = event.clientX, y = event.clientY, edge = event.currentTarget.dataset.kwResize;
       const target = event.currentTarget; target.setPointerCapture(event.pointerId);
-      const move = next => {
-        record.geometry = resizing ? { ...geometry, width: geometry.width + next.clientX - x, height: geometry.height + next.clientY - y } : { ...geometry, x: geometry.x + next.clientX - x, y: geometry.y + next.clientY - y };
+      const snapX = new MagneticAxis(), snapY = new MagneticAxis(); let frame, latest, previous = performance.now();
+      const draw = now => {
+        frame = null; if (!latest) return;
+        const dx = latest.clientX - x, dy = latest.clientY - y, dt = now - previous; previous = now;
+        if (!edge) record.geometry = { ...geometry, x: geometry.x + dx, y: geometry.y + dy };
+        else {
+          let width = geometry.width + (edge.includes('e') ? dx : edge.includes('w') ? -dx : 0), height = geometry.height + (edge.includes('s') ? dy : edge.includes('n') ? -dy : 0);
+          if (record.view.board.snap && !latest.altKey) { width = snapX.update(width, [Math.round(width / 24) * 24], 1, dt); height = snapY.update(height, [Math.round(height / 24) * 24], 1, dt); }
+          width = Math.max(Math.min(300, record.view.root.clientWidth - 16), width); height = Math.max(220, height);
+          record.geometry = { x: edge.includes('w') ? geometry.x + geometry.width - width : geometry.x, y: edge.includes('n') ? geometry.y + geometry.height - height : geometry.y, width, height };
+        }
         this.position(record);
       };
-      const finish = () => { target.removeEventListener('pointermove', move); target.removeEventListener('pointerup', finish); target.removeEventListener('pointercancel', cancel); this.persist(record.view); };
-      const cancel = () => { record.geometry = geometry; this.position(record); finish(); };
+      const move = next => {
+        latest = { clientX: next.clientX, clientY: next.clientY, altKey: next.altKey }; if (!frame) frame = requestAnimationFrame(draw);
+      };
+      const finish = () => { if (frame) { cancelAnimationFrame(frame); draw(performance.now()); } target.removeEventListener('pointermove', move); target.removeEventListener('pointerup', finish); target.removeEventListener('pointercancel', cancel); this.persist(record.view); };
+      const cancel = () => { cancelAnimationFrame(frame); frame = null; latest = null; record.geometry = geometry; this.position(record); finish(); };
       target.addEventListener('pointermove', move); target.addEventListener('pointerup', finish); target.addEventListener('pointercancel', cancel);
     };
-    header.addEventListener('pointerdown', start); resize.addEventListener('pointerdown', start);
+    header.addEventListener('pointerdown', start); element.querySelectorAll('[data-kw-resize]').forEach(handle => handle.addEventListener('pointerdown', start));
   }
 
   persist(view) {
@@ -226,6 +259,7 @@ export class WorkspaceWindows {
     if (record.closing) return false; record.closing = true;
     try { await this.flush(record); }
     catch (error) { record.closing = false; this.app.toast(error.message); return false; }
+    this.syncToolbar(null);
     this.app.nocturneEditor.destroy(record.id); this.panes.delete(record.id); this.records.delete(record.id);
     record.element.inert = true; record.element.style.pointerEvents = 'none';
     if (this.app.state.workspace.focusedPaneId === record.id) this.app.setFocusedPane(record.view.root.closest('.workspace-pane')?.dataset.paneId || 'primary');
@@ -243,6 +277,7 @@ export class WorkspaceWindows {
     }
   }
   detach(view, { save = true } = {}) {
+    this.syncToolbar(null);
     for (const record of [...this.records.values()]) if (record.view === view) {
       if (save && record.doc) { this.app.nocturneEditor.syncDocFromEditor(record.id); this.app.writeLiveDraft(record.doc.id, record.doc.loreId); void this.app.saveDocById(record.doc.id, { silent: true, loreId: record.doc.loreId }); }
       else if (save && record.pending) { void this.flush(record).catch(error => this.app.toast(error.message)); }

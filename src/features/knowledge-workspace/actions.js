@@ -1,0 +1,119 @@
+import { t } from '../../core/i18n.js';
+import { screenToWorld, createNode, ancestors, descendants, isPinned, canTransform, canArrange, selectionRoots, bounds, moveNodes, duplicateNodes, removeNodes } from './model.js';
+import { isContainer, orderedChildren, placeInContainer } from './layout.js';
+const inputTarget = target => target.closest('input, textarea, select, [contenteditable="true"], .knowledge-window');
+
+export class CanvasActions {
+  contextMenuAt(x, y, ids, anchor = null) {
+    if (ids.length) this.selection = new Set(ids);
+    const point = screenToWorld(anchor ? { x: this.viewport.clientWidth / 2 - 100, y: this.viewport.clientHeight / 2 - 60 } : { x: x - this.viewport.getBoundingClientRect().left, y: y - this.viewport.getBoundingClientRect().top }, this.view), nodes = this.board.nodes.filter(node => ids.includes(node.id));
+    const one = nodes.length === 1 ? nodes[0] : null, actions = [];
+    const add = (label, icon, run, disabled = false, danger = false) => actions.push({ label, icon, run, disabled, danger });
+    if (!nodes.length) {
+      add('Добавить материал', 'bx-link', () => this.controller.chooseMaterial(this, point));
+      add('Новый документ', 'bx-file-blank', () => this.controller.createMaterial(this, 'docs', point));
+      add('Новая запись', 'bx-note', () => this.controller.createMaterial(this, 'notes', point));
+      for (const [kind, label, icon] of [['text', 'Текст на холсте', 'bx-text'], ['folder', 'Новая папка', 'bx-folder-plus'], ['group', 'Новая группа', 'bx-collection']]) add(label, icon, () => { const node = this.addNode(kind, {}, point); if (node?.kind === 'text') this.editText(node); });
+      add('Вставить', 'bx-paste', () => this.paste(point), !this.controller.clipboard);
+      add('Показать всё', 'bx-focus', () => this.fit());
+    } else {
+      if (one?.kind === 'reference') { add('Открыть', 'bx-show', () => this.controller.windows.open(this, one)); add('Редактировать', 'bx-edit', () => this.controller.windows.open(this, one, { edit: true })); }
+      if (one?.kind === 'folder') add(one.expanded ? 'Свернуть папку' : 'Открыть папку', 'bx-folder-open', () => this.toggleFolder(one));
+      if (one?.kind === 'text') add('Редактировать', 'bx-edit', () => this.editText(one, true));
+      if (one && one.kind !== 'text' && (!one.ref || this.controller.entities.canRename(one.ref))) add('Переименовать', 'bx-rename', () => this.controller.renameNode(this, one));
+      if (one?.kind === 'group') add('Описание группы', 'bx-align-left', () => this.controller.describeGroup(this, one));
+      const inheritedPin = nodes.some(node => ancestors(this.board, node.id).some(parent => parent.pinned && !ids.includes(parent.id)));
+      add(inheritedPin ? 'Закреплено в контейнере' : nodes.every(node => node.pinned) ? 'Открепить' : 'Закрепить', 'bx-pin', () => this.transact(() => {
+        const pin = !nodes.every(node => node.pinned); nodes.forEach(node => { if (!ancestors(this.board, node.id).some(parent => parent.pinned && !ids.includes(parent.id))) node.pinned = pin; });
+        this.controller.windows.enforcePins(this);
+      }), inheritedPin);
+      add('Дублировать представление', 'bx-copy-alt', () => this.transact(() => { this.selection = new Set(duplicateNodes(this.board, ids)); }));
+      add('Копировать', 'bx-copy', () => this.copy());
+      add('Переместить в папку', 'bx-folder', () => this.controller.chooseFolder(this, ids), nodes.some(node => !canTransform(this.board, node.id)));
+      if (nodes.some(node => node.parentId)) add('Извлечь из контейнера', 'bx-log-out', () => { this.transact(() => {
+        for (const node of selectionRoots(this.board, ids)) {
+          const geometry = this.rects.get(node.id), parent = this.rects.get(node.parentId);
+          if (canTransform(this.board, node.id)) { node.parentId = null; node.x = parent ? parent.worldX + parent.width + 30 : geometry.worldX; node.y = geometry.worldY; }
+        }
+      }); this.revealNode(ids[0]); }, nodes.some(node => !canTransform(this.board, node.id)));
+      if (nodes.length > 1) {
+        add('Создать группу из выделенного', 'bx-collection', () => this.groupSelection(), nodes.some(node => !canArrange(this.board, node.id)));
+        add('Выровнять по левому краю', 'bx-align-left', () => this.align('left'), nodes.some(node => node.parentId || !canTransform(this.board, node.id)));
+        add('Выровнять по верхнему краю', 'bx-align-middle', () => this.align('top'), nodes.some(node => node.parentId || !canTransform(this.board, node.id)));
+      }
+      if (one) add('На передний план', 'bx-layer-plus', () => this.transact(() => { one.z = Math.max(...this.board.nodes.map(node => node.z || 0)) + 1; }));
+      if (one?.kind === 'text') for (const [style, label] of [['heading', 'Крупный заголовок'], ['body', 'Обычный текст'], ['caption', 'Подпись']]) add(label, 'bx-font', () => this.transact(() => { one.textStyle = style; }));
+      if (one && isContainer(one)) for (const [field, label] of [['title', 'По названию'], ['kind', 'По типу']]) add(label, 'bx-sort', () => this.transact(() => {
+        const title = node => field === 'kind' ? node.ref?.type || node.kind : this.controller.entities.resolve(node.ref)?.title || node.title || node.text;
+        orderedChildren(this.board, one.id).sort((a, b) => String(title(a)).localeCompare(String(title(b)))).forEach((node, order) => { node.order = order; });
+      }), !canTransform(this.board, one.id));
+      add('Удалить из рабочей области', 'bx-trash', () => this.transact(() => { removeNodes(this.board, ids, { explicit: true }); this.selection.clear(); }), false, true);
+    }
+    this.controller.menu(x, y, actions, { anchor, toggle: !!anchor }); this.render();
+  }
+
+  groupSelection() {
+    const nodes = selectionRoots(this.board, [...this.selection]);
+    if (!nodes.length || nodes.some(node => !canArrange(this.board, node.id))) return;
+    const box = bounds(nodes.map(node => { const rect = this.rects.get(node.id); return { x: rect.worldX, y: rect.worldY, width: rect.width, height: rect.height }; }));
+    this.transact(() => { const group = createNode('group', { title: t('Новая группа'), x: box.x - 20, y: box.y - 64, width: Math.max(520, Math.min(850, box.width + 40)), parentId: null }); this.board.nodes.push(group); placeInContainer(this.board, nodes.map(node => node.id), group.id); this.selection = new Set([group.id]); });
+  }
+
+  align(direction) {
+    this.transact(() => {
+      const nodes = selectionRoots(this.board, [...this.selection]); if (nodes.some(node => node.parentId || !canTransform(this.board, node.id))) return;
+      const box = bounds(nodes); for (const node of nodes) moveNodes(this.board, [node.id], direction === 'left' ? box.x - node.x : 0, direction === 'top' ? box.y - node.y : 0);
+    });
+  }
+
+  copy() {
+    const ids = new Set(); for (const node of selectionRoots(this.board, [...this.selection])) for (const child of [node, ...descendants(this.board, node.id)]) ids.add(child.id);
+    this.controller.clipboard = structuredClone(this.board.nodes.filter(node => ids.has(node.id)));
+  }
+
+  paste(point) {
+    if (!this.controller.clipboard?.length || this.board.folderId && isPinned(this.board, this.board.folderId)) return;
+    this.transact(() => {
+      const temporary = { nodes: structuredClone(this.controller.clipboard) }, roots = selectionRoots(temporary, temporary.nodes.map(node => node.id));
+      const cloned = duplicateNodes(temporary, roots.map(node => node.id), { parentId: this.board.folderId });
+      const ids = new Set(temporary.nodes.filter(node => !this.controller.clipboard.some(original => original.id === node.id)).map(node => node.id));
+      const pasted = temporary.nodes.filter(node => ids.has(node.id)); this.board.nodes.push(...pasted);
+      if (point) { const box = bounds(pasted.filter(node => cloned.includes(node.id))); moveNodes(this.board, cloned, point.x - box.x, point.y - box.y); }
+      this.selection = new Set(cloned);
+    });
+  }
+
+  keydown(event) {
+    if (inputTarget(event.target)) { if (event.key === 'Escape' && event.target.closest('.kw-text-content')) { event.target.blur(); event.stopPropagation(); } return; }
+    const modifier = event.ctrlKey || event.metaKey;
+    let handled = true;
+    if (event.code === 'Space') { this.space = true; this.root.classList.add('kw-hand'); }
+    else if (event.key === 'Escape') { this.cancelGesture(); this.controller.closeMenu(); this.selection.clear(); this.render(); }
+    else if (modifier && event.code === 'KeyZ') this.action(event.shiftKey ? 'redo' : 'undo', event);
+    else if (modifier && event.code === 'KeyY') this.action('redo', event);
+    else if (modifier && event.code === 'KeyA') { this.selection = new Set(this.currentNodes().map(node => node.id)); this.render(); }
+    else if (modifier && event.code === 'KeyC') this.copy();
+    else if (modifier && event.code === 'KeyV') this.paste();
+    else if (modifier && event.code === 'KeyD') this.transact(() => { this.selection = new Set(duplicateNodes(this.board, [...this.selection].filter(id => ancestors(this.board, id).every(parent => canTransform(this.board, parent.id))))); });
+    else if (modifier && event.code === 'KeyG') this.groupSelection();
+    else if (modifier && event.code === 'KeyF') this.controller.findObject(this);
+    else if (event.key === 'Delete' || event.key === 'Backspace') this.transact(() => { removeNodes(this.board, [...this.selection]); this.selection.clear(); });
+    else if (event.key === 'Home') this.fit();
+    else if (event.key === 'Enter' && this.selection.size === 1) {
+      const node = this.board.nodes.find(item => item.id === [...this.selection][0]);
+      if (node?.kind === 'folder') this.openFolder(node.id); else if (node?.kind === 'reference') this.controller.windows.open(this, node); else if (node?.kind === 'text') this.editText(node);
+    } else if (event.key.startsWith('Arrow') && this.selection.size) {
+      const step = event.shiftKey ? 24 : 1, nodes = selectionRoots(this.board, [...this.selection]);
+      this.transact(() => {
+        const parentId = nodes[0]?.parentId;
+        if (parentId && nodes.every(node => node.parentId === parentId)) {
+          const children = orderedChildren(this.board, parentId), first = children.findIndex(node => node.id === nodes[0].id), columns = this.rects.get(parentId)?.columns || 1;
+          const delta = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : event.key === 'ArrowUp' ? -columns : columns;
+          placeInContainer(this.board, nodes.map(node => node.id), parentId, Math.max(0, first + delta));
+        } else moveNodes(this.board, nodes.filter(node => !node.parentId).map(node => node.id), event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0, event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0);
+      });
+    } else handled = false;
+    if (handled) { event.preventDefault(); event.stopPropagation(); }
+  }
+
+}

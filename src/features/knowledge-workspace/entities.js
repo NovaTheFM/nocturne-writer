@@ -29,6 +29,7 @@ export class WorkspaceEntities {
   }
 
   register(type, adapter) { this.adapters.set(type, adapter); }
+  canRename(ref) { return ['docs', 'document-notes', 'floatingNotes', 'source-folder', 'notes', 'locations', 'characters', 'timeline', 'subtimeline', 'world', 'rules'].includes(ref?.type); }
   world(id) { return !id || id === (this.app.state.activeLoreId || 'world') ? this.app.state.lore : this.app.loreById?.get(id); }
   resolve(ref) {
     if (!ref) return null;
@@ -78,7 +79,7 @@ export class WorkspaceEntities {
       const world = this.world(ref.worldId), baseline = structuredClone(app.loreById.get(ref.worldId));
       if (ref.type === 'notes') {
         const doc = app.getNoteDoc(ref.id, ref.worldId); doc.title = title; item.title = title; doc.updatedAt = Date.now();
-        if (!await app.saveDocById(ref.id, { silent: true })) throw new Error(t('Ошибка сохранения.'));
+        if (!await app.saveDocById(ref.id, { silent: true, loreId: ref.worldId })) throw new Error(t('Ошибка сохранения.'));
       } else {
         if (ref.type === 'characters') { item.aliases = [...new Set([...(item.aliases || []), item.displayName || item.name].filter(Boolean))]; item.firstName = title; item.lastName = ''; item.displayName = title; item.name = title; }
         else if (ref.type === 'locations') { item.name = title; item.displayName = title; }
@@ -96,5 +97,16 @@ export class WorkspaceEntities {
     const app = this.app;
     app.renderDocs(); app.renderNotes(); app.updateElectronTitlebarTitle();
     app.knowledgeWorkspace?.refresh();
+    if (!app.knowledgeWorkspace?.external) {
+      for (const paneId of ['primary', 'secondary']) {
+        const pane = app.getPane(paneId);
+        if (!['kb-tab', 'character-detail', 'location-detail', 'note-detail'].includes(pane?.type)) continue;
+        const element = document.querySelector(`#workspace-stage > [data-pane-id="${paneId}"]`);
+        if (element) element.__paneConfig = null;
+        app.renderWorkspacePane(paneId);
+      }
+      app.setupKbDragDrop();
+      if (document.querySelector('#kb-modal.active')) app.renderKb();
+    }
   }
 }

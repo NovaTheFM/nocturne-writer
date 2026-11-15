@@ -20,7 +20,7 @@ export function zoomAt(view, point, zoom) {
 
 export function createWorkspace(title = 'Рабочая область', worldId = null) {
   const now = Date.now();
-  return { id: newId(WORKSPACE_PREFIX.slice(0, -1)), version: 1, title, worldId, nodes: [], camera: camera(), grid: true, snap: false, gridSize: 24, folderId: null, folderViews: {}, windows: [], createdAt: now, updatedAt: now };
+  return { id: newId(WORKSPACE_PREFIX.slice(0, -1)), version: 2, title, worldId, nodes: [], camera: camera(), grid: true, snap: false, gridSize: 24, folderId: null, folderViews: {}, windows: [], createdAt: now, updatedAt: now };
 }
 
 export function remapWorkspaceReferences(board, idMap, { bookmarkIds = new Map(), floatingIds = new Map() } = {}) {
@@ -42,12 +42,12 @@ export function remapWorkspaceReferences(board, idMap, { bookmarkIds = new Map()
 }
 
 export function createNode(kind = 'reference', values = {}) {
-  return { id: newId('object'), kind, x: 0, y: 0, width: kind === 'group' ? 560 : 260, height: kind === 'group' ? 360 : kind === 'text' ? 150 : 180, parentId: null, pinned: false, title: kind === 'folder' ? 'Новая папка' : kind === 'group' ? 'Новая группа' : '', text: '', textStyle: 'body', z: 1, ...values };
+  return { id: newId('object'), kind, x: 0, y: 0, width: kind === 'group' ? 560 : 260, height: kind === 'group' ? 360 : kind === 'text' ? 150 : 180, parentId: null, pinned: false, title: kind === 'folder' ? 'Новая папка' : kind === 'group' ? 'Новая группа' : '', text: '', textStyle: 'body', z: 1, order: 0, ...values };
 }
 
 export function normalizeWorkspace(raw) {
   raw = copy(raw);
-  const board = { ...createWorkspace(), ...raw, version: 1 };
+  const board = { ...createWorkspace(), ...raw, version: 2 };
   board.title = String(raw.title || 'Рабочая область');
   board.camera = camera(raw.camera);
   board.gridSize = Math.max(12, Math.min(96, finite(raw.gridSize, 24)));
@@ -59,7 +59,7 @@ export function normalizeWorkspace(raw) {
   board.nodes = (Array.isArray(raw.nodes) ? raw.nodes : []).filter(item => {
     if (!item || typeof item.id !== 'string' || ids.has(item.id)) return false;
     ids.add(item.id); return true;
-  }).map(item => ({ ...createNode(item.kind), ...item, x: finite(item.x), y: finite(item.y), width: Math.max(160, finite(item.width, 260, 1e5)), height: Math.max(80, finite(item.height, 180, 1e5)), z: finite(item.z, 1), pinned: !!item.pinned, title: String(item.title || ''), text: String(item.text || '') }));
+  }).map(item => ({ ...createNode(item.kind), ...item, x: finite(item.x), y: finite(item.y), width: Math.max(item.kind === 'text' ? 24 : 160, finite(item.width, 260, 1e5)), height: Math.max(item.kind === 'text' ? 22 : 80, finite(item.height, 180, 1e5)), z: finite(item.z, 1), pinned: !!item.pinned, title: String(item.title || ''), text: String(item.text || '') }));
   const byId = indexNodes(board);
   for (const node of board.nodes) {
     if (!['folder', 'group'].includes(byId.get(node.parentId)?.kind)) node.parentId = null;
@@ -71,6 +71,11 @@ export function normalizeWorkspace(raw) {
     }
   }
   if (byId.get(board.folderId)?.kind !== 'folder') board.folderId = null;
+  if (board.folderId) { for (const node of [byId.get(board.folderId), ...ancestors(board, board.folderId)]) if (node.kind === 'folder') node.expanded = true; board.folderId = null; }
+  for (const [index, node] of board.nodes.entries()) {
+    node.order = Number.isFinite(node.order) ? node.order : index;
+    if (node.kind === 'folder') { node.expandedWidth = Math.max(320, finite(node.expandedWidth, Math.max(520, node.width), 1e5)); node.width = Math.max(160, Math.min(260, node.width)); }
+  }
   return board;
 }
 
@@ -124,6 +129,10 @@ export function canTransform(board, id, { strictPins = true } = {}) {
   return !isPinned(board, id) && (!strictPins || !descendants(board, id).some(node => node.pinned));
 }
 
+export function canArrange(board, id) {
+  return canTransform(board, id) && ancestors(board, id).every(parent => canTransform(board, parent.id));
+}
+
 export function selectionRoots(board, ids) {
   const selected = new Set(ids);
   return board.nodes.filter(node => selected.has(node.id) && !ancestors(board, node.id).some(parent => selected.has(parent.id)));
@@ -141,6 +150,7 @@ export function fitCamera(nodes, width, height) {
 }
 
 export function expandGroups(board) {
+  if (board.version >= 2) return;
   const groups = board.nodes.filter(node => node.kind === 'group').sort((a, b) => ancestors(board, b.id).length - ancestors(board, a.id).length);
   for (const group of groups) {
     const children = board.nodes.filter(node => node.parentId === group.id);
@@ -153,7 +163,7 @@ export function expandGroups(board) {
 
 export function moveNodes(board, ids, dx, dy, policy) {
   const roots = selectionRoots(board, ids).filter(node => canTransform(board, node.id, policy)), moving = new Map();
-  for (const root of roots) for (const node of [root, ...descendants(board, root.id, { spatial: true })]) moving.set(node.id, node);
+  for (const root of roots) for (const node of board.version >= 2 ? [root] : [root, ...descendants(board, root.id, { spatial: true })]) moving.set(node.id, node);
   for (const node of moving.values()) { node.x = finite(node.x + dx); node.y = finite(node.y + dy); }
   return [...moving.keys()];
 }
@@ -191,7 +201,7 @@ export function resizeNode(board, id, width, height, policy) {
 export function removeNodes(board, ids, { explicit = false } = {}) {
   const removing = new Set();
   for (const node of selectionRoots(board, ids)) {
-    if (!explicit && !canTransform(board, node.id)) continue;
+    if (!explicit && !canArrange(board, node.id)) continue;
     for (const item of [node, ...descendants(board, node.id)]) removing.add(item.id);
   }
   board.nodes = board.nodes.filter(node => !removing.has(node.id));

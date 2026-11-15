@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorkspace, createNode, normalizeWorkspace, remapWorkspaceReferences, camera, screenToWorld, zoomAt, moveNodes, reparentNodes, resizeNode, canTransform, isPinned, folderOf, expandGroups, duplicateNodes, removeNodes, CanvasHistory } from '../src/features/knowledge-workspace/model.js';
 import { WorkspaceRepository } from '../src/features/knowledge-workspace/storage.js';
+import { containerLayout, placeInContainer } from '../src/features/knowledge-workspace/layout.js';
 
 test('zoom preserves the world point under the pointer and rejects invalid coordinates', () => {
   const view = { x: -250, y: 180, zoom: .4 }, pointer = { x: 420, y: 380 };
@@ -21,23 +22,27 @@ test('pinned descendants block all parent transforms, pinned ancestors block con
   assert.equal(canTransform(board, 'g'), false); assert.equal(canTransform(board, 'f'), false);
   assert.deepEqual(moveNodes(board, ['g'], 100, 100), []); assert.equal(resizeNode(board, 'g', 900, 900), false);
   assert.equal(reparentNodes(board, ['g'], null, { x: 200, y: 200 }), false);
+  board.nodes.push(createNode('text', { id: 'sibling', parentId: 'f' }));
+  assert.deepEqual(removeNodes(board, ['sibling']), []); assert.equal(placeInContainer(board, ['sibling'], null), false);
+  assert.deepEqual(removeNodes(board, ['sibling'], { explicit: true }), ['sibling']);
   board.nodes[2].pinned = false; board.nodes[0].pinned = true;
   assert.equal(isPinned(board, 't'), true); assert.equal(reparentNodes(board, ['t'], null), false);
 });
 
-test('group translation moves spatial descendants once and leaves the folder plane intact', () => {
+test('group translation moves derived contents once without rewriting their stored geometry', () => {
   const board = createWorkspace();
   board.nodes = [createNode('group', { id: 'g', x: 10 }), createNode('text', { id: 't', x: 50, parentId: 'g' }), createNode('folder', { id: 'f', x: 90, parentId: 'g' }), createNode('text', { id: 'inside', x: 75, parentId: 'f' })];
   moveNodes(board, ['g', 't'], 20, 30);
-  assert.deepEqual(board.nodes.map(node => node.x), [30, 70, 110, 75]); assert.equal(folderOf(board, 'inside'), 'f');
+  assert.deepEqual(board.nodes.map(node => node.x), [30, 50, 90, 75]); assert.equal(folderOf(board, 'inside'), 'f');
 });
 
-test('groups grow around contents and resizing cannot clip titles or cards', () => {
-  const board = createWorkspace(); board.nodes = [createNode('group', { id: 'g', x: 0, y: 0 }), createNode('text', { id: 't', parentId: 'g', x: -50, y: 20, width: 400, height: 220 })];
-  expandGroups(board); const group = board.nodes[0];
-  assert.ok(group.x <= -74 && group.y <= -52);
-  resizeNode(board, 'g', 160, 140);
-  assert.ok(group.x + group.width >= 374 && group.y + group.height >= 264);
+test('folders and groups share ordered layout without overlap or changing source coordinates', () => {
+  const board = createWorkspace(); board.nodes = [createNode('group', { id: 'g', width: 560 }), ...Array.from({ length: 4 }, (_, order) => createNode('reference', { id: `n${order}`, parentId: 'g', order, x: -500 }))];
+  const rects = containerLayout(board), first = rects.get('n0'), second = rects.get('n1');
+  assert.ok(second.worldX >= first.worldX + first.width); assert.ok(first.worldY >= rects.get('g').worldY + 64);
+  placeInContainer(board, ['n3'], 'g', 0); assert.equal(containerLayout(board).get('n3').x, 0);
+  assert.equal(board.nodes[1].x, -500); board.nodes[0].width = 330;
+  const narrow = containerLayout(board); assert.equal(narrow.get('g').columns, 1); assert.ok(narrow.get('n0').y > narrow.get('n3').y);
 });
 
 test('copying containers remaps only canvas IDs and history never clones the source document', () => {
