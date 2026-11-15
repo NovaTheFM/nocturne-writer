@@ -1,5 +1,5 @@
 import { t } from '../../core/i18n.js';
-import { docText, escapeHtml as esc, safeImageUrl } from '../../core/utils.js';
+import { docText, escapeHtml as esc } from '../../core/utils.js';
 
 export const referenceKey = ref => JSON.stringify([ref.type, ref.worldId || '', ref.parentId || '', ref.id]);
 
@@ -49,11 +49,6 @@ export class WorkspaceEntities {
     if (item && ref.type === 'notes') return app.noteCard(item, false, { actions });
     if (item && ['timeline', 'subtimeline'].includes(ref.type)) return app.timelineCard(item, { isLast: true, isSub: ref.type === 'subtimeline', parentId: ref.parentId || '', actions, world: this.world(ref.worldId) });
     return `<div class="char-card knowledge-material-card">${actions}<div class="char-img"><i class="bx ${esc(value?.icon || 'bx-link')}"></i></div><div class="char-info"><h3>${esc(value?.title || t('Материал недоступен'))}</h3><p>${esc(value?.preview || '')}</p></div></div>`;
-  }
-  miniature(node) {
-    const value = node.ref && this.resolve(node.ref), image = safeImageUrl(value?.item?.image);
-    const icon = value?.item?.icon || value?.icon || (node.kind === 'folder' ? 'bx-folder' : node.kind === 'text' ? 'bx-text' : 'bx-collection');
-    return `<div class="kw-mini-card" data-kw-mini="${esc(node.id)}"><div class="kw-mini-visual">${image ? `<img src="${esc(image)}" alt="">` : `<i class="bx ${esc(icon)}"></i>`}</div><strong>${esc(value?.title || node.title || node.text || t('Текст'))}</strong></div>`;
   }
   canRename(ref) { return ['docs', 'document-notes', 'floatingNotes', 'source-folder', 'notes', 'locations', 'characters', 'timeline', 'subtimeline', 'world', 'rules'].includes(ref?.type); }
   world(id) { return !id || id === (this.app.state.activeLoreId || 'world') ? this.app.state.lore : this.app.loreById?.get(id); }

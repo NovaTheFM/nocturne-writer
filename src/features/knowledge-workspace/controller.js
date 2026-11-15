@@ -251,34 +251,28 @@ export class KnowledgeWorkspaceController {
   menu(x, y, actions, { anchor = null, toggle = false } = {}) {
     if (toggle && anchor && this.menuElement && this.menuAnchor === anchor) { this.closeMenu(); return; }
     this.closeMenu(); this.app.closeAllFloatingMenus();
-    const element = document.createElement('div'); element.className = 'kw-context-menu popover-surface'; element.setAttribute('role', 'menu');
-    element.innerHTML = actions.map((action, index) => `<button type="button" role="${action.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}" ${action.checked === undefined ? '' : `aria-checked="${action.checked}"`} data-kw-menu-index="${index}" class="floating-menu-item ${action.danger ? 'danger' : ''}" ${action.disabled ? 'disabled' : ''}><i class="bx ${action.checked ? 'bx-check' : action.icon || 'bx-minus'}" aria-hidden="true"></i><span>${esc(t(action.label))}</span></button>`).join('');
-    if (!element.isConnected) document.body.append(element); this.menuElement = element; this.menuAnchor = anchor; this.menuPoint = { x, y }; this.positionMenu();
+    const element = document.createElement('div'); element.className = 'kw-context-menu dropdown-menu popover-surface portal-floating-menu library-menu note-actions-menu'; element.setAttribute('role', 'menu'); element.dataset.floatingMenu = 'knowledgeActions';
+    element.innerHTML = this.app.floatingActionItems(actions.map((action, index) => ({ ...action, label: t(action.label), attributes: `data-kw-menu-index="${index}"` })));
+    document.getElementById('floating-menu-portal').append(element); this.menuElement = element; this.menuAnchor = anchor;
+    this.menuVirtualAnchor = { getBoundingClientRect: () => ({ left: x, right: x, top: y, bottom: y, width: 0, height: 0 }) }; this.positionMenu();
     element.onclick = async event => {
       const button = event.target.closest('[data-kw-menu-index]'); if (!button || button.disabled) return;
       event.stopPropagation(); const action = actions[Number(button.dataset.kwMenuIndex)]; this.closeMenu();
       try { await action.run(); } catch (error) { this.app.toast(error.message); }
     };
-    element.onkeydown = event => {
-      const buttons = [...element.querySelectorAll('button:not(:disabled)')], current = buttons.indexOf(document.activeElement);
-      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); buttons[(current + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length]?.focus(); }
-    };
-    const style = getComputedStyle(element);
-    this.app.runMotion(element, [{ opacity: 0, transform: 'translateY(var(--menu-offset-y, -6px)) scale(.97)' }, { opacity: 1, transform: 'translateY(0) scale(1)' }], { channel: 'kw-menu', duration: parseFloat(style.getPropertyValue('--menu-enter-duration')) || 240, easing: style.getPropertyValue('--menu-enter-easing').trim() || 'cubic-bezier(.22,1,.36,1)' }); element.querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
+    this.app.openFloatingMenu('knowledgeActions');
   }
   positionMenu() {
     const element = this.menuElement; if (!element) return;
     if (this.menuAnchor && !this.menuAnchor.isConnected) { this.closeMenu(); return; }
-    const anchor = this.menuAnchor?.getBoundingClientRect(), box = element.getBoundingClientRect();
-    const x = anchor ? anchor.left : this.menuPoint.x, below = anchor ? anchor.bottom + 6 : this.menuPoint.y;
-    const top = below + box.height <= innerHeight - 8 ? below : anchor && anchor.top > box.height + 8 ? anchor.top - box.height - 6 : innerHeight - box.height - 8;
-    element.style.left = `${Math.max(8, Math.min(innerWidth - box.width - 8, x))}px`; element.style.top = `${Math.max(8, top)}px`;
-    element.style.transformOrigin = top >= below ? 'center top' : 'center bottom'; element.style.setProperty('--menu-offset-y', top >= below ? '-6px' : '6px');
+    this.app.positionFloatingToolbarMenu('knowledgeActions');
   }
   closeMenu() {
-    const element = this.menuElement; if (!element) return; this.menuElement = null; this.menuAnchor = null; element.inert = true; element.style.pointerEvents = 'none';
-    const style = getComputedStyle(element), animation = this.app.runMotion(element, [{ opacity: 1, transform: 'translateY(0) scale(1)' }, { opacity: 0, transform: 'translateY(var(--menu-offset-y, -6px)) scale(.97)' }], { channel: 'kw-menu', duration: parseFloat(style.getPropertyValue('--menu-exit-duration')) || 150, easing: style.getPropertyValue('--menu-exit-easing').trim() || 'ease' });
-    animation.finished.finally(() => element.remove());
+    if (this.menuElement) this.app.closeFloatingMenu('knowledgeActions');
+  }
+  menuClosed(element) {
+    if (this.menuElement === element) { this.menuElement = null; this.menuAnchor = null; this.menuVirtualAnchor = null; }
+    element.inert = true; setTimeout(() => element.remove(), this.app.shouldReduceSurfaceMotion() ? 0 : 180);
   }
 
   beginExternal(ref, event) {

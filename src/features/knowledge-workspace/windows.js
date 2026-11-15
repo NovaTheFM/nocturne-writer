@@ -226,8 +226,9 @@ export class WorkspaceWindows {
     const start = event => {
       if (event.button !== 0 || event.target.closest('button') || record.maximized) return;
       event.preventDefault(); event.stopPropagation(); const geometry = { x: element.offsetLeft, y: element.offsetTop, width: element.offsetWidth, height: element.offsetHeight }, x = event.clientX, y = event.clientY, edge = event.currentTarget.dataset.kwResize;
+      element.__nocturneMotions?.get('window-geometry')?.animation?.cancel(); record.geometry = { ...geometry }; this.position(record);
       const target = event.currentTarget; target.setPointerCapture(event.pointerId);
-      const snapX = new MagneticAxis(), snapY = new MagneticAxis(); let frame, latest, previous = performance.now();
+      const snapX = new MagneticAxis(), snapY = new MagneticAxis(); let frame, latest, proposal, previous = performance.now();
       const draw = now => {
         frame = null; if (!latest) return;
         const dx = latest.clientX - x, dy = latest.clientY - y, dt = now - previous; previous = now;
@@ -235,18 +236,31 @@ export class WorkspaceWindows {
         else {
           let width = geometry.width + (edge.includes('e') ? dx : edge.includes('w') ? -dx : 0), height = geometry.height + (edge.includes('s') ? dy : edge.includes('n') ? -dy : 0);
           const targets = geometryTargets(new Map([...this.records.values()].filter(other => other !== record && other.view === record.view).map(other => [other.id, { parentId: null, worldX: other.element.offsetLeft, worldY: other.element.offsetTop, width: other.element.offsetWidth, height: other.element.offsetHeight }])), geometry, { align: record.view.board.align && !latest.altKey, magnet: record.view.board.magnet && !latest.altKey, gridSize: record.view.board.gridSize, resize: true, edge });
-          if (/[ew]/.test(edge)) width = snapX.update(width, targets.x, 1, dt);
-          if (/[ns]/.test(edge)) height = snapY.update(height, targets.y, 1, dt);
+          if (/[ew]/.test(edge)) snapX.update(width, targets.x.filter(item => item.value >= 280), 1, dt);
+          if (/[ns]/.test(edge)) snapY.update(height, targets.y.filter(item => item.value >= 240), 1, dt);
           width = Math.max(Math.min(300, record.view.root.clientWidth - 16), width); height = Math.max(220, height);
           record.geometry = { x: edge.includes('w') ? geometry.x + geometry.width - width : geometry.x, y: edge.includes('n') ? geometry.y + geometry.height - height : geometry.y, width, height };
+          proposal = snapX.anchor !== null || snapY.anchor !== null ? { ...record.geometry, width: Math.min(record.view.root.clientWidth - 16, snapX.anchor ?? width), height: Math.min(record.view.root.clientHeight - 72, snapY.anchor ?? height) } : null;
+          if (proposal && edge.includes('w')) proposal.x += width - proposal.width;
+          if (proposal && edge.includes('n')) proposal.y += height - proposal.height;
+          if (proposal) record.view.motion.proposal(record.id, element, proposal, element.parentElement, { outline: true });
+          else record.view.motion.clearProposals({ keys: [record.id] });
         }
         this.position(record);
       };
       const move = next => {
         latest = { clientX: next.clientX, clientY: next.clientY, altKey: next.altKey }; if (!frame) frame = requestAnimationFrame(draw);
       };
-      const finish = () => { if (frame) { cancelAnimationFrame(frame); draw(performance.now()); } target.removeEventListener('pointermove', move); target.removeEventListener('pointerup', finish); target.removeEventListener('pointercancel', cancel); this.persist(record.view); };
-      const cancel = () => { cancelAnimationFrame(frame); frame = null; latest = null; record.geometry = geometry; this.position(record); finish(); };
+      const finish = () => {
+        if (frame) { cancelAnimationFrame(frame); draw(performance.now()); }
+        if (proposal) {
+          const before = { left: element.style.left, top: element.style.top, width: element.style.width, height: element.style.height };
+          record.geometry = proposal; this.position(record);
+          this.app.runMotion(element, [before, { left: element.style.left, top: element.style.top, width: element.style.width, height: element.style.height }], { channel: 'window-geometry', duration: 240 });
+        }
+        record.view.motion.clearProposals({ keys: [record.id], placed: !!proposal }); target.removeEventListener('pointermove', move); target.removeEventListener('pointerup', finish); target.removeEventListener('pointercancel', cancel); if (target.hasPointerCapture(event.pointerId)) target.releasePointerCapture(event.pointerId); this.persist(record.view);
+      };
+      const cancel = () => { cancelAnimationFrame(frame); frame = null; latest = null; proposal = null; record.geometry = geometry; this.position(record); finish(); };
       target.addEventListener('pointermove', move); target.addEventListener('pointerup', finish); target.addEventListener('pointercancel', cancel);
     };
     header.addEventListener('pointerdown', start); element.querySelectorAll('[data-kw-resize]').forEach(handle => handle.addEventListener('pointerdown', start));
@@ -258,6 +272,7 @@ export class WorkspaceWindows {
   }
 
   async close(record) {
+    record.view.motion.clearProposals({ keys: [record.id], immediate: true });
     if (record.closing) return false; record.closing = true;
     try { await this.flush(record); }
     catch (error) { record.closing = false; this.app.toast(error.message); return false; }

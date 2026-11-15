@@ -1684,6 +1684,7 @@ class NocturneWriter {
       empty: document.getElementById('empty-project-menu'),
       folder: document.getElementById('mobile-folder-menu'),
       noteActions: document.getElementById('note-actions-menu'),
+      knowledgeActions: this.knowledgeWorkspace?.menuElement,
       library: document.getElementById('library-menu'),
       kb: document.getElementById('kb-menu'),
       mode: document.getElementById('review-mode-menu'),
@@ -1715,6 +1716,7 @@ class NocturneWriter {
       empty: this.emptyProjectMenuAnchor?.isConnected ? this.emptyProjectMenuAnchor : document.querySelector('[data-action="toggle-empty-project-menu"]'),
       folder: this.mobileFolderMenuAnchor?.isConnected ? this.mobileFolderMenuAnchor : null,
       noteActions: this.noteActionsAnchor?.isConnected ? this.noteActionsAnchor : null,
+      knowledgeActions: this.knowledgeWorkspace?.menuAnchor || this.knowledgeWorkspace?.menuVirtualAnchor,
       library: document.querySelector('[data-action="toggle-library-menu"]'),
       kb: document.querySelector('#kb-dropdown [data-action="toggle-kb-menu"]'),
       mode: document.querySelector('#review-mode-dropdown [data-action="toggle-review-mode-menu"]'),
@@ -1744,14 +1746,14 @@ class NocturneWriter {
 
   positionFloatingToolbarMenu(key, anchor = this.floatingMenuAnchor(key)) {
     const surface = this.floatingMenuSurface(key);
-    if (!surface || !anchor || !['empty', 'folder', 'noteActions', 'library', 'kb', 'mode', 'format', 'split', 'notes', 'search', 'review', 'bookmarkScope', 'bookmarkPane'].includes(key)) return;
+    if (!surface || !anchor || !['empty', 'folder', 'noteActions', 'knowledgeActions', 'library', 'kb', 'mode', 'format', 'split', 'notes', 'search', 'review', 'bookmarkScope', 'bookmarkPane'].includes(key)) return;
     const anchorRect = anchor.getBoundingClientRect();
     if (key === 'noteActions') surface.style.maxHeight = '';
     const menuRect = { width: surface.offsetWidth, height: surface.offsetHeight };
     const margin = 10;
     const gap = 10;
-    if (key === 'noteActions') {
-      const cardRect = (anchor.closest('.note-card, .mobile-lore-card') || anchor).getBoundingClientRect();
+    if (key === 'noteActions' || key === 'knowledgeActions' && anchor.closest?.('[data-kw-node]')) {
+      const cardRect = (anchor.closest('.note-card, .mobile-lore-card, [data-kw-node]') || anchor).getBoundingClientRect();
       const fitsRight = cardRect.right + gap + menuRect.width <= innerWidth - margin;
       const left = fitsRight ? cardRect.right + gap : Math.max(margin, Math.min(cardRect.left, innerWidth - menuRect.width - margin));
       const below = cardRect.bottom + gap, belowSpace = innerHeight - margin - below, aboveSpace = cardRect.top - gap - margin;
@@ -1806,8 +1808,8 @@ class NocturneWriter {
     el.style.pointerEvents = '';
     if (surface && surface !== el) surface.style.pointerEvents = '';
     this.activeFloatingMenuKey = key;
-    this.floatingMenuAnchor(key)?.setAttribute('aria-expanded', 'true');
-    if (['empty', 'folder', 'noteActions', 'library', 'mode', 'bookmarkScope'].includes(key)) (el.querySelector('[aria-checked="true"]') || el.querySelector('button'))?.focus({ preventScroll: true });
+    this.floatingMenuAnchor(key)?.setAttribute?.('aria-expanded', 'true');
+    if (['empty', 'folder', 'noteActions', 'knowledgeActions', 'library', 'mode', 'bookmarkScope'].includes(key)) (el.querySelector('[aria-checked="true"]') || el.querySelector('button'))?.focus({ preventScroll: true });
     if (key === 'split') this.splitMenuOpen = true;
     this.syncFloatingMenuPortalState();
     requestAnimationFrame(() => this.positionFloatingToolbarMenu(key));
@@ -1826,7 +1828,7 @@ class NocturneWriter {
     this.floatingMenuCloseTimers.delete(key);
     el.classList.remove(this.menuOpenClass(key));
     this.floatingMenuAnchorWrapper(key)?.classList.remove('active');
-    this.floatingMenuAnchor(key)?.setAttribute('aria-expanded', 'false');
+    this.floatingMenuAnchor(key)?.setAttribute?.('aria-expanded', 'false');
     if (surface && surface !== el) {
       el.removeAttribute('aria-hidden');
       surface.setAttribute('aria-hidden', 'true');
@@ -1848,12 +1850,13 @@ class NocturneWriter {
     } else {
       (surface || el).classList.remove('popover-closing');
     }
+    if (key === 'knowledgeActions') this.knowledgeWorkspace.menuClosed(el);
     this.syncFloatingMenuPortalState();
   }
 
   closeAllFloatingMenus(options = '') {
     const except = typeof options === 'string' ? options : (options?.except || '');
-    ['empty', 'folder', 'noteActions', 'library', 'kb', 'mode', 'format', 'split', 'notes', 'search', 'review', 'doc', 'context', 'bookmarkScope', 'bookmarkPane'].forEach((key) => {
+    ['empty', 'folder', 'noteActions', 'knowledgeActions', 'library', 'kb', 'mode', 'format', 'split', 'notes', 'search', 'review', 'doc', 'context', 'bookmarkScope', 'bookmarkPane'].forEach((key) => {
       if (key !== except) this.closeFloatingMenu(key, { animate: key !== 'doc' && key !== 'context' });
     });
   }
@@ -6740,11 +6743,11 @@ class NocturneWriter {
     }
     if (event.key === 'Tab' && this.isFloatingMenuOpen('empty')) { this.closeFloatingMenu('empty'); this.floatingMenuAnchor('empty')?.focus(); return; }
     if (event.key === 'Tab' && this.isFloatingMenuOpen('noteActions')) { this.closeFloatingMenu('noteActions'); this.floatingMenuAnchor('noteActions')?.focus(); return; }
-    const keyboardMenu = ['empty', 'folder', 'noteActions', 'library', 'mode', 'bookmarkScope', 'bookmarkPane'].find(key => this.isFloatingMenuOpen(key));
+    const keyboardMenu = ['empty', 'folder', 'noteActions', 'knowledgeActions', 'library', 'mode', 'bookmarkScope', 'bookmarkPane'].find(key => this.isFloatingMenuOpen(key));
     if (keyboardMenu && ['ArrowDown', 'ArrowUp', 'Home', 'End', 'Escape'].includes(event.key)) {
       event.preventDefault();
-      if (event.key === 'Escape') { this.closeFloatingMenu(keyboardMenu); this.floatingMenuAnchor(keyboardMenu)?.focus(); return; }
-      const options = [...this.floatingMenuElement(keyboardMenu).querySelectorAll('button')];
+      if (event.key === 'Escape') { const anchor = this.floatingMenuAnchor(keyboardMenu); this.closeFloatingMenu(keyboardMenu); anchor?.focus?.(); return; }
+      const options = [...this.floatingMenuElement(keyboardMenu).querySelectorAll('button:not(:disabled)')];
       const index = options.indexOf(document.activeElement);
       const next = event.key === 'Home' ? 0 : event.key === 'End' ? options.length - 1 : event.key === 'ArrowDown' ? (index + 1) % options.length : (index - 1 + options.length) % options.length;
       options[next]?.focus(); return;
@@ -17235,8 +17238,12 @@ class NocturneWriter {
     if (!note) return;
     this.noteActionsAnchor = anchor;
     const actions = [['edit-note-as-doc', 'bx-file', t('Редактировать как документ')], ['toggle-note-completed', note.completed ? 'bx-undo' : 'bx-check-double', note.completed ? t('Вернуть в работу') : t('Отметить исполненной')], ['clean-note', 'reaper-icon', t('Чистильщик™')], ['dump-single-entity', 'bx-download', t('Экспорт записи')], ['delete-lore', 'bx-trash', t('Удалить запись')]];
-    this.updateSurfaceHTML(this.floatingMenuElement('noteActions'), actions.map(([action, icon, label]) => `<button type="button" role="menuitem" class="floating-menu-item ${action === 'delete-lore' ? 'danger' : ''}" data-action="${action}" data-lore-type="notes" data-lore-id="${escapeHtml(note.id)}"><i class="${icon === 'reaper-icon' ? icon : `bx ${icon}`}" aria-hidden="true"></i><span>${label}</span></button>`).join(''), { animate: false });
+    this.updateSurfaceHTML(this.floatingMenuElement('noteActions'), this.floatingActionItems(actions.map(([action, icon, label]) => ({ icon, label, danger: action === 'delete-lore', attributes: `data-action="${action}" data-lore-type="notes" data-lore-id="${escapeHtml(note.id)}"` }))), { animate: false });
     this.openFloatingMenu('noteActions');
+  }
+
+  floatingActionItems(actions) {
+    return actions.map(action => action.separator ? '<div class="context-separator" role="separator"></div>' : `<button type="button" role="${action.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}" ${action.checked === undefined ? '' : `aria-checked="${!!action.checked}"`} class="floating-menu-item ${action.danger ? 'danger' : ''}" ${action.disabled ? 'disabled' : ''} ${action.attributes || ''}><i class="${action.icon === 'reaper-icon' ? action.icon : `bx ${action.checked ? 'bx-check' : action.icon || 'bx-minus'}`}" aria-hidden="true"></i><span>${escapeHtml(action.label)}</span></button>`).join('');
   }
 
   renderKb() {
@@ -25379,7 +25386,7 @@ ${raw}`;
 
     if (!portal) return;
 
-    const hasOpenMenu = ['empty', 'folder', 'noteActions', 'library', 'kb', 'mode', 'format', 'split', 'notes', 'search', 'review', 'bookmarkScope', 'bookmarkPane']
+    const hasOpenMenu = ['empty', 'folder', 'noteActions', 'knowledgeActions', 'library', 'kb', 'mode', 'format', 'split', 'notes', 'search', 'review', 'bookmarkScope', 'bookmarkPane']
 
       .some((key) => this.isFloatingMenuOpen(key));
 

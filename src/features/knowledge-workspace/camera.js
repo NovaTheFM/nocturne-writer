@@ -43,11 +43,10 @@ export class MagneticAxis {
     const acquire = 6 / zoom, release = 11 / zoom;
     const targets = candidates.map(candidate => typeof candidate === 'number' ? { value: candidate, key: String(candidate), priority: 0 } : candidate);
     const retained = targets.find(candidate => candidate.key === this.key);
+    const candidate = targets.filter(item => Math.abs(item.value - value) <= (item.spacing ? item.spacing / 2 : acquire)).sort((a, b) => (a.priority || 0) - (b.priority || 0) || Math.abs(a.value - value) - Math.abs(b.value - value))[0];
     if (retained) this.anchor = retained.value;
-    if (this.anchor !== null && Math.abs(value - this.anchor) > release) { this.anchor = null; this.key = null; }
+    if (!retained || Math.abs(value - this.anchor) > (retained.spacing ? retained.spacing / 2 + 2 / zoom : release) || candidate && candidate.priority < retained.priority) { this.anchor = null; this.key = null; }
     if (this.anchor === null) {
-      const score = candidate => Math.abs(candidate.value - value) + (candidate.priority || 0) * 1.5 / zoom;
-      const candidate = targets.filter(candidate => Math.abs(candidate.value - value) <= acquire).sort((a, b) => score(a) - score(b))[0];
       if (candidate) { this.anchor = candidate.value; this.key = candidate.key; }
     }
     const target = this.anchor === null ? 0 : this.anchor - value;
@@ -58,11 +57,14 @@ export class MagneticAxis {
 }
 
 export function geometryTargets(rects, geometry, { align, magnet, gridSize, excluded = new Set(), parentId = null, resize = false, edge = '', gridOrigin = { x: 0, y: 0 } }) {
-  const x = [], y = [], add = (list, value, key, priority = 0) => { if (Number.isFinite(value)) list.push({ value, key, priority }); };
+  const x = [], y = [], add = (list, value, key, priority = 0, spacing = null) => { if (Number.isFinite(value)) list.push({ value, key, priority, spacing }); };
   const origin = resize ? { x: 0, y: 0 } : gridOrigin, rawX = (resize ? geometry.width : geometry.x) - origin.x, rawY = (resize ? geometry.height : geometry.y) - origin.y;
-  if (align) { add(x, origin.x + Math.round(rawX / gridSize) * gridSize, `grid-x:${Math.round(rawX / gridSize)}`, 1); add(y, origin.y + Math.round(rawY / gridSize) * gridSize, `grid-y:${Math.round(rawY / gridSize)}`, 1); }
+  if (align) for (const offset of [-1, 0, 1]) {
+    const column = Math.round(rawX / gridSize) + offset, row = Math.round(rawY / gridSize) + offset;
+    add(x, origin.x + column * gridSize, `grid-x:${column}`, 1, gridSize); add(y, origin.y + row * gridSize, `grid-y:${row}`, 1, gridSize);
+  }
   if (magnet) for (const [id, rect] of rects) {
-    if (excluded.has(id) || id === '__slot' || rect.parentId !== parentId) continue;
+    if (excluded.has(id) || id.startsWith('__slot') || rect.parentId !== parentId) continue;
     if (resize) {
       add(x, rect.width, `${id}:width`); add(y, rect.height, `${id}:height`);
       if (edge.includes('e')) add(x, rect.worldX + rect.width - geometry.x, `${id}:right`);

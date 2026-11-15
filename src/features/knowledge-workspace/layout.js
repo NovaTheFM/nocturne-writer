@@ -25,7 +25,7 @@ export function containerLayout(board, { textSize = node => node, overrides = ne
   }
   if (preview && !isFreeGroup(byId.get(preview.parentId)) && isExpanded(byId.get(preview.parentId))) {
     const list = children.get(preview.parentId) || [];
-    list.splice(Math.min(list.length, preview.index), 0, { id: '__slot', kind: 'slot', width: preview.width || 220, height: preview.height || 310 });
+    list.splice(Math.min(list.length, preview.index), 0, ...(preview.items || [{ width: preview.width || 220, height: preview.height || 310 }]).map((size, index) => ({ id: `__slot:${index}`, kind: 'slot', ...size })));
     children.set(preview.parentId, list);
   }
   const measure = (node, cellWidth = null, parent = null) => {
@@ -38,7 +38,17 @@ export function containerLayout(board, { textSize = node => node, overrides = ne
     }
     const result = { id: node.id, x: change.x ?? node.x, y: change.y ?? node.y, width, height, expanded, children: [], contentHeight: 0, contentWidth: 0, columns: 0 };
     if (!isContainer(node)) return result;
-    if (!expanded) { result.width = Math.max(160, Math.min(260, node.width || 208)); result.height = 240; return result; }
+    if (!expanded) {
+      result.width = Math.max(160, Math.min(260, node.width || 208)); result.height = 240;
+      const cellWidth = (result.width - 54) / 2, cellHeight = 59;
+      (children.get(node.id) || []).forEach((child, index) => {
+        const geometry = measure(child), scale = Math.min(cellWidth / geometry.width, cellHeight / geometry.height);
+        const slot = Math.min(index, 3);
+        Object.assign(geometry, { x: slot % 2 * (cellWidth + 12) + (cellWidth - geometry.width * scale) / 2, y: Math.floor(slot / 2) * (cellHeight + 12), displayScale: scale, miniature: true, miniHidden: index >= 4, children: [] });
+        result.children.push(geometry);
+      });
+      result.contentWidth = result.width - 42; result.contentHeight = 130; return result;
+    }
     const list = children.get(node.id) || [];
     if (node.kind === 'folder') width = cellWidth || change.width || node.expandedWidth || (Math.min(2, Math.max(1, list.length)) * 220 + Math.min(1, Math.max(0, list.length - 1)) * CONTAINER_GAP + 42);
     width = Math.max(cellWidth ? 220 : 280, width); result.width = width;
@@ -47,10 +57,11 @@ export function containerLayout(board, { textSize = node => node, overrides = ne
       for (const child of list) {
         const geometry = measure(child, null, node);
         const change = overrides.get(child.id);
-        geometry.x = change?.localX ?? child.x; geometry.y = change?.localY ?? child.y;
+        geometry.x = Math.max(0, change?.localX ?? child.x); geometry.y = Math.max(0, change?.localY ?? child.y);
         result.children.push(geometry);
       }
       result.contentWidth = Math.max(inner, ...result.children.map(child => child.x + child.width));
+      result.width = Math.max(width, result.contentWidth + 2 * (CONTAINER_PADDING + CONTAINER_BORDER));
       result.contentHeight = Math.max(90, ...result.children.map(child => child.y + child.height));
     } else {
       const columns = Math.max(1, Math.min(node.kind === 'folder' && !node.manualWidth ? 2 : 4, Math.floor((inner + CONTAINER_GAP) / 244)));
@@ -68,11 +79,12 @@ export function containerLayout(board, { textSize = node => node, overrides = ne
       result.contentWidth = inner; result.contentHeight = Math.max(90, rowY + rowHeight - (column ? 0 : CONTAINER_GAP)); result.columns = columns;
     }
     const natural = CONTAINER_HEADER + CONTAINER_GAP + result.contentHeight + CONTAINER_PADDING + 2 * CONTAINER_BORDER;
-    result.height = change.height ?? (node.manualHeight ? node.expandedHeight || node.height : Math.max(240, Math.min(1400, natural)));
+    result.height = node.kind === 'group' ? Math.max(240, natural, change.height ?? (node.manualHeight ? node.expandedHeight || node.height : 0)) : Math.max(240, Math.min(1400, natural));
+    result.scrollable = node.kind === 'folder' && natural > result.height + .5;
     return result;
   };
   const register = (geometry, parent = null) => {
-    const offset = parent ? scroll.get(parent.id) || { x: 0, y: 0 } : { x: 0, y: 0 };
+    const offset = parent?.scrollable ? scroll.get(parent.id) || { x: 0, y: 0 } : { x: 0, y: 0 };
     geometry.worldX = parent ? parent.worldX + CONTAINER_BORDER + CONTAINER_PADDING + geometry.x - offset.x : geometry.x;
     geometry.worldY = parent ? parent.worldY + CONTAINER_BORDER + CONTAINER_HEADER + CONTAINER_GAP + geometry.y - offset.y : geometry.y;
     geometry.parentId = parent?.id || null; geometry.depth = parent ? parent.depth + 1 : 0;

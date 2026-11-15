@@ -2,9 +2,12 @@ export const WORKSPACE_MOTION = Object.freeze({ response: 140, layout: 460, cont
 export const resizeHandles = () => ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'].map(edge => `<span class="kw-resize-zone kw-resize-${edge}" data-kw-resize="${edge}"></span>`).join('');
 
 export class WorkspaceMotion {
-  constructor(app) { this.app = app; this.active = new Map(); this.flights = new Map(); }
+  constructor(app) { this.app = app; this.active = new Map(); this.flights = new Map(); this.proposals = new Map(); }
   capture(elements) {
-    return new Map([...elements].filter(([, element]) => element.isConnected).map(([id, element]) => [id, element.getBoundingClientRect()]));
+    return new Map([...elements].filter(([, element]) => element.isConnected && !element.hidden).map(([id, element]) => {
+      const rect = element.getBoundingClientRect(), style = getComputedStyle(element);
+      return [id, { left: rect.left, top: rect.top, width: rect.width, height: rect.height, fullWidth: parseFloat(style.width), fullHeight: parseFloat(style.height), opacity: Number(style.opacity) }];
+    }));
   }
   cancel(element) { this.active.get(element)?.cancel(); this.active.delete(element); }
   layout(before, elements, { containerId = null, origins = new Map() } = {}) {
@@ -21,8 +24,9 @@ export class WorkspaceMotion {
       const parentId = element.parentElement?.closest('[data-kw-node]')?.dataset.kwNode, parentOld = before.get(parentId), parentNew = after.get(parentId);
       const dx = (old.left - rect.left - (parentOld && parentNew ? parentOld.left - parentNew.left : 0)) / parentScale, dy = (old.top - rect.top - (parentOld && parentNew ? parentOld.top - parentNew.top : 0)) / parentScale;
       if (Math.abs(dx) + Math.abs(dy) + Math.abs(old.width - rect.width) + Math.abs(old.height - rect.height) < .5) continue;
-      const duration = id === containerId ? WORKSPACE_MOTION.container : WORKSPACE_MOTION.layout;
-      const frames = [{ width: `${old.width / parentScale}px`, height: `${old.height / parentScale}px`, translate: `${dx}px ${dy}px` }, { width: `${rect.width / parentScale}px`, height: `${rect.height / parentScale}px`, translate: '0px 0px' }];
+      const duration = containerId ? WORKSPACE_MOTION.container : WORKSPACE_MOTION.layout;
+      const matrix = new DOMMatrix(element.style.transform), oldScale = old.width / ((old.fullWidth || old.width / parentScale) * parentScale);
+      const frames = [{ width: `${old.fullWidth || old.width / parentScale}px`, height: `${old.fullHeight || old.height / parentScale}px`, transform: `translate(${matrix.e + dx}px,${matrix.f + dy}px) scale(${oldScale})`, opacity: old.opacity ?? 1 }, { width: `${rect.fullWidth}px`, height: `${rect.fullHeight}px`, transform: element.style.transform, opacity: rect.opacity }];
       const motion = this.app.runMotion(element, frames, { channel: 'workspace-layout', duration, easing: WORKSPACE_MOTION.easing });
       this.active.set(element, motion.animation);
       motion.finished.finally(() => { if (this.active.get(element) === motion.animation) this.active.delete(element); });
@@ -31,6 +35,29 @@ export class WorkspaceMotion {
   enter(element) {
     const surface = element.querySelector(':scope > .kw-presence') || element;
     this.app.runMotion(surface, [{ opacity: 0, transform: 'translateY(6px) scale(.96)' }, { opacity: 1, transform: 'translateY(0) scale(1)' }], { channel: 'workspace-presence', duration: 240 });
+  }
+  proposal(key, source, geometry, layer, { outline = false } = {}) {
+    let record = this.proposals.get(key);
+    if (!record) {
+      const element = source.cloneNode(!outline); element.classList.remove('kw-selected', 'kw-pressed', 'kw-dragging'); element.classList.add('kw-placement-preview'); element.removeAttribute('data-kw-node'); element.removeAttribute('data-kw-mini'); element.removeAttribute('id'); element.inert = true; element.setAttribute('aria-hidden', 'true'); element.querySelectorAll('[data-kw-node], [id]').forEach(child => { child.removeAttribute('data-kw-node'); child.removeAttribute('id'); });
+      Object.assign(element.style, { left: '0', top: '0' }); layer.append(element); record = { element }; this.proposals.set(key, record);
+    }
+    const wasExiting = record.exiting; record.exiting = false;
+    const element = record.element, current = getComputedStyle(element), before = { transform: current.transform, opacity: record.started ? current.opacity : 0, width: current.width, height: current.height };
+    const transform = `translate(${geometry.x}px,${geometry.y}px)`, width = `${geometry.width}px`, height = `${geometry.height}px`, signature = `${transform}/${width}/${height}`;
+    if (record.signature === signature && record.started && !wasExiting) return;
+    if (!record.started) Object.assign(before, { transform, width, height });
+    record.signature = signature; Object.assign(element.style, { transform, width, height, opacity: '.23' });
+    this.app.runMotion(element, [before, { transform, opacity: .23, width, height }], { channel: 'workspace-proposal', duration: 160 }); record.started = true;
+  }
+  clearProposals({ placed = false, immediate = false, keys = null } = {}) {
+    for (const [key, record] of this.proposals) {
+      if (keys && !keys.includes(key)) continue;
+      if (immediate) { record.element.remove(); this.proposals.delete(key); continue; }
+      if (record.exiting) continue; record.exiting = true; record.signature = null;
+      const style = getComputedStyle(record.element), geometry = { transform: style.transform, width: style.width, height: style.height };
+      this.app.runMotion(record.element, [{ ...geometry, opacity: style.opacity }, ...(placed ? [{ ...geometry, opacity: .23, offset: .8 }] : []), { ...geometry, opacity: 0 }], { channel: 'workspace-proposal', duration: placed ? WORKSPACE_MOTION.layout : 120, easing: 'linear' }).finished.then(() => { if (record.exiting) { record.element.remove(); this.proposals.delete(key); } });
+    }
   }
   flight(key, source, from, to, { target = null, receive = false, adopt = false } = {}) {
     const existing = this.flights.get(key);
@@ -63,7 +90,7 @@ export class WorkspaceMotion {
       if (receive && target?.isConnected) this.app.runMotion(target, [{ transform: 'scale(.94)' }, { transform: 'scale(1.04)', offset: .55 }, { transform: 'scale(1)' }], { channel: 'workspace-receive', duration: 240 });
     });
   }
-  destroy() { for (const animation of this.active.values()) animation?.cancel(); this.active.clear(); for (const record of this.flights.values()) { clearTimeout(record.revealTimer); record.revealMotion?.animation?.cancel(); record.motion?.animation?.cancel(); record.target?.removeAttribute('data-kw-flight-hidden'); record.element.remove(); } this.flights.clear(); }
+  destroy() { this.clearProposals({ immediate: true }); for (const animation of this.active.values()) animation?.cancel(); this.active.clear(); for (const record of this.flights.values()) { clearTimeout(record.revealTimer); record.revealMotion?.animation?.cancel(); record.motion?.animation?.cancel(); record.target?.removeAttribute('data-kw-flight-hidden'); record.element.remove(); } this.flights.clear(); }
 }
 
 export function smoothScroll(event, element, app) {

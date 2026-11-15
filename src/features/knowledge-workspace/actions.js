@@ -22,13 +22,14 @@ export class CanvasActions {
       if (one?.kind === 'text') add('Редактировать', 'bx-edit', () => this.editText(one, true));
       if (one && one.kind !== 'text' && (!one.ref || this.controller.entities.canRename(one.ref))) add('Переименовать', 'bx-rename', () => this.controller.renameNode(this, one));
       if (one?.kind === 'group') add('Описание группы', 'bx-align-left', () => this.controller.describeGroup(this, one));
+      if (one?.kind === 'group') add('Нормализировать размеры', 'bx-collapse', () => this.normalizeSizes((this.rects.get(one.id)?.children || []).map(child => child.id)), orderedChildren(this.board, one.id).filter(child => child.kind === 'reference').length < 2 || !canTransform(this.board, one.id));
       if (one?.kind === 'group') add('Компоновка группы', 'bx-layout', () => this.controller.menu(x, y, [
         ...[['ordered', 'Упорядоченная раскладка'], ['free', 'Свободное размещение']].map(([mode, label]) => ({ label, checked: (one.layoutMode || 'ordered') === mode, run: () => this.transact(() => setGroupLayout(this.board, one, mode, this.rects)), disabled: !canTransform(this.board, one.id) })),
         ...[['autoSort', 'Автоматическая сортировка'], ['snapInside', 'Внутренняя сетка'], ['allowChildResize', 'Изменение размеров карточек']].map(([key, label]) => ({ label, checked: key === 'allowChildResize' ? one[key] !== false : !!one[key], run: () => this.transact(() => { one[key] = key === 'allowChildResize' ? one[key] === false : !one[key]; }), disabled: !canTransform(this.board, one.id) || key === 'autoSort' && isFreeGroup(one) })),
       ]));
       if (one && isContainer(one) && one.manualHeight) add('Автоматическая высота', 'bx-expand-vertical', () => this.transact(() => { one.manualHeight = false; }));
       const inheritedPin = nodes.some(node => ancestors(this.board, node.id).some(parent => parent.pinned && !ids.includes(parent.id)));
-      add(inheritedPin ? 'Закреплено в контейнере' : nodes.every(node => node.pinned) ? 'Открепить' : 'Закрепить', 'bx-pin', () => this.transact(() => {
+      add(inheritedPin ? 'Закреплено в контейнере' : nodes.every(node => node.pinned) ? nodes.length > 1 ? 'Открепить выделенные' : 'Открепить' : nodes.length > 1 ? 'Закрепить выделенные' : 'Закрепить', 'bx-pin', () => this.transact(() => {
         const containers = new Set(nodes.flatMap(node => [node.id, ...ancestors(this.board, node.id).map(parent => parent.id)]));
         for (const id of containers) if (this.board.nodes.find(node => node.id === id)?.autoSort) this.rects.get(id)?.children.forEach((child, order) => { const item = this.board.nodes.find(node => node.id === child.id); if (item) item.order = order; });
         const pin = !nodes.every(node => node.pinned); nodes.forEach(node => { if (!ancestors(this.board, node.id).some(parent => parent.pinned && !ids.includes(parent.id))) node.pinned = pin; });
@@ -40,8 +41,12 @@ export class CanvasActions {
       if (nodes.some(node => node.parentId)) add('Извлечь из контейнера', 'bx-log-out', () => this.extract(ids), nodes.some(node => !canArrange(this.board, node.id)));
       if (nodes.length > 1) {
         add('Создать группу из выделенного', 'bx-collection', () => this.groupSelection(), nodes.some(node => !canArrange(this.board, node.id)));
-        add('Выровнять по левому краю', 'bx-align-left', () => this.align('left'), nodes.some(node => node.parentId || !canTransform(this.board, node.id)));
-        add('Выровнять по верхнему краю', 'bx-align-middle', () => this.align('top'), nodes.some(node => node.parentId || !canTransform(this.board, node.id)));
+        add('Создать папку из выделенного', 'bx-folder-plus', () => this.folderSelection(), nodes.some(node => !canArrange(this.board, node.id)));
+        add('Расположение и размеры', 'bx-layout', () => this.controller.menu(x, y, [
+          ...[['horizontal', 'Выровнять по горизонтали'], ['vertical', 'Выровнять по вертикали'], ['left', 'Выровнять по левому краю'], ['top', 'Выровнять по верхнему краю'], ['distribute-x', 'Распределить по горизонтали'], ['distribute-y', 'Распределить по вертикали']].map(([mode, label]) => ({ label, icon: 'bx-align-middle', run: () => this.organizeSelection(mode) })),
+          { separator: true }, ...[['width', 'Одинаковая ширина'], ['height', 'Одинаковая высота'], ['both', 'Нормализировать размеры']].map(([mode, label]) => ({ label, icon: 'bx-collapse', run: () => this.normalizeSizes([...this.selection], mode) })),
+        ]));
+        if (nodes.some(node => node.pinned) && !nodes.every(node => node.pinned)) add('Открепить выделенные', 'bx-pin', () => this.transact(() => { nodes.filter(node => !ancestors(this.board, node.id).some(parent => parent.pinned && !ids.includes(parent.id))).forEach(node => { node.pinned = false; }); this.controller.windows.enforcePins(this); }), inheritedPin);
       }
       if (one) add('На передний план', 'bx-layer-plus', () => this.transact(() => { one.z = Math.max(...this.board.nodes.map(node => node.z || 0)) + 1; }));
       if (one?.kind === 'text') for (const [style, label] of [['heading', 'Крупный заголовок'], ['body', 'Обычный текст'], ['caption', 'Подпись']]) add(label, 'bx-font', () => this.transact(() => { one.textStyle = style; }));
@@ -67,6 +72,49 @@ export class CanvasActions {
     if (!nodes.length || nodes.some(node => !canArrange(this.board, node.id))) return;
     const box = bounds(nodes.map(node => { const rect = this.rects.get(node.id); return { x: rect.worldX, y: rect.worldY, width: rect.width, height: rect.height }; }));
     this.transact(() => { const group = createNode('group', { title: t('Новая группа'), x: box.x - 20, y: box.y - 64, width: Math.max(520, Math.min(850, box.width + 40)), parentId: null }); this.board.nodes.push(group); placeInContainer(this.board, nodes.map(node => node.id), group.id); this.selection = new Set([group.id]); });
+  }
+
+  folderSelection() {
+    const nodes = selectionRoots(this.board, [...this.selection]); if (!nodes.length || nodes.some(node => !canArrange(this.board, node.id))) return;
+    const box = bounds(nodes.map(node => { const rect = this.rects.get(node.id); return { x: rect.worldX, y: rect.worldY, width: rect.width, height: rect.height }; }));
+    this.transact(() => { const folder = createNode('folder', { title: t('Новая папка'), x: box.x, y: box.y, width: 208, height: 240, expanded: false }); this.board.nodes.push(folder); placeInContainer(this.board, nodes.map(node => node.id), folder.id); this.selection = new Set([folder.id]); });
+  }
+
+  normalizeSizes(ids, mode = 'both') {
+    const nodes = ids.map(id => this.board.nodes.find(node => node.id === id)).filter(node => node?.kind === 'reference'), sample = this.rects.get(nodes[0]?.id); if (!sample || nodes.length < 2) return;
+    this.transact(() => {
+      for (const node of nodes.slice(1)) {
+        if (!canArrange(this.board, node.id) || this.board.nodes.find(parent => parent.id === node.parentId)?.kind === 'folder') continue;
+        if (mode !== 'height') node.width = sample.width;
+        if (mode !== 'width') node.height = sample.height;
+        node.userSize = true;
+        if (node.parentId && !isFreeGroup(this.board.nodes.find(parent => parent.id === node.parentId))) continue;
+        const others = this.board.nodes.filter(other => other.id !== node.id && other.parentId === node.parentId);
+        for (let pass = 0; pass < others.length; pass++) {
+          const overlaps = others.filter(other => node.x < other.x + other.width && node.x + node.width > other.x && node.y < other.y + other.height && node.y + node.height > other.y);
+          if (!overlaps.length) break;
+          node.y = Math.max(...overlaps.map(other => other.y + other.height)) + 24;
+        }
+      }
+    });
+  }
+
+  organizeSelection(mode) {
+    const nodes = selectionRoots(this.board, [...this.selection]).filter(node => canArrange(this.board, node.id) && (!node.parentId || isFreeGroup(this.board.nodes.find(parent => parent.id === node.parentId))));
+    if (nodes.length < 2) return;
+    const entries = nodes.map(node => ({ node, rect: this.rects.get(node.id) })), box = bounds(entries.map(({ rect }) => ({ ...rect, x: rect.worldX, y: rect.worldY })));
+    this.transact(() => {
+      if (mode.startsWith('distribute')) {
+        const horizontal = mode.endsWith('x'), axis = horizontal ? 'x' : 'y', position = horizontal ? 'worldX' : 'worldY', size = horizontal ? 'width' : 'height';
+        entries.sort((a, b) => a.rect[position] - b.rect[position]); const extent = horizontal ? box.width : box.height, gap = Math.max(24, (extent - entries.reduce((sum, item) => sum + item.rect[size], 0)) / (entries.length - 1));
+        let cursor = horizontal ? box.x : box.y; for (const { node, rect } of entries) { node[axis] += cursor - rect[position]; cursor += rect[size] + gap; }
+      } else for (const { node, rect } of entries) {
+        if (mode === 'left') node.x += box.x - rect.worldX;
+        if (mode === 'top') node.y += box.y - rect.worldY;
+        if (mode === 'horizontal') node.y += box.y + (box.height - rect.height) / 2 - rect.worldY;
+        if (mode === 'vertical') node.x += box.x + (box.width - rect.width) / 2 - rect.worldX;
+      }
+    });
   }
 
   align(direction) {

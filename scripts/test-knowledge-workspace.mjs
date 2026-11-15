@@ -22,12 +22,13 @@ async function step(index, run) {
   finally { await writeFile(join(output, 'results.json'), JSON.stringify({ results }, null, 2)); }
 }
 async function settle() {
-  await page.waitForFunction(() => { const v = [...window.nocturneApp.knowledgeWorkspace.views.values()][0]; return v && !v.camera.raf && !v.gesture && !v.motion.active.size && !v.motion.flights.size; });
+    await page.waitForFunction(() => { const v = [...window.nocturneApp.knowledgeWorkspace.views.values()][0]; return v && !v.camera.raf && !v.gesture && !v.motion.active.size && !v.motion.flights.size && !v.motion.proposals.size; });
 }
-async function drag(locator, dx, dy, hold = 0) {
+async function drag(locator, dx, dy, hold = 0, during = null) {
   await locator.hover(); const box = await locator.boundingBox(), x = box.x + Math.min(55, box.width / 3), y = box.y + Math.min(55, box.height / 2);
   await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + dx, y + dy, { steps: 18 });
   if (hold) await page.waitForTimeout(hold);
+  if (during) await during();
   await page.mouse.up(); await settle();
 }
 async function drop(id, parentId) {
@@ -76,6 +77,11 @@ try {
     assert.equal(await node(a).locator('.note-card .char-info').count(), 1); assert.equal(await node(b).locator('.char-img').count(), 1); assert.equal(await node(c).locator('.loc-card').count(), 1);
     assert.equal(await page.locator('.knowledge-document-card h3').textContent(), 'Workspace chapter'); assert.equal(await page.locator('.knowledge-workspace .doc-item').count(), 0);
     assert.equal(await page.locator('.knowledge-workspace .timeline-content h3').textContent(), 'Nightfall'); assert.ok((await page.locator('.knowledge-workspace .timeline-event-associations').textContent()).includes('Mira'));
+    const initial = await viewEval(v => ({ ...v.view })); await page.mouse.move(1000, 900); await page.mouse.wheel(0, -120); await settle();
+    const zoomed = await viewEval(v => ({ ...v.view })); assert.ok(zoomed.zoom > initial.zoom); assert.ok(Math.abs((1000 - zoomed.x) / zoomed.zoom - (1000 - initial.x) / initial.zoom) < .0001);
+    const pan = await node(b).boundingBox(); await page.mouse.move(pan.x + 40, pan.y + 40); await page.mouse.down({ button: 'middle' }); await page.mouse.move(pan.x + 85, pan.y + 69, { steps: 18 }); await page.mouse.up({ button: 'middle' }); await settle();
+    assert.ok(Math.abs(await viewEval(v => v.view.x) - zoomed.x - 45) < .0001); assert.ok(Math.abs(await viewEval(v => v.view.y) - zoomed.y - 29) < .0001);
+    await viewEval((v, camera) => { v.view = camera; v.render(); }, initial);
   });
   await step(1, async () => {
     const before = await viewEval((v, id) => structuredClone(v.board.nodes.find(n => n.id === id)), a);
@@ -88,7 +94,10 @@ try {
     await viewEval(v => { v.view = { x: 0, y: 0, zoom: 1 }; v.board.nodes[0].x = 100; v.board.nodes[0].y = 140; v.board.nodes[1].x = 440.5; v.changed(); v.render(); });
   });
   await step(2, async () => {
-    await toggle('align', true); await toggle('magnet', false); await drag(node(a), 17, 0);
+    await toggle('align', true); await toggle('magnet', false); await drag(node(a), 17, 0, 0, async () => {
+      assert.equal(await viewEval((v, id) => v.overrides.get(id).x, a), 117); assert.equal(await page.locator('.kw-placement-preview').count(), 1);
+      await page.screenshot({ path: join(output, 'alignment-preview.png') });
+    });
     const position = await viewEval((v, id) => v.board.nodes.find(n => n.id === id), a); assert.equal(position.x, 120); assert.equal(position.y, 144);
     assert.equal(await viewEval(v => v.board.magnet), false); await toggle('align', false);
   });
@@ -110,19 +119,22 @@ try {
     await page.mouse.move(from.x + 55, from.y + 55); await page.mouse.down(); await page.mouse.move(target.x + 90, target.y + 125, { steps: 24 });
     await page.waitForTimeout(750); assert.equal(await viewEval((v, id) => v.board.nodes.find(n => n.id === id).expanded, folderId), false);
     await page.mouse.up(); await settle(); await drop(c, folderId);
-    assert.equal(await node(folderId).locator('.kw-mini-card').count(), 2); assert.equal(await viewEval((v, id) => v.board.nodes.find(n => n.id === id).expanded, folderId), false);
+    assert.equal(await node(folderId).locator('[data-kw-miniature]').count(), 2); assert.equal(await node(folderId).locator('.note-card').count(), 1); assert.equal(await node(folderId).locator('.loc-card').count(), 1); assert.equal(await viewEval((v, id) => v.board.nodes.find(n => n.id === id).expanded, folderId), false);
+    await node(a).evaluate(e => { window.workspaceFolderCard = e; });
     await page.screenshot({ path: join(output, 'closed-folder.png') });
   });
   await step(6, async () => {
     await node(folderId).locator('.kw-container-head strong').click(); await settle();
+    assert.equal(await node(a).evaluate(e => e === window.workspaceFolderCard), true); assert.equal(await node(folderId).locator('.kw-container-head small').textContent(), '');
     const geometry = await viewEval((v, id) => v.rects.get(id), folderId); assert.ok(geometry.width <= 510 && geometry.columns === 2);
     const scroll = await node(folderId).locator('.kw-container-scroll').evaluate(e => [e.scrollHeight - e.clientHeight, e.scrollWidth - e.clientWidth]); assert.ok(scroll[0] <= 1 && scroll[1] <= 1, JSON.stringify(scroll));
     const from = await node(a).boundingBox(), to = await node(c).boundingBox(); await drag(node(a), to.x + to.width - from.x - 70, 0);
     assert.ok(await viewEval((v, ids) => v.board.nodes.find(n => n.id === ids[0]).order > v.board.nodes.find(n => n.id === ids[1]).order, [a, c]));
   });
   await step(7, async () => {
-    const box = await node(folderId).boundingBox(); await page.mouse.click(box.x + 75, box.y + 30); await page.waitForTimeout(80); await page.mouse.click(box.x + 75, box.y + 30); await page.waitForTimeout(80); await page.mouse.click(box.x + 75, box.y + 30); await settle();
+    const box = await node(folderId).boundingBox(); await page.mouse.click(box.x + 75, box.y + 30); await page.waitForTimeout(80); await page.screenshot({ path: join(output, 'folder-transition.png') }); await page.mouse.click(box.x + 75, box.y + 30); await page.waitForTimeout(80); await page.mouse.click(box.x + 75, box.y + 30); await settle();
     assert.equal(await page.locator('.kw-flight').count(), 0); assert.equal(await viewEval((v, id) => v.board.nodes.find(n => n.id === id).expanded, folderId), false);
+    assert.equal(await node(a).evaluate(e => e === window.workspaceFolderCard), true);
     await node(folderId).locator('.kw-container-head strong').click(); await settle();
   });
   await step(8, async () => {
@@ -131,6 +143,7 @@ try {
     await node(c).click({ button: 'right' }); await menu('Извлечь из контейнера'); await settle(); await drop(c, groupId); await drop(b, groupId);
     assert.ok(await viewEval((v, ids) => ids.slice(1).every(id => v.board.nodes.find(n => n.id === id).parentId === ids[0]), [groupId, b, c]));
     await groupControl('Свободное размещение'); await drag(node(c), 45.5, 51.25); await resize(c, 'e', 33.75);
+    assert.equal(await node(groupId).locator(':scope > .kw-presence > .kw-container-surface > .kw-container-scroll').evaluate(e => getComputedStyle(e).overflow), 'visible');
   });
   await step(9, async () => {
     const free = await viewEval((v, id) => { const n = v.board.nodes.find(n => n.id === id); return [n.x, n.y, n.width, n.height]; }, c);
@@ -142,6 +155,11 @@ try {
     await drag(node(c), delta.x, delta.y);
     const position = await viewEval((v, id) => v.board.nodes.find(n => n.id === id), c); assert.ok(Math.abs(position.x / 24 - Math.round(position.x / 24)) < .0001 && Math.abs(position.y / 24 - Math.round(position.y / 24)) < .0001);
     assert.equal(await viewEval(v => v.board.align), false); await page.screenshot({ path: join(output, 'free-group.png') });
+    const layout = await viewEval((v, id) => { const r = v.rects.get(id); return [r.width, r.height, ...r.children.flatMap(c => [c.x, c.y, c.width, c.height])]; }, groupId);
+    await drag(node(groupId).locator('.kw-container-head'), 31, 17);
+    assert.deepEqual(await viewEval((v, id) => { const r = v.rects.get(id); return [r.width, r.height, ...r.children.flatMap(c => [c.x, c.y, c.width, c.height])]; }, groupId), layout);
+    await node(groupId).locator('.kw-container-head').click({ button: 'right' }); await menu('Нормализировать размеры'); await settle();
+    const sizes = await viewEval((v, id) => v.rects.get(id).children.map(c => [c.width, c.height]), groupId); assert.deepEqual(sizes[0], sizes[1]); await page.keyboard.press('Control+z'); await settle();
   });
   await step(10, async () => {
     await page.locator('[data-kw-action="create"]').click(); await menu('Текст на холсте'); const textId = await viewEval(v => v.board.nodes.at(-1).id);
@@ -159,6 +177,12 @@ try {
     await page.keyboard.press('Escape'); await page.waitForFunction(() => !window.nocturneApp.knowledgeWorkspace.menuElement);
     await create.click(); await create.click(); assert.equal(await activeMenu().count(), 0);
     await create.click(); await page.locator('.kw-viewport').click({ position: { x: 1450, y: 950 } }); assert.equal(await activeMenu().count(), 0);
+    const roots = await viewEval(v => v.board.nodes.filter(n => n.ref?.type === 'docs' || n.ref?.type === 'timeline').map(n => n.id));
+    await page.keyboard.down('Shift'); for (const id of roots) await node(id).click(); await page.keyboard.up('Shift');
+    await page.locator('.kw-viewport').click({ button: 'right', position: { x: 1450, y: 950 } }); assert.equal(await activeMenu().getByRole('menuitem', { name: 'Создать папку из выделенного', exact: true }).count(), 1);
+    assert.equal(await activeMenu().evaluate(e => e.offsetWidth), 248);
+    await menu('Расположение и размеры'); await menu('Одинаковая ширина'); await settle();
+    assert.equal(await viewEval((v, ids) => v.board.nodes.find(n => n.id === ids[0]).width === v.board.nodes.find(n => n.id === ids[1]).width, roots), true); await page.keyboard.press('Control+z'); await settle();
   });
   await step(12, async () => {
     await node(folderId).locator('[data-kw-action="collapse-folder"]').click(); await settle();
@@ -177,7 +201,12 @@ try {
   });
   await step(13, async () => {
     const documentNode = await viewEval((v, id) => v.board.nodes.find(n => n.ref?.id === id).id, docId);
-    await node(documentNode).click(); await page.locator('.knowledge-window .ProseMirror').fill('Updated chapter preview'); await page.locator('[data-kw-window-close]').click(); await page.waitForFunction(() => !window.nocturneApp.knowledgeWorkspace.windows.records.size);
+    await node(documentNode).click(); await page.locator('.knowledge-window .ProseMirror').fill('Updated chapter preview');
+    await toggle('align', true); const windowWidth = await page.locator('.knowledge-window').evaluate(e => e.offsetWidth), handle = await page.locator('.knowledge-window [data-kw-resize="e"]').boundingBox();
+    await page.mouse.move(handle.x + 3, handle.y + 35); await page.mouse.down(); await page.mouse.move(handle.x + 20, handle.y + 35, { steps: 12 }); await page.waitForTimeout(50);
+    assert.equal(await page.evaluate(() => [...window.nocturneApp.knowledgeWorkspace.windows.records.values()][0].geometry.width), windowWidth + 17); assert.equal(await page.locator('.kw-placement-preview.knowledge-window').count(), 1);
+    await page.mouse.up(); await settle(); await page.locator('.knowledge-window').evaluate(async e => { await Promise.allSettled(e.getAnimations().map(animation => animation.finished)); }); assert.equal(await page.locator('.knowledge-window').evaluate(e => e.offsetWidth), Math.round((windowWidth + 17) / 24) * 24);
+    await toggle('align', false); await page.locator('[data-kw-window-close]').click(); await page.waitForFunction(() => !window.nocturneApp.knowledgeWorkspace.windows.records.size);
     assert.ok((await node(documentNode).locator('p').textContent()).includes('Updated chapter preview'));
     await node(folderId).locator('.kw-container-head strong').click(); await settle(); await node(linked).click(); await page.locator('.knowledge-window .ProseMirror').fill('Updated original note');
     await page.keyboard.press('Control+b'); await page.keyboard.type(' bold text'); await page.locator('[data-kw-window-close]').click(); await page.waitForFunction(() => !window.nocturneApp.knowledgeWorkspace.windows.records.size);
