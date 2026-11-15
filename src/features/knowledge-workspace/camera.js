@@ -5,7 +5,7 @@ export class WorkspaceCamera {
     this.current = camera(value); this.target = { ...this.current };
     Object.assign(this, { settings, reduced, frame, settled });
   }
-  stop() { cancelAnimationFrame(this.raf); this.raf = null; this.anchor = null; this.target = { ...this.current }; }
+  stop() { cancelAnimationFrame(this.raf); this.raf = null; this.moving = false; this.anchor = null; this.target = { ...this.current }; }
   set(value, { save = false } = {}) { this.stop(); this.current = camera(value); this.target = { ...this.current }; this.frame(this.current); if (save) this.settled(this.current); }
   zoom(point, factor) {
     this.anchor = { point, world: screenToWorld(point, this.current) };
@@ -14,6 +14,7 @@ export class WorkspaceCamera {
   pan(dx, dy) { this.anchor = null; this.target.x += dx; this.target.y += dy; this.mode = 'pan'; this.start(); }
   to(value) { this.anchor = null; this.target = camera(value); this.mode = 'zoom'; this.start(); }
   start() {
+    this.moving = true;
     if (this.raf) return;
     this.previous = performance.now();
     const tick = now => {
@@ -27,7 +28,7 @@ export class WorkspaceCamera {
         this.current.y = this.anchor.point.y - this.anchor.world.y * this.current.zoom;
       }
       const finished = Math.abs(this.target.zoom - this.current.zoom) < .00004 && Math.hypot(this.target.x - this.current.x, this.target.y - this.current.y) < .08;
-      if (finished) { this.current = { ...this.target }; this.anchor = null; }
+      if (finished) { this.current = { ...this.target }; this.anchor = null; this.moving = false; }
       this.frame(this.current);
       if (finished) this.settled(this.current); else this.raf = requestAnimationFrame(tick);
     };
@@ -56,7 +57,7 @@ export class MagneticAxis {
   reset() { this.anchor = null; this.key = null; this.offset = 0; this.pending = false; }
 }
 
-export function geometryTargets(rects, geometry, { align, magnet, gridSize, excluded = new Set(), parentId = null, resize = false, edge = '', gridOrigin = { x: 0, y: 0 } }) {
+export function geometryTargets(rects, geometry, { align, magnet, gridSize, excluded = new Set(), parentId = null, resize = false, edge = '', gridOrigin = { x: 0, y: 0 }, nearby = false, zoom = 1 }) {
   const x = [], y = [], add = (list, value, key, priority = 0, spacing = null) => { if (Number.isFinite(value)) list.push({ value, key, priority, spacing }); };
   const origin = resize ? { x: 0, y: 0 } : gridOrigin, rawX = (resize ? geometry.width : geometry.x) - origin.x, rawY = (resize ? geometry.height : geometry.y) - origin.y;
   if (align) for (const offset of [-1, 0, 1]) {
@@ -72,8 +73,9 @@ export function geometryTargets(rects, geometry, { align, magnet, gridSize, excl
       if (edge.includes('s')) add(y, rect.worldY + rect.height - geometry.y, `${id}:bottom`);
       if (edge.includes('n')) add(y, geometry.y + geometry.height - rect.worldY, `${id}:top`);
     } else {
-      for (const [label, value] of [['left', rect.worldX], ['right', rect.worldX + rect.width - geometry.width], ['center', rect.worldX + (rect.width - geometry.width) / 2], ['after', rect.worldX + rect.width + 24], ['before', rect.worldX - geometry.width - 24]]) add(x, value, `${id}:${label}`);
-      for (const [label, value] of [['top', rect.worldY], ['bottom', rect.worldY + rect.height - geometry.height], ['middle', rect.worldY + (rect.height - geometry.height) / 2], ['below', rect.worldY + rect.height + 24], ['above', rect.worldY - geometry.height - 24]]) add(y, value, `${id}:${label}`);
+      const gapX = Math.max(0, rect.worldX - geometry.x - geometry.width, geometry.x - rect.worldX - rect.width), gapY = Math.max(0, rect.worldY - geometry.y - geometry.height, geometry.y - rect.worldY - rect.height);
+      if (!nearby || gapY * zoom <= 96) for (const [label, value] of [['left', rect.worldX], ['right', rect.worldX + rect.width - geometry.width], ['center', rect.worldX + (rect.width - geometry.width) / 2], ['after', rect.worldX + rect.width + 24], ['before', rect.worldX - geometry.width - 24]]) add(x, value, `${id}:${label}`);
+      if (!nearby || gapX * zoom <= 96) for (const [label, value] of [['top', rect.worldY], ['bottom', rect.worldY + rect.height - geometry.height], ['middle', rect.worldY + (rect.height - geometry.height) / 2], ['below', rect.worldY + rect.height + 24], ['above', rect.worldY - geometry.height - 24]]) add(y, value, `${id}:${label}`);
     }
   }
   return { x, y };

@@ -31,9 +31,8 @@ export function containerLayout(board, { textSize = node => node, overrides = ne
   const measure = (node, cellWidth = null, parent = null) => {
     const change = overrides.get(node.id) || {}, expanded = isExpanded(node);
     let width = change.width ?? node.width, height = change.height ?? node.height;
-    if (cellWidth) width = Math.min(cellWidth, change.width ?? (node.userSize ? node.width : cellWidth));
     if (node.kind === 'text') {
-      const size = textSize(change.width ? { ...node, wrapWidth: Math.max(24, change.width - 6) } : node, cellWidth);
+      const size = textSize(change.width ? { ...node, wrapWidth: Math.max(24, change.width - 6) } : node);
       width = size.width; height = size.height;
     }
     const result = { id: node.id, x: change.x ?? node.x, y: change.y ?? node.y, width, height, expanded, children: [], contentHeight: 0, contentWidth: 0, columns: 0 };
@@ -42,20 +41,22 @@ export function containerLayout(board, { textSize = node => node, overrides = ne
       result.width = Math.max(160, Math.min(260, node.width || 208)); result.height = 240;
       const cellWidth = (result.width - 54) / 2, cellHeight = 59;
       (children.get(node.id) || []).forEach((child, index) => {
-        const geometry = measure(child), scale = Math.min(cellWidth / geometry.width, cellHeight / geometry.height);
+        const geometry = measure(child), sourceWidth = geometry.width, sourceHeight = geometry.height;
         const slot = Math.min(index, 3);
-        Object.assign(geometry, { x: slot % 2 * (cellWidth + 12) + (cellWidth - geometry.width * scale) / 2, y: Math.floor(slot / 2) * (cellHeight + 12), displayScale: scale, miniature: true, miniHidden: index >= 4, children: [] });
+        const ratio = Math.min(cellWidth / sourceWidth, cellHeight / sourceHeight), miniWidth = sourceWidth * ratio, miniHeight = sourceHeight * ratio;
+        Object.assign(geometry, { x: slot % 2 * (cellWidth + 12) + (cellWidth - miniWidth) / 2, y: Math.floor(slot / 2) * (cellHeight + 12) + (cellHeight - miniHeight) / 2, width: miniWidth, height: miniHeight, sourceWidth, sourceHeight, miniature: true, miniHidden: index >= 4, children: [] });
         result.children.push(geometry);
       });
       result.contentWidth = result.width - 42; result.contentHeight = 130; return result;
     }
     const list = children.get(node.id) || [];
-    if (node.kind === 'folder') width = cellWidth || change.width || node.expandedWidth || (Math.min(2, Math.max(1, list.length)) * 220 + Math.min(1, Math.max(0, list.length - 1)) * CONTAINER_GAP + 42);
-    width = Math.max(cellWidth ? 220 : 280, width); result.width = width;
+    const sizes = list.map(child => measure(child)), widest = Math.max(160, ...sizes.map(child => child.width));
+    if (node.kind === 'folder') width = change.width || node.expandedWidth || Math.min(640, Math.min(2, Math.max(1, list.length)) * Math.max(220, widest) + Math.min(1, Math.max(0, list.length - 1)) * CONTAINER_GAP + 42);
+    width = Math.max(280, widest + 2 * (CONTAINER_PADDING + CONTAINER_BORDER), width); result.width = width;
     const inner = width - 2 * (CONTAINER_PADDING + CONTAINER_BORDER);
     if (isFreeGroup(node)) {
-      for (const child of list) {
-        const geometry = measure(child, null, node);
+      for (const [index, child] of list.entries()) {
+        const geometry = sizes[index];
         const change = overrides.get(child.id);
         geometry.x = Math.max(0, change?.localX ?? child.x); geometry.y = Math.max(0, change?.localY ?? child.y);
         result.children.push(geometry);
@@ -64,22 +65,20 @@ export function containerLayout(board, { textSize = node => node, overrides = ne
       result.width = Math.max(width, result.contentWidth + 2 * (CONTAINER_PADDING + CONTAINER_BORDER));
       result.contentHeight = Math.max(90, ...result.children.map(child => child.y + child.height));
     } else {
-      const columns = Math.max(1, Math.min(node.kind === 'folder' && !node.manualWidth ? 2 : 4, Math.floor((inner + CONTAINER_GAP) / 244)));
-      const itemWidth = (inner - (columns - 1) * CONTAINER_GAP) / columns;
-      let column = 0, rowY = 0, rowHeight = 0;
-      for (const child of list) {
+      let rowX = 0, rowY = 0, rowHeight = 0, columns = 0, rowCount = 0;
+      for (const [index, child] of list.entries()) {
         const fullRow = isContainer(child) && isExpanded(child);
-        if (fullRow && column) { rowY += rowHeight + CONTAINER_GAP; column = 0; rowHeight = 0; }
-        const geometry = measure(child, fullRow ? inner : itemWidth, node);
-        geometry.x = column * (itemWidth + CONTAINER_GAP); geometry.y = rowY;
+        const geometry = sizes[index];
+        if (rowX && (fullRow || rowX + geometry.width > inner + .01 || node.kind === 'folder' && rowCount >= 2)) { rowY += rowHeight + CONTAINER_GAP; rowX = 0; rowHeight = 0; rowCount = 0; }
+        geometry.x = rowX; geometry.y = rowY;
         result.children.push(geometry); rowHeight = Math.max(rowHeight, geometry.height);
-        column += fullRow ? columns : 1;
-        if (column >= columns) { rowY += rowHeight + CONTAINER_GAP; column = 0; rowHeight = 0; }
+        rowX += geometry.width + CONTAINER_GAP; rowCount++; columns = Math.max(columns, rowCount);
+        if (fullRow) { rowY += rowHeight + CONTAINER_GAP; rowX = 0; rowHeight = 0; rowCount = 0; }
       }
-      result.contentWidth = inner; result.contentHeight = Math.max(90, rowY + rowHeight - (column ? 0 : CONTAINER_GAP)); result.columns = columns;
+      result.contentWidth = inner; result.contentHeight = Math.max(90, rowY + rowHeight - (rowX ? 0 : CONTAINER_GAP)); result.columns = Math.max(1, columns);
     }
     const natural = CONTAINER_HEADER + CONTAINER_GAP + result.contentHeight + CONTAINER_PADDING + 2 * CONTAINER_BORDER;
-    result.height = node.kind === 'group' ? Math.max(240, natural, change.height ?? (node.manualHeight ? node.expandedHeight || node.height : 0)) : Math.max(240, Math.min(1400, natural));
+    result.height = node.kind === 'group' ? Math.max(240, natural, change.height ?? (node.manualHeight ? node.expandedHeight || node.height : 0)) : Math.min(1400, Math.max(240, natural, change.height ?? (node.manualHeight ? node.expandedHeight || 0 : 0)));
     result.scrollable = node.kind === 'folder' && natural > result.height + .5;
     return result;
   };

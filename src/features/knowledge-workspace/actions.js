@@ -22,7 +22,7 @@ export class CanvasActions {
       if (one?.kind === 'text') add('Редактировать', 'bx-edit', () => this.editText(one, true));
       if (one && one.kind !== 'text' && (!one.ref || this.controller.entities.canRename(one.ref))) add('Переименовать', 'bx-rename', () => this.controller.renameNode(this, one));
       if (one?.kind === 'group') add('Описание группы', 'bx-align-left', () => this.controller.describeGroup(this, one));
-      if (one?.kind === 'group') add('Нормализировать размеры', 'bx-collapse', () => this.normalizeSizes((this.rects.get(one.id)?.children || []).map(child => child.id)), orderedChildren(this.board, one.id).filter(child => child.kind === 'reference').length < 2 || !canTransform(this.board, one.id));
+      if (one && isContainer(one)) add('Нормализировать размеры', 'bx-collapse', () => this.normalizeSizes((this.rects.get(one.id)?.children || []).map(child => child.id)), orderedChildren(this.board, one.id).filter(child => child.kind === 'reference').length < 2 || !canTransform(this.board, one.id));
       if (one?.kind === 'group') add('Компоновка группы', 'bx-layout', () => this.controller.menu(x, y, [
         ...[['ordered', 'Упорядоченная раскладка'], ['free', 'Свободное размещение']].map(([mode, label]) => ({ label, checked: (one.layoutMode || 'ordered') === mode, run: () => this.transact(() => setGroupLayout(this.board, one, mode, this.rects)), disabled: !canTransform(this.board, one.id) })),
         ...[['autoSort', 'Автоматическая сортировка'], ['snapInside', 'Внутренняя сетка'], ['allowChildResize', 'Изменение размеров карточек']].map(([key, label]) => ({ label, checked: key === 'allowChildResize' ? one[key] !== false : !!one[key], run: () => this.transact(() => { one[key] = key === 'allowChildResize' ? one[key] === false : !one[key]; }), disabled: !canTransform(this.board, one.id) || key === 'autoSort' && isFreeGroup(one) })),
@@ -63,7 +63,13 @@ export class CanvasActions {
     const nodes = selectionRoots(this.board, ids).filter(node => canArrange(this.board, node.id)), geometries = nodes.map(node => this.rects.get(node.id));
     if (!nodes.length) return;
     const box = bounds(geometries.map(rect => ({ ...rect, x: rect.worldX, y: rect.worldY }))), right = Math.max(...nodes.map(node => { const parent = this.rects.get(node.parentId); return parent ? parent.worldX + parent.width + 30 : box.x; }));
-    this.transact(() => nodes.forEach((node, index) => { const rect = geometries[index]; node.parentId = null; node.x = rect.worldX + right - box.x; node.y = rect.worldY; if (node.kind === 'reference') { node.width = rect.width; node.height = rect.height; node.userSize = true; } }));
+    let top = box.y;
+    const obstacles = this.board.nodes.filter(node => !node.parentId && !nodes.includes(node)).map(node => this.rects.get(node.id)).filter(Boolean);
+    for (let pass = 0; pass < obstacles.length; pass++) {
+      const collisions = obstacles.filter(rect => right < rect.worldX + rect.width + 24 && right + box.width + 24 > rect.worldX && top < rect.worldY + rect.height + 24 && top + box.height + 24 > rect.worldY);
+      if (!collisions.length) break; top = Math.max(...collisions.map(rect => rect.worldY + rect.height)) + 30;
+    }
+    this.transact(() => nodes.forEach((node, index) => { const rect = geometries[index]; node.parentId = null; node.x = rect.worldX + right - box.x; node.y = rect.worldY + top - box.y; if (node.kind === 'reference') { node.width = rect.sourceWidth || rect.width; node.height = rect.sourceHeight || rect.height; node.userSize = true; } }));
     this.revealNode(nodes[0].id);
   }
 
@@ -81,10 +87,11 @@ export class CanvasActions {
   }
 
   normalizeSizes(ids, mode = 'both') {
-    const nodes = ids.map(id => this.board.nodes.find(node => node.id === id)).filter(node => node?.kind === 'reference'), sample = this.rects.get(nodes[0]?.id); if (!sample || nodes.length < 2) return;
+    const nodes = ids.map(id => this.board.nodes.find(node => node.id === id)).filter(node => node?.kind === 'reference'), geometry = this.rects.get(nodes[0]?.id); if (!geometry || nodes.length < 2) return;
+    const sample = { width: geometry.sourceWidth || geometry.width, height: geometry.sourceHeight || geometry.height };
     this.transact(() => {
       for (const node of nodes.slice(1)) {
-        if (!canArrange(this.board, node.id) || this.board.nodes.find(parent => parent.id === node.parentId)?.kind === 'folder') continue;
+        if (!canArrange(this.board, node.id)) continue;
         if (mode !== 'height') node.width = sample.width;
         if (mode !== 'width') node.height = sample.height;
         node.userSize = true;

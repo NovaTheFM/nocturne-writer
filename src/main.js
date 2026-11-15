@@ -13205,6 +13205,10 @@ class NocturneWriter {
 
   handleRichEditorChange(paneId, doc, transaction = null) {
     if (!doc || doc.locked || this.isComposing) return;
+    if (doc.workspaceField) {
+      this.nocturneEditor.syncDocFromEditor(paneId); doc.updatedAt = Date.now();
+      this.writeLiveDraft(doc.id); this.saveDocByIdDebounced(doc.id); this.updateActiveBlock(); return;
+    }
     this.history.observe(doc, transaction);
     if (this.state.workspace?.focusedPaneId !== paneId) this.setFocusedPane(paneId);
     if (this.state.suggestion?.docId === doc.id) {
@@ -14638,6 +14642,7 @@ class NocturneWriter {
     if (this.resettingData || this.deletedDocIds?.has(docId)) return false;
     this.nocturneEditor?.syncDocFromEditorByDocId(docId);
     const noteDoc = this.resolveDocument(docId, options.loreId);
+    if (noteDoc?.workspaceField) return this.knowledgeWorkspace.windows.saveFieldDocument(docId);
     if (noteDoc?.isNoteDoc) {
       const worldId = noteDoc.loreId || this.state.activeLoreId || 'world';
       const world = worldId === (this.state.activeLoreId || 'world') ? this.state.lore : structuredClone(this.loreById?.get(worldId));

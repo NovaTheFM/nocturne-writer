@@ -4,6 +4,7 @@ import { isPinned, newId } from './model.js';
 import { referenceKey } from './entities.js';
 import { resizeHandles, smoothScroll, cancelSmoothScroll } from './motion.js';
 import { MagneticAxis, geometryTargets } from './camera.js';
+import { textToLegacyAst, plainTextFromTiptapJson } from '../../editor/document-adapter.js';
 
 const commandButtons = [['bold', 'bx-bold', 'Жирный'], ['italic', 'bx-italic', 'Курсив'], ['underline', 'bx-underline', 'Подчёркнутый'], ['strike', 'bx-strikethrough', 'Зачёркнутый'], ['heading', 'bx-heading', 'Заголовок'], ['quote', 'bxs-quote-alt-left', 'Цитата'], ['left', 'bx-align-left', 'По левому краю'], ['center', 'bx-align-middle', 'По центру'], ['justify', 'bx-align-justify', 'По ширине'], ['undo', 'bx-undo', 'Отменить'], ['redo', 'bx-redo', 'Повторить']];
 
@@ -52,8 +53,8 @@ export class WorkspaceWindows {
     element.querySelector('.kw-window-header').addEventListener('contextmenu', event => { event.preventDefault(); event.stopPropagation(); view.contextMenuAt(event.clientX, event.clientY, [node.id]); });
     const body = element.querySelector('.kw-window-body');
     try {
-      if (resolved.adapter.rich) {
-        const doc = node.ref.type === 'notes' ? this.app.getNoteDoc(node.ref.id, node.ref.worldId) : resolved.item;
+      if (resolved.adapter.rich || resolved.adapter.richField) {
+        const doc = resolved.adapter.richField ? await this.fieldDocument(record, resolved) : node.ref.type === 'notes' ? this.app.getNoteDoc(node.ref.id, node.ref.worldId) : resolved.item;
         const otherDoc = this.documentForId(doc.id);
         if (otherDoc && otherDoc !== doc) throw new Error(t('Материал с таким ID уже открыт. Закройте его окно перед открытием другого произведения.'));
         const sourcePaneId = this.app.paneIdForOpenDoc(doc.id);
@@ -75,7 +76,8 @@ export class WorkspaceWindows {
             actions[command]?.().run();
           };
         });
-        this.app.setSaveStatus('saved', doc.id);
+        this.app.setSaveStatus(record.recovered ? 'saving' : 'saved', doc.id);
+        if (record.recovered) this.app.saveDocByIdDebounced(doc.id);
       } else if (resolved.adapter.children) this.renderCollection(record, resolved);
       else if (['characters', 'locations', 'timeline', 'subtimeline'].includes(node.ref.type)) this.renderLore(record, resolved);
       else this.renderPlain(record, resolved);
@@ -101,6 +103,35 @@ export class WorkspaceWindows {
       let baseline = structuredClone(this.app.loreById.get(record.ref.id));
       record.save = async () => { resolved.item.description = description.innerText; await this.app.saveLoreWorld(resolved.item, record.ref.id, {}, baseline); baseline = structuredClone(this.app.loreById.get(record.ref.id)); };
     }
+  }
+
+  async fieldDocument(record, resolved) {
+    const source = resolved.item, id = `kw-field:${encodeURIComponent(record.key)}`, field = resolved.adapter.richField, text = String(source[field] || ''), stored = source[`${field}Rich`];
+    record.sourceText = text;
+    const draft = await this.app.db.get('drafts', id), recover = draft && !draft.locked && draft.workspaceField && (draft.workspaceFieldBaselineText === undefined || draft.workspaceFieldBaselineText === text) && draft.updatedAt > (stored?.updatedAt || 0);
+    record.recovered = !!recover;
+    return { id, workspaceField: record.ref, workspaceFieldBaselineText: text, title: resolved.title, loreId: record.ref.worldId, ast: recover ? draft.ast : textToLegacyAst(text), pmJson: recover ? draft.pmJson : stored?.text === text ? stored.pmJson : null, bookmarks: recover ? draft.bookmarks || [] : stored?.text === text ? stored.bookmarks || [] : [], updatedAt: recover ? draft.updatedAt : source.updatedAt || Date.now(), createdAt: source.createdAt || Date.now() };
+  }
+
+  async saveFieldDocument(docId) {
+    const record = [...this.records.values()].find(item => item.doc?.id === docId), doc = record?.doc;
+    if (!doc) return false;
+    const source = this.app.state.docs.find(item => item.id === record.ref.id), text = plainTextFromTiptapJson(doc.pmJson), revision = doc.updatedAt;
+    this.app.setSaveStatus('saving', docId);
+    try {
+      if (!source || source.locked) throw new Error(t('Материал недоступен. Возможно, он удалён или зашифрован.'));
+      const submitted = { text, pmJson: structuredClone(doc.pmJson), bookmarks: structuredClone(doc.bookmarks || []), updatedAt: revision };
+      if (String(source.notes || '') !== record.sourceText && source.notes !== text) {
+        await this.app.databaseSync?.captureRecordConflict('docs', { ...source, notes: text, notesRich: submitted });
+        throw new Error(t('Заметки изменены в другом окне. Обе версии сохранены в разделе «Разные версии».'));
+      }
+      source.notes = text; source.notesRich = submitted; source.updatedAt = revision; record.sourceText = text; doc.workspaceFieldBaselineText = text;
+      await this.app.draftWrites.get(docId);
+      if (!await this.app.saveDocById(source.id, { silent: true })) throw new Error(t('Ошибка сохранения.'));
+      const changed = doc.updatedAt !== revision || JSON.stringify(doc.pmJson) !== JSON.stringify(submitted.pmJson);
+      if (!changed) await this.app.db.delete('drafts', docId); else await this.app.writeLiveDraft(docId);
+      this.app.setSaveStatus(changed ? 'saving' : 'saved', docId); this.app.renderNotes(); this.controller.entities.refresh(); return true;
+    } catch (error) { this.app.setSaveStatus('error', docId, error.message); this.app.toast(error.message); return false; }
   }
 
   renderLore(record, resolved) {
@@ -134,7 +165,7 @@ export class WorkspaceWindows {
     const body = record.element.querySelector('.kw-window-body'), ref = record.ref;
     const field = resolved.adapter.plainField || (ref.type === 'rules' ? 'text' : 'description');
     const value = typeof resolved.item === 'string' ? resolved.item : resolved.item[field] || '';
-    body.innerHTML = `<div class="kw-plain-document"><h2>${esc(resolved.title)}</h2><div class="kw-plain-content" contenteditable="${!record.readOnly}" role="textbox" aria-multiline="true" aria-label="${esc(resolved.label)}" data-placeholder="${esc(t('Начните писать…'))}">${esc(value)}</div></div>`;
+    body.innerHTML = `<div class="kw-plain-document"><div class="kw-plain-content" contenteditable="${!record.readOnly}" role="textbox" aria-multiline="true" aria-label="${esc(resolved.label)}" data-placeholder="${esc(t('Начните писать…'))}">${esc(value)}</div></div>`;
     const content = body.querySelector('[contenteditable]'); let baseline = ref.worldId ? structuredClone(this.app.loreById.get(ref.worldId)) : null;
     content.addEventListener('input', () => this.scheduleSave(record));
     record.save = async () => {
@@ -228,7 +259,7 @@ export class WorkspaceWindows {
       event.preventDefault(); event.stopPropagation(); const geometry = { x: element.offsetLeft, y: element.offsetTop, width: element.offsetWidth, height: element.offsetHeight }, x = event.clientX, y = event.clientY, edge = event.currentTarget.dataset.kwResize;
       element.__nocturneMotions?.get('window-geometry')?.animation?.cancel(); record.geometry = { ...geometry }; this.position(record);
       const target = event.currentTarget; target.setPointerCapture(event.pointerId);
-      const snapX = new MagneticAxis(), snapY = new MagneticAxis(); let frame, latest, proposal, previous = performance.now();
+      const snapX = new MagneticAxis(), snapY = new MagneticAxis(); let frame, latest, previous = performance.now();
       const draw = now => {
         frame = null; if (!latest) return;
         const dx = latest.clientX - x, dy = latest.clientY - y, dt = now - previous; previous = now;
@@ -236,31 +267,24 @@ export class WorkspaceWindows {
         else {
           let width = geometry.width + (edge.includes('e') ? dx : edge.includes('w') ? -dx : 0), height = geometry.height + (edge.includes('s') ? dy : edge.includes('n') ? -dy : 0);
           const targets = geometryTargets(new Map([...this.records.values()].filter(other => other !== record && other.view === record.view).map(other => [other.id, { parentId: null, worldX: other.element.offsetLeft, worldY: other.element.offsetTop, width: other.element.offsetWidth, height: other.element.offsetHeight }])), geometry, { align: record.view.board.align && !latest.altKey, magnet: record.view.board.magnet && !latest.altKey, gridSize: record.view.board.gridSize, resize: true, edge });
-          if (/[ew]/.test(edge)) snapX.update(width, targets.x.filter(item => item.value >= 280), 1, dt);
-          if (/[ns]/.test(edge)) snapY.update(height, targets.y.filter(item => item.value >= 240), 1, dt);
+          if (/[ew]/.test(edge)) width = snapX.update(width, targets.x.filter(item => item.value >= 280), 1, dt);
+          if (/[ns]/.test(edge)) height = snapY.update(height, targets.y.filter(item => item.value >= 240), 1, dt);
           width = Math.max(Math.min(300, record.view.root.clientWidth - 16), width); height = Math.max(220, height);
           record.geometry = { x: edge.includes('w') ? geometry.x + geometry.width - width : geometry.x, y: edge.includes('n') ? geometry.y + geometry.height - height : geometry.y, width, height };
-          proposal = snapX.anchor !== null || snapY.anchor !== null ? { ...record.geometry, width: Math.min(record.view.root.clientWidth - 16, snapX.anchor ?? width), height: Math.min(record.view.root.clientHeight - 72, snapY.anchor ?? height) } : null;
-          if (proposal && edge.includes('w')) proposal.x += width - proposal.width;
-          if (proposal && edge.includes('n')) proposal.y += height - proposal.height;
-          if (proposal) record.view.motion.proposal(record.id, element, proposal, element.parentElement, { outline: true });
-          else record.view.motion.clearProposals({ keys: [record.id] });
+
         }
         this.position(record);
+        if (edge && (snapX.pending || snapY.pending)) frame = requestAnimationFrame(draw);
       };
       const move = next => {
         latest = { clientX: next.clientX, clientY: next.clientY, altKey: next.altKey }; if (!frame) frame = requestAnimationFrame(draw);
       };
       const finish = () => {
         if (frame) { cancelAnimationFrame(frame); draw(performance.now()); }
-        if (proposal) {
-          const before = { left: element.style.left, top: element.style.top, width: element.style.width, height: element.style.height };
-          record.geometry = proposal; this.position(record);
-          this.app.runMotion(element, [before, { left: element.style.left, top: element.style.top, width: element.style.width, height: element.style.height }], { channel: 'window-geometry', duration: 240 });
-        }
-        record.view.motion.clearProposals({ keys: [record.id], placed: !!proposal }); target.removeEventListener('pointermove', move); target.removeEventListener('pointerup', finish); target.removeEventListener('pointercancel', cancel); if (target.hasPointerCapture(event.pointerId)) target.releasePointerCapture(event.pointerId); this.persist(record.view);
+        cancelAnimationFrame(frame); frame = null;
+        target.removeEventListener('pointermove', move); target.removeEventListener('pointerup', finish); target.removeEventListener('pointercancel', cancel); if (target.hasPointerCapture(event.pointerId)) target.releasePointerCapture(event.pointerId); this.persist(record.view);
       };
-      const cancel = () => { cancelAnimationFrame(frame); frame = null; latest = null; proposal = null; record.geometry = geometry; this.position(record); finish(); };
+      const cancel = () => { cancelAnimationFrame(frame); frame = null; latest = null; record.geometry = geometry; this.position(record); finish(); };
       target.addEventListener('pointermove', move); target.addEventListener('pointerup', finish); target.addEventListener('pointercancel', cancel);
     };
     header.addEventListener('pointerdown', start); element.querySelectorAll('[data-kw-resize]').forEach(handle => handle.addEventListener('pointerdown', start));

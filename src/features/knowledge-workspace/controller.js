@@ -252,6 +252,8 @@ export class KnowledgeWorkspaceController {
     if (toggle && anchor && this.menuElement && this.menuAnchor === anchor) { this.closeMenu(); return; }
     this.closeMenu(); this.app.closeAllFloatingMenus();
     const element = document.createElement('div'); element.className = 'kw-context-menu dropdown-menu popover-surface portal-floating-menu library-menu note-actions-menu'; element.setAttribute('role', 'menu'); element.dataset.floatingMenu = 'knowledgeActions';
+    const origin = anchor || document.activeElement, window = origin?.closest?.('.knowledge-window');
+    this.menuReturnFocus = window?.querySelector('.ProseMirror, [contenteditable="true"]') || origin?.closest?.('.knowledge-workspace') || origin;
     element.innerHTML = this.app.floatingActionItems(actions.map((action, index) => ({ ...action, label: t(action.label), attributes: `data-kw-menu-index="${index}"` })));
     document.getElementById('floating-menu-portal').append(element); this.menuElement = element; this.menuAnchor = anchor;
     this.menuVirtualAnchor = { getBoundingClientRect: () => ({ left: x, right: x, top: y, bottom: y, width: 0, height: 0 }) }; this.positionMenu();
@@ -271,7 +273,7 @@ export class KnowledgeWorkspaceController {
     if (this.menuElement) this.app.closeFloatingMenu('knowledgeActions');
   }
   menuClosed(element) {
-    if (this.menuElement === element) { this.menuElement = null; this.menuAnchor = null; this.menuVirtualAnchor = null; }
+    if (this.menuElement === element) { const restore = this.menuReturnFocus; if (element.contains(document.activeElement)) restore?.focus?.({ preventScroll: true }); this.menuElement = null; this.menuAnchor = null; this.menuVirtualAnchor = null; this.menuReturnFocus = null; }
     element.inert = true; setTimeout(() => element.remove(), this.app.shouldReduceSurfaceMotion() ? 0 : 180);
   }
 

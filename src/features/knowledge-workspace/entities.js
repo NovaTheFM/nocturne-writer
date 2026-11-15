@@ -21,7 +21,7 @@ export class WorkspaceEntities {
     }, title: item => item.title, preview: item => item.description, children: ref => this.catalog().filter(item => item.ref.type === 'docs' && this.resolve(item.ref)?.item.docType === 'book-chapter' && this.resolve(item.ref).item.workTitle === ref.id && item.ref.worldId === ref.worldId) });
     this.register('floatingNotes', { label: 'Плавающая заметка', icon: 'bx-sticky-note', resolve: ref => app.state.floatingNotes.find(item => item.id === ref.id && !item.temporary), title: item => item.title, preview: item => item.body, plainField: 'body' });
     this.register('global-notes', { label: 'Общие заметки', icon: 'bx-notepad', resolve: () => ({ title: t('Общие заметки'), text: app.state.globalNotes }), title: item => item.title, preview: item => item.text, plainField: 'text' });
-    this.register('document-notes', { label: 'Заметки документа', icon: 'bx-comment-detail', resolve: ref => app.state.docs.find(item => item.id === ref.id), title: item => `${t('Заметки')} · ${item.title}`, preview: item => item.notes, plainField: 'notes' });
+    this.register('document-notes', { label: 'Заметки документа', icon: 'bx-comment-detail', resolve: ref => app.state.docs.find(item => item.id === ref.id), title: item => `${t('Заметки')} · ${item.title}`, preview: item => item.notes, richField: 'notes' });
     this.register('bookmark', { label: 'Закладка', icon: 'bx-bookmark', resolve: ref => {
       const owner = this.resolve(ref.owner)?.item;
       return owner?.bookmarks?.find(item => item.id === ref.id);
