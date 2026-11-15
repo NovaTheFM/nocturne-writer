@@ -26,16 +26,38 @@ async function step(index, run) {
 async function settle() {
     await page.waitForFunction(() => { const v = [...window.nocturneApp.knowledgeWorkspace.views.values()][0]; return v && !v.camera.raf && !v.gesture && !v.motion.active.size && !v.motion.flights.size && !v.motion.proposals.size; });
 }
-async function drag(locator, dx, dy, hold = 0, during = null) {
+function shadowLayers(value) {
+  let depth = 0, layer = ''; const layers = [];
+  for (const char of value) { if (char === '(') depth++; if (char === ')') depth--; if (char === ',' && !depth) { layers.push(layer.trim()); layer = ''; } else layer += char; }
+  layers.push(layer.trim()); return layers;
+}
+async function releaseProbe(id, label) {
+  await page.waitForTimeout(240);
+  await node(id).evaluate(element => {
+    const surface = element.querySelector(':scope > .kw-presence > .kw-object-surface'), started = performance.now(), samples = [];
+    const sample = () => { const style = surface ? getComputedStyle(surface) : getComputedStyle(element, '::after'); return { time: performance.now() - started, selected: element.classList.contains('kw-selected'), connected: element.isConnected, text: !surface, border: style.borderColor, shadow: style.boxShadow, opacity: style.opacity, transform: style.transform }; };
+    samples.push(sample());
+    window.workspaceReleaseProbe = new Promise(resolve => { const tick = () => { samples.push(sample()); if (performance.now() - started < 500) requestAnimationFrame(tick); else resolve(samples); }; requestAnimationFrame(tick); });
+  });
+  await page.mouse.up(); const frames = await page.evaluate(() => window.workspaceReleaseProbe);
+  await writeFile(join(output, `${label}-release.json`), JSON.stringify(frames, null, 2));
+  const ring = frames[0].text ? frames[0].shadow : shadowLayers(frames[0].shadow)[1];
+  assert.ok(ring && ring !== 'none');
+  for (const frame of frames) {
+    assert.ok(frame.selected && frame.connected && Number(frame.opacity) === 1, JSON.stringify(frame));
+    assert.equal(frame.border, frames[0].border); assert.equal(frame.text ? frame.shadow : shadowLayers(frame.shadow)[1], ring, 'Selection ring must remain unchanged throughout release');
+  }
+}
+async function drag(locator, dx, dy, hold = 0, during = null, probe = null) {
   const box = await locator.boundingBox(), grip = { x: Math.min(55, box.width / 3), y: Math.min(55, box.height / 2) }; await locator.hover({ position: grip }); const x = box.x + grip.x, y = box.y + grip.y;
   await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + dx, y + dy, { steps: 18 });
   if (hold) await page.waitForTimeout(hold);
   if (during) await during();
-  await page.mouse.up(); await settle();
+  if (probe) await releaseProbe(probe.id, probe.label); else await page.mouse.up(); await settle();
 }
-async function drop(id, parentId) {
+async function drop(id, parentId, probe = null) {
   const from = await node(id).boundingBox(), target = await node(parentId).boundingBox();
-  await drag(node(id), target.x + Math.min(100, target.width / 2) - from.x - 55, target.y + 125 - from.y - Math.min(55, from.height / 2));
+  await drag(node(id), target.x + Math.min(100, target.width / 2) - from.x - 55, target.y + 125 - from.y - Math.min(55, from.height / 2), 0, null, probe);
 }
 async function resize(id, edge, delta) {
   const handle = node(id).locator(`:scope > [data-kw-resize="${edge}"]`); await handle.hover(); const box = await handle.boundingBox();
@@ -89,7 +111,8 @@ try {
     const before = await viewEval((v, id) => structuredClone(v.board.nodes.find(n => n.id === id)), a);
     await node(a).hover(); const box = await node(a).boundingBox(); await page.mouse.move(box.x + 55, box.y + 55); await page.mouse.down();
     assert.equal(await node(a).evaluate(e => e.classList.contains('kw-pressed')), true);
-    await page.mouse.move(box.x + 86, box.y + 72, { steps: 18 }); await page.mouse.up(); await settle();
+    await page.mouse.move(box.x + 86, box.y + 72, { steps: 18 });
+    await releaseProbe(a, 'note'); await settle();
     const after = await viewEval((v, id) => v.board.nodes.find(n => n.id === id), a);
     assert.ok(Math.abs(after.x - before.x - 31 / 1.37) < .0001 && Math.abs(after.y - before.y - 17 / 1.37) < .0001);
     assert.equal(after.width, before.width); assert.equal(after.height, before.height);
@@ -165,7 +188,7 @@ try {
   await step(8, async () => {
     await page.locator('[data-kw-action="create"]').click(); await menu('Новая группа'); groupId = await viewEval(v => v.board.nodes.at(-1).id);
     await viewEval((v, id) => { Object.assign(v.board.nodes.find(n => n.id === id), { x: 750, y: 220, width: 560 }); v.render(); }, groupId);
-    await node(c).click({ button: 'right' }); await menu('Извлечь из контейнера'); await settle(); await drop(c, groupId); await drop(b, groupId);
+    await node(c).click({ button: 'right' }); await menu('Извлечь из контейнера'); await settle(); await drop(c, groupId, { id: c, label: 'container-drop' }); await drop(b, groupId);
     assert.ok(await viewEval((v, ids) => ids.slice(1).every(id => v.board.nodes.find(n => n.id === id).parentId === ids[0]), [groupId, b, c]));
     await groupControl('Свободное размещение'); await drag(node(c), 45.5, 51.25); await resize(c, 'e', 33.75);
     assert.equal(await node(groupId).locator(':scope > .kw-presence > .kw-container-surface > .kw-container-scroll').evaluate(e => getComputedStyle(e).overflow), 'visible');
@@ -181,7 +204,7 @@ try {
     const position = await viewEval((v, id) => v.board.nodes.find(n => n.id === id), c); assert.ok(Math.abs(position.x / 24 - Math.round(position.x / 24)) < .0001 && Math.abs(position.y / 24 - Math.round(position.y / 24)) < .0001);
     assert.equal(await viewEval(v => v.board.align), false); await page.screenshot({ path: join(output, 'free-group.png') });
     const layout = await viewEval((v, id) => { const r = v.rects.get(id); return [r.width, r.height, ...r.children.flatMap(c => [c.x, c.y, c.width, c.height])]; }, groupId);
-    await drag(node(groupId).locator('.kw-container-head'), 31, 17);
+    await drag(node(groupId).locator('.kw-container-head'), 31, 17, 0, null, { id: groupId, label: 'group' });
     assert.deepEqual(await viewEval((v, id) => { const r = v.rects.get(id); return [r.width, r.height, ...r.children.flatMap(c => [c.x, c.y, c.width, c.height])]; }, groupId), layout);
     await node(groupId).locator('.kw-container-head').click({ button: 'right' }); await menu('Нормализировать размеры'); await settle();
     const sizes = await viewEval((v, id) => v.rects.get(id).children.map(c => [c.width, c.height]), groupId); assert.deepEqual(sizes[0], sizes[1]); await page.keyboard.press('Control+z'); await settle();
@@ -231,6 +254,7 @@ try {
   });
   await step(13, async () => {
     const documentNode = await viewEval((v, id) => v.board.nodes.find(n => n.ref?.id === id).id, docId);
+    await drag(node(documentNode), 17, 9, 0, null, { id: documentNode, label: 'document' });
     await node(documentNode).click(); await page.locator('.knowledge-window .ProseMirror').fill('Updated chapter preview');
     assert.deepEqual(await page.locator('.knowledge-window').evaluate(e => { const style = getComputedStyle(e); return [style.position, style.display, style.borderTopWidth]; }), ['absolute', 'flex', '1px']);
     assert.equal(await page.locator('.kw-window-header').evaluate(e => e.offsetHeight), 49);
@@ -346,7 +370,7 @@ try {
     await drop(groupCards[0], otherGroup); assert.equal(await viewEval((v, id) => v.board.nodes.find(n => n.id === id).parentId, groupCards[0]), otherGroup);
     const divider = await viewEval((v, id) => v.board.nodes.find(n => n.parentId === id && n.kind === 'text').id, otherGroup); assert.equal(await node(divider).getAttribute('data-kw-separator'), '');
     await node(otherGroup).locator('.kw-container-head').click({ button: 'right' }); await menu('Компоновка группы'); await activeMenu().getByRole('menuitemcheckbox', { name: 'Свободное размещение', exact: true }).click(); await settle();
-    assert.equal(await node(divider).getAttribute('data-kw-separator'), null); await drag(node(divider), 25.5, 18.25); await resize(divider, 'e', 45);
+    assert.equal(await node(divider).getAttribute('data-kw-separator'), null); await drag(node(divider), 25.5, 18.25, 0, null, { id: divider, label: 'text' }); await resize(divider, 'e', 45);
     await page.screenshot({ path: join(output, 'text-free-group.png') }); await page.evaluate(() => window.nocturneApp.knowledgeWorkspace.flush()); const before = await viewEval(v => JSON.stringify(v.board)); await page.reload(); await page.waitForFunction(() => window.nocturneApp?.startupInteractionReady); await page.locator('.knowledge-workspace').waitFor(); await settle(); assert.equal(await viewEval(v => JSON.stringify(v.board)), before); assert.deepEqual(errors, []);
   });
 } catch (error) { console.error(error.stack); process.exitCode = 1; }
