@@ -38,15 +38,15 @@ export class WorkspaceCamera {
 }
 
 export class MagneticAxis {
-  constructor() { this.reset(); }
+  constructor({ acquire = 6, release = 11 } = {}) { this.acquire = acquire; this.release = release; this.reset(); }
   resolve(value, candidates, zoom) {
     if (!candidates.length) { this.reset(); return null; }
-    const acquire = 6 / zoom, release = 11 / zoom;
+    const acquire = this.acquire / zoom, release = this.release / zoom;
     const targets = candidates.map(candidate => typeof candidate === 'number' ? { value: candidate, key: String(candidate), priority: 0 } : candidate);
     const retained = targets.find(candidate => candidate.key === this.key);
     const candidate = targets.filter(item => Math.abs(item.value - value) <= (item.spacing ? item.spacing / 2 : acquire)).sort((a, b) => (a.priority || 0) - (b.priority || 0) || Math.abs(a.value - value) - Math.abs(b.value - value))[0];
     if (retained) this.anchor = retained.value;
-    if (!retained || Math.abs(value - this.anchor) > (retained.spacing ? retained.spacing / 2 + 2 / zoom : release) || candidate && candidate.priority < retained.priority) { this.anchor = null; this.key = null; }
+    if (!retained || Math.abs(value - this.anchor) > (retained.spacing ? retained.spacing / 2 + 2 / zoom : release) || candidate && retained.spacing && !candidate.spacing) { this.anchor = null; this.key = null; }
     if (this.anchor === null) {
       if (candidate) { this.anchor = candidate.value; this.key = candidate.key; }
     }
@@ -61,8 +61,40 @@ export class MagneticAxis {
   reset() { this.anchor = null; this.key = null; this.offset = 0; this.pending = false; }
 }
 
+export class ResizeMagnetAxis {
+  constructor() { this.reset(); }
+  reset() { this.anchor = null; this.key = null; this.display = null; this.offset = 0; this.pending = false; this.phase = 'free'; this.blocked = new Set(); }
+  update(value, candidates, zoom, dt = 16.67) {
+    if (!candidates.length) { this.reset(); this.display = value; return value; }
+    const targets = candidates.map(item => typeof item === 'number' ? { key: String(item), value: item, priority: 0 } : item), enter = item => item.spacing ? item.spacing / 2 : 7 / zoom, leave = item => item.spacing ? item.spacing / 2 + 4 / zoom : 15 / zoom;
+    for (const key of this.blocked) { const item = targets.find(item => item.key === key); if (!item || Math.abs(item.value - value) > leave(item)) this.blocked.delete(key); }
+    if (this.key !== null) {
+      const retained = targets.find(item => item.key === this.key);
+      if (!retained || Math.abs(value - retained.value) > leave(retained)) {
+        this.blocked.add(this.key); this.offset = (this.display ?? value) - value; this.key = null; this.anchor = null; this.phase = 'releasing';
+        this.pending = Math.abs(this.offset) * zoom > .02; return this.display = value + this.offset;
+      }
+      this.anchor = retained.value;
+    } else {
+      const candidate = targets.filter(item => !this.blocked.has(item.key) && Math.abs(item.value - value) <= enter(item)).sort((a, b) => (a.priority || 0) - (b.priority || 0) || Math.abs(a.value - value) - Math.abs(b.value - value))[0];
+      if (candidate) { this.key = candidate.key; this.anchor = candidate.value; this.display = value + this.offset; this.phase = 'capturing'; }
+    }
+    const alpha = 1 - Math.exp(-Math.min(48, dt) / 24);
+    if (this.key !== null) {
+      this.display += (this.anchor - this.display) * alpha;
+      this.pending = Math.abs(this.anchor - this.display) * zoom > .02;
+      if (!this.pending) { this.display = this.anchor; this.phase = 'held'; }
+    } else {
+      this.offset *= 1 - alpha; this.pending = Math.abs(this.offset) * zoom > .02;
+      if (!this.pending) { this.offset = 0; this.phase = 'free'; }
+      this.display = value + this.offset;
+    }
+    return this.display;
+  }
+}
+
 export class PositionMagnet {
-  constructor() { this.x = new MagneticAxis(); this.y = new MagneticAxis(); this.reset(); }
+  constructor() { this.x = new MagneticAxis({ acquire: 12, release: 20 }); this.y = new MagneticAxis({ acquire: 12, release: 20 }); this.reset(); }
   reset() { this.x.reset(); this.y.reset(); this.confirmation = null; this.input = null; }
   update(freePosition, dragPosition, pointerPosition, targets, zoom, now) {
     const x = this.x.resolve(freePosition.x, targets.x, zoom), y = this.y.resolve(freePosition.y, targets.y, zoom);
@@ -95,8 +127,9 @@ export function geometryTargets(rects, geometry, { align, magnet, gridSize, excl
       if (edge.includes('n')) add(y, geometry.y + geometry.height - rect.worldY, `${id}:top`);
     } else {
       const gapX = Math.max(0, rect.worldX - geometry.x - geometry.width, geometry.x - rect.worldX - rect.width), gapY = Math.max(0, rect.worldY - geometry.y - geometry.height, geometry.y - rect.worldY - rect.height);
-      if (!nearby || gapY * zoom <= 96) for (const [label, value] of [['left', rect.worldX], ['right', rect.worldX + rect.width - geometry.width], ['center', rect.worldX + (rect.width - geometry.width) / 2], ['after', rect.worldX + rect.width + 24], ['before', rect.worldX - geometry.width - 24]]) add(x, value, `${id}:${label}`);
-      if (!nearby || gapX * zoom <= 96) for (const [label, value] of [['top', rect.worldY], ['bottom', rect.worldY + rect.height - geometry.height], ['middle', rect.worldY + (rect.height - geometry.height) / 2], ['below', rect.worldY + rect.height + 24], ['above', rect.worldY - geometry.height - 24]]) add(y, value, `${id}:${label}`);
+      const rangeX = Math.min(240, Math.max(112, Math.min(rect.width, geometry.width) * zoom / 2)), rangeY = Math.min(240, Math.max(112, Math.min(rect.height, geometry.height) * zoom / 2));
+      if (!nearby || gapY * zoom <= rangeY) for (const [label, value] of [['left', rect.worldX], ['right', rect.worldX + rect.width - geometry.width], ['center', rect.worldX + (rect.width - geometry.width) / 2], ['after', rect.worldX + rect.width + 24], ['before', rect.worldX - geometry.width - 24]]) add(x, value, `${id}:${label}`);
+      if (!nearby || gapX * zoom <= rangeX) for (const [label, value] of [['top', rect.worldY], ['bottom', rect.worldY + rect.height - geometry.height], ['middle', rect.worldY + (rect.height - geometry.height) / 2], ['below', rect.worldY + rect.height + 24], ['above', rect.worldY - geometry.height - 24]]) add(y, value, `${id}:${label}`);
     }
   }
   return { x, y };

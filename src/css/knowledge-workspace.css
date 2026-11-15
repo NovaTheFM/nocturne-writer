@@ -1,4 +1,6 @@
-.knowledge-workspace { --kw-dot: color-mix(in srgb,var(--text-muted) 25%,transparent); position:relative; isolation:isolate; width:100%; height:100%; min-height:240px; overflow:clip; background:var(--bg-deep); color:var(--text-main); font-family:var(--font-ui); outline:none; }
+.knowledge-workspace,.kw-retained-workspace { --kw-dot: color-mix(in srgb,var(--text-muted) 25%,transparent); position:relative; isolation:isolate; width:100%; height:100%; min-height:240px; overflow:clip; background:var(--bg-deep); color:var(--text-main); font-family:var(--font-ui); outline:none; }
+.kw-mode-transition { position:fixed; z-index:6100; overflow:clip; pointer-events:auto; }
+.kw-mode-surface { width:100%; height:100%; background:var(--bg-deep); overflow:clip; transform-origin:0 0; }
 html:has(body.kw-active), body.kw-active { overflow:clip !important; overscroll-behavior:none; }
 body.kw-active .app-shell { overflow:clip; }
 .workspace-pane:has(> .workspace-pane-body > .knowledge-workspace) { overflow:clip; }
@@ -136,7 +138,7 @@ body.kw-immersive #workspace-stage > .primary-pane { border:0; border-radius:0; 
 .kw-resize-nw { top:-3px; left:-3px; cursor:nwse-resize; } .kw-resize-se { bottom:-3px; right:-3px; cursor:nwse-resize; }
 .kw-node[data-kw-transform-locked] > .kw-resize-zone,.kw-node[data-kw-resize-disabled] > .kw-resize-zone,.kw-text:not(.kw-selected) > .kw-resize-zone { display:none; }
 .kw-folder:not(.kw-expanded) > .kw-resize-zone { display:none; }
-.kw-node[data-kw-ordered-child] > .kw-resize-zone:not(.kw-resize-s):not(.kw-resize-e) { display:none; }
+.kw-node[data-kw-ordered-child] > .kw-resize-zone:not(.kw-resize-s):not(.kw-resize-e):not(.kw-resize-se) { display:none; }
 .kw-marquee { position:absolute; z-index:4; pointer-events:none; border:1px solid var(--accent); border-radius:4px; background:var(--accent-glow); }
 .kw-flight { pointer-events:none !important; }
 .kw-flight .kw-object-surface { transform:none !important; }

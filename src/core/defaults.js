@@ -1,6 +1,8 @@
 import { bookmarkDefaults } from '../features/bookmark-model.js';
 import { workflowDefaults } from '../features/workflow-settings.js';
 
+export const KNOWLEDGE_CARD_MOTION = Object.freeze({ shuffle: 250, touchShuffle: 280, landing: 300, easing: 'cubic-bezier(.16,1,.3,1)' });
+
 export const defaultSettings = {
   ...workflowDefaults,
   ...bookmarkDefaults,

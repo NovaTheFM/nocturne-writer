@@ -3,7 +3,7 @@ import { escapeHtml as esc } from '../../core/utils.js';
 import { isPinned, newId } from './model.js';
 import { referenceKey } from './entities.js';
 import { resizeHandles, smoothScroll, cancelSmoothScroll } from './motion.js';
-import { MagneticAxis, geometryTargets } from './camera.js';
+import { ResizeMagnetAxis, geometryTargets } from './camera.js';
 import { textToLegacyAst, plainTextFromTiptapJson } from '../../editor/document-adapter.js';
 
 const commandButtons = [['bold', 'bx-bold', 'Жирный'], ['italic', 'bx-italic', 'Курсив'], ['underline', 'bx-underline', 'Подчёркнутый'], ['strike', 'bx-strikethrough', 'Зачёркнутый'], ['heading', 'bx-heading', 'Заголовок'], ['quote', 'bxs-quote-alt-left', 'Цитата'], ['left', 'bx-align-left', 'По левому краю'], ['center', 'bx-align-middle', 'По центру'], ['justify', 'bx-align-justify', 'По ширине'], ['undo', 'bx-undo', 'Отменить'], ['redo', 'bx-redo', 'Повторить']];
@@ -235,7 +235,8 @@ export class WorkspaceWindows {
     this.syncToolbar(record);
   }
 
-  syncToolbar(record = [...this.records.values()].find(item => item.id === this.app.state.workspace?.focusedPaneId)) {
+  syncToolbar(record = [...this.records.values()].find(item => item.id === this.app.state.workspace?.focusedPaneId), { force = false } = {}) {
+    if (!force && [...this.records.values()].some(record => record.view.exiting)) return;
     this.toolbarHomes ||= new Map();
     if (record?.doc && document.body.classList.contains('kw-immersive')) {
       const host = record.element.querySelector('.kw-window-tools');
@@ -286,7 +287,7 @@ export class WorkspaceWindows {
       event.preventDefault(); event.stopPropagation(); const style = getComputedStyle(element), geometry = { x: parseFloat(style.left), y: parseFloat(style.top), width: parseFloat(style.width), height: parseFloat(style.height) }, x = event.clientX, y = event.clientY, edge = event.currentTarget.dataset.kwResize;
       element.__nocturneMotions?.get('kw-window-geometry')?.animation?.cancel(); record.geometry = { ...geometry }; this.position(record);
       const target = event.currentTarget; target.setPointerCapture(event.pointerId);
-      const snapX = new MagneticAxis(), snapY = new MagneticAxis(); let frame, latest, cancelled = false, previous = performance.now();
+      const snapX = new ResizeMagnetAxis(), snapY = new ResizeMagnetAxis(); let frame, latest, cancelled = false, previous = performance.now();
       const draw = now => {
         frame = null; if (!latest) return;
         const dx = latest.clientX - x, dy = latest.clientY - y, dt = now - previous; previous = now;
@@ -357,7 +358,7 @@ export class WorkspaceWindows {
     }
   }
   detach(view, { save = true } = {}) {
-    this.syncToolbar(null);
+    this.syncToolbar(null, { force: true });
     for (const record of [...this.records.values()]) if (record.view === view) {
       if (save && record.doc) { this.app.nocturneEditor.syncDocFromEditor(record.id); this.app.writeLiveDraft(record.doc.id, record.doc.loreId); void this.app.saveDocById(record.doc.id, { silent: true, loreId: record.doc.loreId }); }
       else if (save && record.pending) { void this.flush(record).catch(error => this.app.toast(error.message)); }

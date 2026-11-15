@@ -6,7 +6,7 @@ import { Database } from './core/db.js';
 import { mergeLoreWorld } from './core/lore-merge.js';
 import { TutorialDatabase } from './core/tutorial-db.js';
 import { tutorialContext, notifyTutorialParent } from './core/tutorial-context.js';
-import { defaultSettings, seedDocs, seedFolders, seedLore } from './core/defaults.js';
+import { defaultSettings, seedDocs, seedFolders, seedLore, KNOWLEDGE_CARD_MOTION } from './core/defaults.js';
 import {
   applySmartPunctuationToHtml,
   blockText,
@@ -1922,7 +1922,8 @@ class NocturneWriter {
         return;
       }
       this.nocturneEditor?.destroy(paneId);
-      this.updateSurfaceHTML(paneEl, this.renderPane(paneId), { preserve: false, key: `${pane?.type}:${pane?.docId}:${pane?.entityId}:${pane?.kbTab}:${pane?.readMode}` });
+      if (pane?.type === 'knowledge-workspace') { paneEl.__nocturneMotions?.get('view')?.animation?.cancel(); paneEl.__exitGhost?.remove(); }
+      this.updateSurfaceHTML(paneEl, this.renderPane(paneId), { preserve: false, animate: pane?.type !== 'knowledge-workspace', key: `${pane?.type}:${pane?.docId}:${pane?.entityId}:${pane?.kbTab}:${pane?.readMode}` });
       paneEl.__paneConfig = paneConfigStr;
       if (pane?.type === 'document') {
         this.renderEditor(paneId);
@@ -1961,7 +1962,8 @@ class NocturneWriter {
       return;
     }
     this.nocturneEditor?.destroy(paneId);
-    this.updateSurfaceHTML(paneEl, this.renderPane(paneId), { preserve: false, key: `${pane?.type}:${pane?.docId}:${pane?.entityId}:${pane?.kbTab}:${pane?.readMode}` });
+    if (pane?.type === 'knowledge-workspace') { paneEl.__nocturneMotions?.get('view')?.animation?.cancel(); paneEl.__exitGhost?.remove(); }
+    this.updateSurfaceHTML(paneEl, this.renderPane(paneId), { preserve: false, animate: pane?.type !== 'knowledge-workspace', key: `${pane?.type}:${pane?.docId}:${pane?.entityId}:${pane?.kbTab}:${pane?.readMode}` });
     paneEl.__paneConfig = paneConfigStr;
     if (pane?.type === 'document') {
       this.renderEditor(paneId);
@@ -18995,8 +18997,8 @@ class NocturneWriter {
     const isTimelineZone = ['timeline', 'subtimeline'].includes(zoneType);
     const mobile = this.isMobileLayout?.();
     const sortable = new window.Sortable(zone, {
-      animation: mobile ? 280 : 250,
-      easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
+      animation: mobile ? KNOWLEDGE_CARD_MOTION.touchShuffle : KNOWLEDGE_CARD_MOTION.shuffle,
+      easing: KNOWLEDGE_CARD_MOTION.easing,
       forceFallback: true,
       fallbackOnBody: !mobile,
       fallbackClass: 'sortable-fallback-drag',
@@ -19098,7 +19100,7 @@ class NocturneWriter {
     const animation = item.animate([
       { transform: `translate3d(${dx}px, ${dy}px, 0)` },
       { transform: 'translate3d(0, 0, 0)' }
-    ], { duration: 300, easing: 'cubic-bezier(.16, 1, .3, 1)' });
+    ], { duration: KNOWLEDGE_CARD_MOTION.landing, easing: KNOWLEDGE_CARD_MOTION.easing });
     item._activeNocturneAnim = animation;
     return animation.finished.catch(() => {}).then(() => {
       if (item._activeNocturneAnim !== animation) return;

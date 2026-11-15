@@ -6,6 +6,7 @@ import { WorkspaceRepository } from './storage.js';
 import { WorkspaceEntities } from './entities.js';
 import { KnowledgeCanvas } from './canvas.js';
 import { WorkspaceWindows } from './windows.js';
+import { WORKSPACE_MOTION } from './motion.js';
 
 export class KnowledgeWorkspaceController {
   constructor(app) {
@@ -113,14 +114,42 @@ export class KnowledgeWorkspaceController {
     window.scrollTo(0, 0);
   }
 
-  async exit(view) {
+  exit(view) {
+    if (this.exitPromise) return this.exitPromise;
+    const operation = this.exitView(view); this.exitPromise = operation;
+    const clear = () => { if (this.exitPromise === operation) this.exitPromise = null; }; operation.then(clear, clear); return operation;
+  }
+
+  async exitView(view) {
     const paneId = view.root.closest('.workspace-pane')?.dataset.paneId || 'primary';
-    await this.leavePane(paneId);
-    this.app.animateSurfaceContent(view.root, true);
+    view.cancelGesture(); this.closeMenu(); await this.leavePane(paneId);
+    const root = view.root, rect = root.getBoundingClientRect(), host = document.createElement('div'); host.className = 'kw-mode-transition';
+    Object.assign(host.style, { left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px` });
+    view.exiting = true; root.inert = true; root.classList.replace('knowledge-workspace', 'kw-retained-workspace'); delete root.dataset.knowledgeWorkspace; this.views.delete(root);
+    const surface = document.createElement('div'); surface.className = 'kw-mode-surface';
+    document.body.append(host); host.append(surface); surface.append(root);
     const split = this.app.state.workspace.mode === 'split';
-    this.app.openInPane(paneId, split ? { type: 'kb-tab', kbTab: 'workspaces' } : { type: null }, { workspaceFlushed: true });
-    this.syncShell();
-    if (!split) { if (this.app.isMobileLayout()) { this.app.state.mobile.kbTab = 'workspaces'; this.app.switchMobileTab('lore'); } else this.app.openKb('workspaces'); }
+    try {
+      this.app.openInPane(paneId, split ? { type: 'kb-tab', kbTab: 'workspaces' } : { type: null }, { workspaceFlushed: true }); this.syncShell();
+      if (!split) {
+        if (this.app.isMobileLayout()) { this.app.state.mobile.kbTab = 'workspaces'; this.app.switchMobileTab('lore'); }
+        else {
+          this.app.openKb('workspaces'); const modal = document.getElementById('kb-modal');
+          modal.getAnimations().forEach(animation => animation.finish());
+        }
+      }
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      const card = document.querySelector(`[data-kw-manager] [data-kw-board="${CSS.escape(view.board.id)}"]`);
+      if (card?.getClientRects().length) {
+        card.scrollIntoView({ block: 'nearest', behavior: 'instant' }); this.app.cancelElementAnimations(card);
+        const target = card.querySelector('.char-img').getBoundingClientRect(), scale = Math.min(target.width / rect.width, target.height / rect.height);
+        const x = target.left + (target.width - rect.width * scale) / 2 - rect.left, y = target.top + (target.height - rect.height * scale) / 2 - rect.top;
+        const transform = `translate(${x}px,${y}px) scale(${scale})`, borderRadius = `${20 / scale}px ${20 / scale}px 0 0`;
+        for (const chrome of root.querySelectorAll(':scope > .kw-topbar, :scope > .kw-bottom')) this.app.runMotion(chrome, [{ opacity: 1 }, { opacity: 0 }], { channel: 'workspace-mode', duration: 100 });
+        await this.app.runMotion(surface, [{ opacity: 1, transform: 'none', borderRadius: '0px', easing: WORKSPACE_MOTION.easing }, { opacity: 1, transform, borderRadius, offset: .82 }, { opacity: 0, transform, borderRadius }], { channel: 'workspace-mode', duration: WORKSPACE_MOTION.container, easing: 'linear', startFromCurrent: false }).finished;
+      } else await this.app.runMotion(surface, [{ opacity: 1, transform: 'translateY(0)' }, { opacity: 0, transform: 'translateY(-8px)' }], { channel: 'workspace-mode', duration: WORKSPACE_MOTION.landing, startFromCurrent: false }).finished;
+    } finally { view.destroy({ save: false }); host.remove(); this.mountAll(); }
+    document.querySelector(`[data-kw-manager] [data-kw-board="${CSS.escape(view.board.id)}"]`)?.focus({ preventScroll: true });
   }
 
   handleBack() {
@@ -156,14 +185,15 @@ export class KnowledgeWorkspaceController {
     const board = this.repository.get(id); if (!board) return;
     paneId = ['primary', 'secondary'].includes(paneId) ? paneId : ['primary', 'secondary'].includes(this.app.state.workspace.focusedPaneId) ? this.app.state.workspace.focusedPaneId : 'primary';
     try {
+      if (this.exitPromise) await this.exitPromise;
       await this.leavePane(paneId);
       const doc = this.app.getDocForPane(paneId); if (doc && !await this.app.saveDocById(doc.id, { silent: true })) throw new Error(t('Сначала сохраните открытый документ.'));
       if (paneId === 'secondary') this.app.state.workspace.mode = 'split';
-      this.app.closeOverlay(document.getElementById('kb-modal'));
+      const fromManager = document.getElementById('kb-modal')?.classList.contains('active'); this.app.closeOverlay(document.getElementById('kb-modal'));
       if (this.app.isMobileLayout()) this.app.closeMobileToEditor();
       this.app.openInPane(paneId, { type: 'knowledge-workspace', boardId: id }, { workspaceFlushed: true }); this.mountAll();
       const view = [...this.views.values()].find(view => view.board.id === id && view.root.closest('.workspace-pane')?.dataset.paneId === paneId);
-      if (view) this.app.runMotion(view.root, [{ opacity: 0 }, { opacity: 1 }], { channel: 'workspace-mode', duration: 280 });
+      if (view && !fromManager) this.app.runMotion(view.root, [{ opacity: 0 }, { opacity: 1 }], { channel: 'workspace-mode', duration: 280 });
     } catch (error) { this.app.toast(error.message); }
   }
 

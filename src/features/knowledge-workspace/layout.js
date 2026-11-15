@@ -75,7 +75,7 @@ export function containerLayout(board, { textSize = node => node, overrides = ne
     } else {
       let rowX = 0, rowY = 0, rowHeight = 0, columns = 0, rowCount = 0;
       for (const [index, child] of list.entries()) {
-        const fullRow = child.kind === 'text' || child.fullRow || isContainer(child) && isExpanded(child);
+        const fullRow = child.kind === 'text';
         const geometry = sizes[index];
         if (child.kind === 'text') { const size = textSize({ ...child, wrapWidth: Math.max(24, inner - 6), textHeight: 0 }); Object.assign(geometry, { width: inner, height: size.height, separator: true }); }
         if (rowX && (fullRow || rowX + geometry.width > inner + .01 || node.kind === 'folder' && rowCount >= 2)) { rowY += rowHeight + CONTAINER_GAP; rowX = 0; rowHeight = 0; rowCount = 0; }

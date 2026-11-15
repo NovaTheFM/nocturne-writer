@@ -1,9 +1,11 @@
-export const WORKSPACE_MOTION = Object.freeze({ response: 140, layout: 460, container: 360, easing: 'cubic-bezier(.16,1,.3,1)' });
+import { KNOWLEDGE_CARD_MOTION } from '../../core/defaults.js';
+
+export const WORKSPACE_MOTION = Object.freeze({ response: 140, layout: KNOWLEDGE_CARD_MOTION.shuffle, landing: KNOWLEDGE_CARD_MOTION.landing, container: 360, easing: KNOWLEDGE_CARD_MOTION.easing });
 export const resizeHandles = () => ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'].map(edge => `<span class="kw-resize-zone kw-resize-${edge}" data-kw-resize="${edge}"></span>`).join('');
 const visualParts = ['.char-img', '.loc-img', '.kw-document-head', '.timeline-track', '.kw-container-head'];
 
 export class WorkspaceMotion {
-  constructor(app) { this.app = app; this.active = new Map(); this.flights = new Map(); this.proposals = new Map(); }
+  constructor(app) { this.app = app; this.active = new Map(); this.destinations = new WeakMap(); this.flights = new Map(); this.proposals = new Map(); }
   capture(elements) {
     return new Map([...elements].filter(([, element]) => element.isConnected && !element.hidden).map(([id, element]) => {
       const rect = element.getBoundingClientRect(), style = getComputedStyle(element);
@@ -13,25 +15,33 @@ export class WorkspaceMotion {
       return [id, { left: rect.left, top: rect.top, width: rect.width, height: rect.height, fullWidth: parseFloat(style.width), fullHeight: parseFloat(style.height), opacity: Number(style.opacity), miniature: element.hasAttribute('data-kw-miniature'), parentId: parent.closest('[data-kw-node]')?.dataset.kwNode || null, parentLeft: parentRect.left, parentTop: parentRect.top, parentScale, scrollX: scroll?.scrollLeft || 0, scrollY: scroll?.scrollTop || 0, parts, surface: surfaceStyle && { padding: surfaceStyle.padding, borderRadius: surfaceStyle.borderRadius } }];
     }));
   }
-  cancel(element) { this.active.get(element)?.cancel(); this.active.delete(element); }
-  layout(before, elements, { containerId = null, origins = new Map() } = {}) {
-    for (const element of elements.values()) {
+  cancel(element) { this.active.get(element)?.cancel(); this.active.delete(element); this.destinations.delete(element); }
+  layout(before, elements, { containerId = null, origins = new Map(), duration: requestedDuration = null, heightOnly = new Set(), bounds = null } = {}) {
+    const retained = new Set(), signature = (id, element) => heightOnly.has(id) ? `height:${element.style.height}` : `${element.style.transform}/${element.style.width}/${element.style.height}/${element.style.opacity}/${element.hasAttribute('data-kw-miniature')}`;
+    for (const [id, element] of elements) {
+      const previous = this.destinations.get(element);
+      const old = before.get(id), geometry = bounds?.get(id), parent = bounds?.get(geometry?.parentId), parentOld = before.get(geometry?.parentId);
+      const outside = parent && old && parentOld && (old.left - old.parentLeft) / old.parentScale + old.fullWidth > parent.contentWidth + .5;
+      if (!outside && this.active.has(element) && previous?.parent === element.parentElement && previous.signature === signature(id, element)) { retained.add(element); continue; }
       this.cancel(element);
       for (const part of [element.querySelector('.kw-object-surface'), ...visualParts.map(selector => element.querySelector(selector))]) part?.__nocturneMotions?.get('workspace-folder-visual')?.animation?.cancel();
     }
     const after = this.capture(elements);
     for (const [id, rect] of after) {
       const element = elements.get(id), previous = before.get(id), old = previous?.width ? previous : origins.get(id);
+      if (retained.has(element)) continue;
       if (!old || !old.width || !rect.width) continue;
       this.cancel(element);
       if (this.app.shouldReduceSurfaceMotion()) continue;
       const parentScale = rect.parentScale, matrix = new DOMMatrix(element.style.transform), sameParent = old.parentId === rect.parentId && old.parentScale;
       const parentOld = before.get(rect.parentId), parentNew = after.get(rect.parentId);
-      const fromX = sameParent ? (old.left - old.parentLeft) / old.parentScale - old.scrollX + rect.scrollX : (old.left - rect.parentLeft - (parentOld && parentNew ? parentOld.left - parentNew.left : 0)) / parentScale;
+      let fromX = sameParent ? (old.left - old.parentLeft) / old.parentScale - old.scrollX + rect.scrollX : (old.left - rect.parentLeft - (parentOld && parentNew ? parentOld.left - parentNew.left : 0)) / parentScale;
       const fromY = sameParent ? (old.top - old.parentTop) / old.parentScale - old.scrollY + rect.scrollY : (old.top - rect.parentTop - (parentOld && parentNew ? parentOld.top - parentNew.top : 0)) / parentScale;
+      const parentBounds = bounds?.get(rect.parentId);
+      if (parentBounds) fromX = Math.max(0, Math.min(Math.max(0, parentBounds.contentWidth - rect.fullWidth), fromX));
       const dx = fromX - matrix.e, dy = fromY - matrix.f;
       if (Math.abs(dx) + Math.abs(dy) + Math.abs(old.width - rect.width) + Math.abs(old.height - rect.height) < .5) continue;
-      const duration = containerId ? WORKSPACE_MOTION.container : WORKSPACE_MOTION.layout;
+      const duration = requestedDuration ?? (containerId ? WORKSPACE_MOTION.container : WORKSPACE_MOTION.layout);
       if (old.miniature !== rect.miniature) {
         for (const [selector, from] of old.parts || []) {
           const part = element.querySelector(selector), to = new Map(rect.parts).get(selector);
@@ -41,9 +51,11 @@ export class WorkspaceMotion {
         if (surface && old.surface && rect.surface) this.app.runMotion(surface, [old.surface, rect.surface], { channel: 'workspace-folder-visual', duration, easing: WORKSPACE_MOTION.easing });
       }
       const oldScale = old.width / ((old.fullWidth || old.width / parentScale) * (sameParent ? old.parentScale : parentScale));
-      const frames = [{ width: `${old.fullWidth || old.width / parentScale}px`, height: `${old.fullHeight || old.height / parentScale}px`, transform: `translate(${matrix.e + dx}px,${matrix.f + dy}px) scale(${oldScale})`, opacity: old.opacity ?? 1 }, { width: `${rect.fullWidth}px`, height: `${rect.fullHeight}px`, transform: element.style.transform, opacity: rect.opacity }];
-      const motion = this.app.runMotion(element, frames, { channel: 'workspace-layout', duration, easing: WORKSPACE_MOTION.easing });
+      const frames = heightOnly.has(id) ? [{ height: `${old.fullHeight}px` }, { height: `${rect.fullHeight}px` }] : [{ width: `${old.fullWidth || old.width / parentScale}px`, height: `${old.fullHeight || old.height / parentScale}px`, transform: `translate(${matrix.e + dx}px,${matrix.f + dy}px) scale(${oldScale})`, opacity: old.opacity ?? 1 }, { width: `${rect.fullWidth}px`, height: `${rect.fullHeight}px`, transform: element.style.transform, opacity: rect.opacity }];
+      if (bounds?.get(id)?.separator) for (const frame of frames) delete frame.width;
+      const motion = this.app.runMotion(element, frames, { channel: 'workspace-layout', duration, easing: WORKSPACE_MOTION.easing, startFromCurrent: false });
       this.active.set(element, motion.animation);
+      this.destinations.set(element, { parent: element.parentElement, signature: signature(id, element) });
       motion.finished.finally(() => { if (this.active.get(element) === motion.animation) this.active.delete(element); });
     }
   }
