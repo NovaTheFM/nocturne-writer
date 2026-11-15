@@ -473,7 +473,7 @@ class NocturneWriter {
     const openedNativeFiles = await this.openPendingNativeFiles();
 
     // Check if new version first run (specifically for Electron desktop users)
-    const currentVersion = '1.2.2';
+    const currentVersion = '1.2.3';
     const showWhatsNew = this.runtime.isElectron && this.state.settings.lastSeenVersion !== currentVersion;
     if (openedNativeFiles) {
       this.state.settings.lastSeenVersion = currentVersion;
@@ -23267,7 +23267,7 @@ ${raw}`;
       format: 'nocturnedump',
       version: 1,
       appName: 'Nocturne Writer',
-      appVersion: '1.2.2',
+      appVersion: '1.2.3',
       schemaVersion: 4,
       exportedAt: new Date().toISOString(),
       encrypted: !!this.state.settings.e2e,
@@ -23735,7 +23735,29 @@ ${raw}`;
             <h2 style="text-align: center; margin: 0 0 4px; font-size: 22px; color: var(--text-main); font-weight: 700;">Что нового</h2>
             <p style="text-align: center; margin: 0 0 20px; font-size: 13px; color: var(--text-muted, #a1a1aa);">Луна хочет рассказать вам о новинках!</p>
             <div class="whats-new-body" style="max-height: 280px; overflow-y: auto; padding-right: 8px; font-size: 14px; line-height: 1.6; color: var(--text-main);">
-              <p style="margin: 0 0 16px; font-weight: 600; color: var(--accent);">Версия 1.2.2</p>
+              <p style="margin: 0 0 16px; font-weight: 600; color: var(--accent);">Версия 1.2.3</p>
+
+              <p style="margin: 0 0 4px; font-weight: 600;">Рабочие области Базы знаний</p>
+              <ul style="margin: 0 0 16px; padding-left: 20px;">
+                <li>Полноэкранный холст и работа в разделённых панелях. Карточки сохраняют связь с исходными материалами; камера и композиция восстанавливаются после открытия.</li>
+                <li>Папки с миниатюрами содержимого и вложенные группы с упорядоченной или свободной компоновкой, собственными размерами и нормализацией карточек.</li>
+                <li>Изменяемые текстовые блоки становятся заголовками секций внутри упорядоченных контейнеров. Поддерживаются перестановка, массовые действия и отмена.</li>
+                <li>Независимые выравнивание по сетке и магнит. При перемещении магнит только предлагает конечную позицию, а при resize удерживает подходящий размер без дрожания.</li>
+              </ul>
+              <p style="margin: 0 0 4px; font-weight: 600;">Редактирование и плавность</p>
+              <ul style="margin: 0 0 16px; padding-left: 20px;">
+                <li>Документы и записи открываются в плавающих окнах настоящего редактора с сохранением в исходный материал. Открытие, разворачивание и закрытие анимированы.</li>
+                <li>Общие карточки и меню Базы знаний, полноценное управление областями и перенос карточек между панелями.</li>
+                <li>Исправлены узкие заголовки карточек, мигание обводки при отпускании и скачки при быстрой перестановке между текстовыми секциями.</li>
+                <li>Вложенные группы изменяют размеры самостоятельно; карточки сохраняют свои габариты. Выход с холста плавно возвращает к списку областей.</li>
+              </ul>
+              <p style="margin: 0 0 4px; font-weight: 600;">Записи и надёжность</p>
+              <ul style="margin: 0 0 16px; padding-left: 20px;">
+                <li>Улучшены сохранение богатого текста записей, черновики, экспорт DOCX и обработка одновременных изменений Базы знаний.</li>
+                <li>Уточнены работа выделения и результаты упоминаний. Улучшены переходы обучения и резервное отображение Луны при недоступном WebGL.</li>
+              </ul>
+              <hr style="border: 0; border-top: 1px solid var(--border); margin: 20px 0;">
+              <p style="margin: 0 0 16px; font-weight: 600; color: var(--accent);">Версия 1.2.2 (архив)</p>
 
               <p style="margin: 0 0 4px; font-weight: 600;">Интерактивная Луна и обучение</p>
               <ul style="margin: 0 0 16px; padding-left: 20px;">
