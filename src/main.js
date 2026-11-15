@@ -11139,7 +11139,7 @@ class NocturneWriter {
           };
 
           this.captureDocDragSnapshot(event);
-          this.knowledgeWorkspace.beginExternal({ type: 'docs', id: event.item.dataset.docId, worldId: this.state.docs.find(doc => doc.id === event.item.dataset.docId)?.loreId || 'world' });
+          this.knowledgeWorkspace.beginExternal({ type: 'docs', id: event.item.dataset.docId, worldId: this.state.docs.find(doc => doc.id === event.item.dataset.docId)?.loreId || 'world' }, event);
           this.beginDocPaneDrag(event.item?.dataset.docId);
         },
         onEnd: async (event) => {
@@ -19033,7 +19033,7 @@ class NocturneWriter {
           id: event.item.dataset.loreId,
           type: zoneType,
         };
-        this.knowledgeWorkspace.beginExternal({ type: zoneType, id: event.item.dataset.loreId, worldId: this.state.activeLoreId || 'world', ...(zoneType === 'subtimeline' ? { parentId: zone.dataset.parentId } : {}) });
+        this.knowledgeWorkspace.beginExternal({ type: zoneType, id: event.item.dataset.loreId, worldId: this.state.activeLoreId || 'world', ...(zoneType === 'subtimeline' ? { parentId: zone.dataset.parentId } : {}) }, event);
         event.from.classList.add('is-dragging');
         this.updateTimelineConnectors(event.from);
       },
@@ -19152,31 +19152,31 @@ class NocturneWriter {
     this.toast(t('Порядок обновлён.'));
   }
 
-  characterCard(item, draggable = false) {
+  characterCard(item, draggable = false, options = {}) {
     const image = safeImageUrl(item.image);
     const visual = image ? `<img src="${escapeHtml(image)}" alt="" loading="lazy" decoding="async">` : `<i class="bx ${escapeHtml(item.icon || 'bx-user')}"></i>`;
-    return `<div class="char-card" data-lore-type="characters" data-lore-id="${escapeHtml(item.id)}">${this.loreCardActions('characters', item.id)}<div class="char-img">${visual}</div><div class="char-info"><h3>${escapeHtml(this.entityDisplayName(item))}</h3><p>${escapeHtml(item.role || item.body)}</p></div></div>`;
+    return `<div class="char-card" data-lore-type="characters" data-lore-id="${escapeHtml(item.id)}">${options.actions ?? this.loreCardActions('characters', item.id)}<div class="char-img">${visual}</div><div class="char-info"><h3>${escapeHtml(this.entityDisplayName(item))}</h3><p>${escapeHtml(item.role || item.body)}</p></div></div>`;
   }
 
-  locationCard(item, draggable = false) {
+  locationCard(item, draggable = false, options = {}) {
     const image = safeImageUrl(item.image);
     const visual = image ? `<img src="${escapeHtml(image)}" alt="" loading="lazy" decoding="async">` : `<i class="bx ${escapeHtml(item.icon || 'bx-buildings')}"></i>`;
-    return `<div class="loc-card" data-lore-type="locations" data-lore-id="${escapeHtml(item.id)}">${this.loreCardActions('locations', item.id)}<div class="loc-img">${visual}</div><div class="loc-info"><h3>${escapeHtml(this.entityDisplayName(item))}</h3><p>${escapeHtml(item.role || item.body)}</p></div></div>`;
+    return `<div class="loc-card" data-lore-type="locations" data-lore-id="${escapeHtml(item.id)}">${options.actions ?? this.loreCardActions('locations', item.id)}<div class="loc-img">${visual}</div><div class="loc-info"><h3>${escapeHtml(this.entityDisplayName(item))}</h3><p>${escapeHtml(item.role || item.body)}</p></div></div>`;
   }
 
-  noteCard(item, draggable = false) {
+  noteCard(item, draggable = false, options = {}) {
     const completedClass = item.completed ? ' note-card-completed' : '';
-    return `<div class="char-card note-card${completedClass}" data-lore-type="notes" data-lore-id="${escapeHtml(item.id)}">${this.loreCardActions('notes', item.id)}<div class="char-img"><i class="bx bx-note"></i></div><div class="char-info"><h3>${escapeHtml(item.title || t('Без названия'))}</h3><p>${escapeHtml(item.body || t('Пустая запись'))}</p></div></div>`;
+    return `<div class="char-card note-card${completedClass}" data-lore-type="notes" data-lore-id="${escapeHtml(item.id)}">${options.actions ?? this.loreCardActions('notes', item.id)}<div class="char-img"><i class="bx bx-note"></i></div><div class="char-info"><h3>${escapeHtml(item.title || t('Без названия'))}</h3><p>${escapeHtml(item.body || t('Пустая запись'))}</p></div></div>`;
   }
 
   timelineCard(item, options = {}) {
-    const { isLast = false, draggable = false, isSub = false, parentId = '' } = options;
+    const { isLast = false, draggable = false, isSub = false, parentId = '', actions = null, world = this.state.lore } = options;
     const type = isSub ? 'subtimeline' : 'timeline';
     const subCount = Array.isArray(item.subEvents) ? item.subEvents.length : 0;
     const parentAttr = parentId ? ` data-parent-id="${escapeHtml(parentId)}"` : '';
 
     const charBadges = (Array.isArray(item.characterIds) ? item.characterIds : []).map(charId => {
-      const char = this.state.lore.characters.find(c => c.id === charId);
+      const char = world.characters.find(c => c.id === charId);
       if (!char) return '';
       const role = (item.characterRoles && item.characterRoles[charId]) || 'regular';
       let icon = 'bx-user';
@@ -19195,7 +19195,7 @@ class NocturneWriter {
     }).filter(Boolean).join('');
 
     const locBadges = (Array.isArray(item.locationIds) ? item.locationIds : []).map(locId => {
-      const loc = this.state.lore.locations.find(l => l.id === locId);
+      const loc = world.locations.find(l => l.id === locId);
       if (!loc) return '';
       return `<span class="association-badge loc-badge" data-action="open-lore-detail" data-entity-kind="location" data-entity-id="${loc.id}"><i class="bx bx-map-alt"></i>${escapeHtml(this.entityDisplayName(loc))}</span>`;
     }).filter(Boolean).join('');
@@ -19207,7 +19207,7 @@ class NocturneWriter {
     }).filter(Boolean).join('');
 
     const noteBadges = (Array.isArray(item.noteIds) ? item.noteIds : []).map(noteId => {
-      const note = (this.state.lore.notes || []).find(n => n.id === noteId);
+      const note = (world.notes || []).find(n => n.id === noteId);
       if (!note) return '';
       return `<span class="association-badge note-badge" data-action="open-lore-detail" data-entity-kind="note" data-entity-id="${note.id}"><i class="bx bx-note"></i>${escapeHtml(note.title || t('Без названия'))}</span>`;
     }).filter(Boolean).join('');
@@ -19226,7 +19226,7 @@ class NocturneWriter {
       <div class="timeline-content-wrapper">
         <div class="timeline-date">${escapeHtml(item.date)}</div>
         <div class="timeline-content">
-          ${this.timelineCardActions(item, { isSub, parentId })}
+          ${actions ?? this.timelineCardActions(item, { isSub, parentId })}
           <h3>${escapeHtml(item.title)}</h3>
           <p>${escapeHtml(item.body)}</p>
           ${badgesHTML}

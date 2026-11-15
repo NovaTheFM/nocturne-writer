@@ -20,7 +20,7 @@ export function zoomAt(view, point, zoom) {
 
 export function createWorkspace(title = 'Рабочая область', worldId = null) {
   const now = Date.now();
-  return { id: newId(WORKSPACE_PREFIX.slice(0, -1)), version: 2, title, worldId, nodes: [], camera: camera(), grid: true, snap: false, gridSize: 24, folderId: null, folderViews: {}, windows: [], createdAt: now, updatedAt: now };
+  return { id: newId(WORKSPACE_PREFIX.slice(0, -1)), version: 3, title, worldId, nodes: [], camera: camera(), grid: true, align: false, magnet: false, gridSize: 24, folderId: null, folderViews: {}, windows: [], createdAt: now, updatedAt: now };
 }
 
 export function remapWorkspaceReferences(board, idMap, { bookmarkIds = new Map(), floatingIds = new Map() } = {}) {
@@ -42,24 +42,24 @@ export function remapWorkspaceReferences(board, idMap, { bookmarkIds = new Map()
 }
 
 export function createNode(kind = 'reference', values = {}) {
-  return { id: newId('object'), kind, x: 0, y: 0, width: kind === 'group' ? 560 : 260, height: kind === 'group' ? 360 : kind === 'text' ? 150 : 180, parentId: null, pinned: false, title: kind === 'folder' ? 'Новая папка' : kind === 'group' ? 'Новая группа' : '', text: '', textStyle: 'body', z: 1, order: 0, ...values };
+  return { id: newId('object'), kind, x: 0, y: 0, width: kind === 'group' ? 560 : kind === 'folder' ? 208 : 220, height: kind === 'group' ? 360 : kind === 'text' ? 150 : kind === 'folder' ? 240 : 310, parentId: null, pinned: false, title: kind === 'folder' ? 'Новая папка' : kind === 'group' ? 'Новая группа' : '', text: '', textStyle: 'body', z: 1, order: 0, ...values };
 }
 
 export function normalizeWorkspace(raw) {
   raw = copy(raw);
-  const board = { ...createWorkspace(), ...raw, version: 2 };
+  const board = { ...createWorkspace(), ...raw, version: 3 };
   board.title = String(raw.title || 'Рабочая область');
   board.camera = camera(raw.camera);
   board.gridSize = Math.max(12, Math.min(96, finite(raw.gridSize, 24)));
   board.grid = raw.grid !== false;
-  board.snap = !!raw.snap;
+  board.align = !!(raw.align ?? raw.snap); board.magnet = !!raw.magnet; delete board.snap;
   board.folderViews = raw.folderViews && typeof raw.folderViews === 'object' && !Array.isArray(raw.folderViews) ? raw.folderViews : {};
   board.windows = Array.isArray(raw.windows) ? raw.windows.filter(item => item?.ref && typeof item.id === 'string') : [];
   const ids = new Set();
   board.nodes = (Array.isArray(raw.nodes) ? raw.nodes : []).filter(item => {
     if (!item || typeof item.id !== 'string' || ids.has(item.id)) return false;
     ids.add(item.id); return true;
-  }).map(item => ({ ...createNode(item.kind), ...item, x: finite(item.x), y: finite(item.y), width: Math.max(item.kind === 'text' ? 24 : 160, finite(item.width, 260, 1e5)), height: Math.max(item.kind === 'text' ? 22 : 80, finite(item.height, 180, 1e5)), z: finite(item.z, 1), pinned: !!item.pinned, title: String(item.title || ''), text: String(item.text || '') }));
+  }).map(item => ({ ...createNode(item.kind), ...item, x: finite(item.x), y: finite(item.y), width: Math.max(item.kind === 'text' ? 24 : 160, finite(item.width, 260, 1e5)), height: Math.max(item.kind === 'text' ? 22 : item.ref?.type === 'docs' ? 40 : 80, finite(item.height, 180, 1e5)), z: finite(item.z, 1), pinned: !!item.pinned, title: String(item.title || ''), text: String(item.text || '') }));
   const byId = indexNodes(board);
   for (const node of board.nodes) {
     if (!['folder', 'group'].includes(byId.get(node.parentId)?.kind)) node.parentId = null;
@@ -74,7 +74,14 @@ export function normalizeWorkspace(raw) {
   if (board.folderId) { for (const node of [byId.get(board.folderId), ...ancestors(board, board.folderId)]) if (node.kind === 'folder') node.expanded = true; board.folderId = null; }
   for (const [index, node] of board.nodes.entries()) {
     node.order = Number.isFinite(node.order) ? node.order : index;
-    if (node.kind === 'folder') { node.expandedWidth = Math.max(320, finite(node.expandedWidth, Math.max(520, node.width), 1e5)); node.width = Math.max(160, Math.min(260, node.width)); }
+    if (raw.version < 3 && node.kind === 'reference' && node.ref?.type !== 'docs' && !node.userSize && node.width === 260 && node.height === 180) Object.assign(node, node.ref?.type === 'locations' ? { width: 280, height: 140 } : { width: 220, height: 310 });
+    if (node.ref?.type === 'docs' && !node.userSize && (node.width === 240 && node.height <= 100 || node.width === 220 && node.height === 310)) Object.assign(node, { width: 260, height: 180 });
+    if (node.kind === 'folder') {
+      if (raw.version < 3 && !node.manualWidth && node.expandedWidth === 620) delete node.expandedWidth;
+      if (node.expandedWidth) node.expandedWidth = Math.max(280, finite(node.expandedWidth, 504, 1e5));
+      node.width = Math.max(160, Math.min(260, node.width));
+    }
+    if (node.kind === 'group') { node.layoutMode = node.layoutMode === 'free' ? 'free' : 'ordered'; node.snapInside = !!node.snapInside; node.allowChildResize = node.allowChildResize !== false; }
   }
   return board;
 }

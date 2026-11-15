@@ -3,7 +3,7 @@ import { escapeHtml as esc } from '../../core/utils.js';
 import { isPinned, newId } from './model.js';
 import { referenceKey } from './entities.js';
 import { resizeHandles, smoothScroll, cancelSmoothScroll } from './motion.js';
-import { MagneticAxis } from './camera.js';
+import { MagneticAxis, geometryTargets } from './camera.js';
 
 const commandButtons = [['bold', 'bx-bold', 'Жирный'], ['italic', 'bx-italic', 'Курсив'], ['underline', 'bx-underline', 'Подчёркнутый'], ['strike', 'bx-strikethrough', 'Зачёркнутый'], ['heading', 'bx-heading', 'Заголовок'], ['quote', 'bxs-quote-alt-left', 'Цитата'], ['left', 'bx-align-left', 'По левому краю'], ['center', 'bx-align-middle', 'По центру'], ['justify', 'bx-align-justify', 'По ширине'], ['undo', 'bx-undo', 'Отменить'], ['redo', 'bx-redo', 'Повторить']];
 
@@ -64,7 +64,7 @@ export class WorkspaceWindows {
         record.doc = doc;
         record.pane = { id: record.id, type: 'document', docId: doc.id, isNoteDoc: !!doc.isNoteDoc, loreId: doc.loreId || node.ref.worldId, readOnly };
         this.panes.set(record.id, record.pane); element.dataset.paneId = record.id;
-        body.innerHTML = `<div class="kw-window-tools">${commandButtons.map(([command, icon, title]) => `<button class="btn-icon" data-kw-command="${command}" title="${esc(t(title))}" aria-label="${esc(t(title))}"><i class="bx ${icon}"></i></button>`).join('')}<span class="kw-editor-note">${esc(t('Все инструменты редактора доступны в верхней панели приложения'))}</span></div><div class="editor-scroll-area" data-editor-container data-pane-id="${esc(record.id)}"></div>`;
+        body.innerHTML = `<div class="kw-window-tools">${commandButtons.map(([command, icon, title]) => `<button class="btn-icon" data-kw-command="${command}" title="${esc(t(title))}" aria-label="${esc(t(title))}"><i class="bx ${icon}"></i></button>`).join('')}</div><div class="editor-scroll-area" data-editor-container data-pane-id="${esc(record.id)}"></div>`;
         this.app.renderEditor(record.id);
         body.querySelectorAll('[data-kw-command]').forEach(button => {
           button.addEventListener('pointerdown', event => event.preventDefault());
@@ -234,7 +234,9 @@ export class WorkspaceWindows {
         if (!edge) record.geometry = { ...geometry, x: geometry.x + dx, y: geometry.y + dy };
         else {
           let width = geometry.width + (edge.includes('e') ? dx : edge.includes('w') ? -dx : 0), height = geometry.height + (edge.includes('s') ? dy : edge.includes('n') ? -dy : 0);
-          if (record.view.board.snap && !latest.altKey) { width = snapX.update(width, [Math.round(width / 24) * 24], 1, dt); height = snapY.update(height, [Math.round(height / 24) * 24], 1, dt); }
+          const targets = geometryTargets(new Map([...this.records.values()].filter(other => other !== record && other.view === record.view).map(other => [other.id, { parentId: null, worldX: other.element.offsetLeft, worldY: other.element.offsetTop, width: other.element.offsetWidth, height: other.element.offsetHeight }])), geometry, { align: record.view.board.align && !latest.altKey, magnet: record.view.board.magnet && !latest.altKey, gridSize: record.view.board.gridSize, resize: true, edge });
+          if (/[ew]/.test(edge)) width = snapX.update(width, targets.x, 1, dt);
+          if (/[ns]/.test(edge)) height = snapY.update(height, targets.y, 1, dt);
           width = Math.max(Math.min(300, record.view.root.clientWidth - 16), width); height = Math.max(220, height);
           record.geometry = { x: edge.includes('w') ? geometry.x + geometry.width - width : geometry.x, y: edge.includes('n') ? geometry.y + geometry.height - height : geometry.y, width, height };
         }

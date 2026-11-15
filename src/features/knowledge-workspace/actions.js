@@ -1,6 +1,6 @@
 import { t } from '../../core/i18n.js';
 import { screenToWorld, createNode, ancestors, descendants, isPinned, canTransform, canArrange, selectionRoots, bounds, moveNodes, duplicateNodes, removeNodes } from './model.js';
-import { isContainer, orderedChildren, placeInContainer } from './layout.js';
+import { isContainer, isFreeGroup, orderedChildren, placeInContainer, setGroupLayout } from './layout.js';
 const inputTarget = target => target.closest('input, textarea, select, [contenteditable="true"], .knowledge-window');
 
 export class CanvasActions {
@@ -22,20 +22,22 @@ export class CanvasActions {
       if (one?.kind === 'text') add('Редактировать', 'bx-edit', () => this.editText(one, true));
       if (one && one.kind !== 'text' && (!one.ref || this.controller.entities.canRename(one.ref))) add('Переименовать', 'bx-rename', () => this.controller.renameNode(this, one));
       if (one?.kind === 'group') add('Описание группы', 'bx-align-left', () => this.controller.describeGroup(this, one));
+      if (one?.kind === 'group') add('Компоновка группы', 'bx-layout', () => this.controller.menu(x, y, [
+        ...[['ordered', 'Упорядоченная раскладка'], ['free', 'Свободное размещение']].map(([mode, label]) => ({ label, checked: (one.layoutMode || 'ordered') === mode, run: () => this.transact(() => setGroupLayout(this.board, one, mode, this.rects)), disabled: !canTransform(this.board, one.id) })),
+        ...[['autoSort', 'Автоматическая сортировка'], ['snapInside', 'Внутренняя сетка'], ['allowChildResize', 'Изменение размеров карточек']].map(([key, label]) => ({ label, checked: key === 'allowChildResize' ? one[key] !== false : !!one[key], run: () => this.transact(() => { one[key] = key === 'allowChildResize' ? one[key] === false : !one[key]; }), disabled: !canTransform(this.board, one.id) || key === 'autoSort' && isFreeGroup(one) })),
+      ]));
+      if (one && isContainer(one) && one.manualHeight) add('Автоматическая высота', 'bx-expand-vertical', () => this.transact(() => { one.manualHeight = false; }));
       const inheritedPin = nodes.some(node => ancestors(this.board, node.id).some(parent => parent.pinned && !ids.includes(parent.id)));
       add(inheritedPin ? 'Закреплено в контейнере' : nodes.every(node => node.pinned) ? 'Открепить' : 'Закрепить', 'bx-pin', () => this.transact(() => {
+        const containers = new Set(nodes.flatMap(node => [node.id, ...ancestors(this.board, node.id).map(parent => parent.id)]));
+        for (const id of containers) if (this.board.nodes.find(node => node.id === id)?.autoSort) this.rects.get(id)?.children.forEach((child, order) => { const item = this.board.nodes.find(node => node.id === child.id); if (item) item.order = order; });
         const pin = !nodes.every(node => node.pinned); nodes.forEach(node => { if (!ancestors(this.board, node.id).some(parent => parent.pinned && !ids.includes(parent.id))) node.pinned = pin; });
         this.controller.windows.enforcePins(this);
       }), inheritedPin);
       add('Дублировать представление', 'bx-copy-alt', () => this.transact(() => { this.selection = new Set(duplicateNodes(this.board, ids)); }));
       add('Копировать', 'bx-copy', () => this.copy());
       add('Переместить в папку', 'bx-folder', () => this.controller.chooseFolder(this, ids), nodes.some(node => !canTransform(this.board, node.id)));
-      if (nodes.some(node => node.parentId)) add('Извлечь из контейнера', 'bx-log-out', () => { this.transact(() => {
-        for (const node of selectionRoots(this.board, ids)) {
-          const geometry = this.rects.get(node.id), parent = this.rects.get(node.parentId);
-          if (canTransform(this.board, node.id)) { node.parentId = null; node.x = parent ? parent.worldX + parent.width + 30 : geometry.worldX; node.y = geometry.worldY; }
-        }
-      }); this.revealNode(ids[0]); }, nodes.some(node => !canTransform(this.board, node.id)));
+      if (nodes.some(node => node.parentId)) add('Извлечь из контейнера', 'bx-log-out', () => this.extract(ids), nodes.some(node => !canArrange(this.board, node.id)));
       if (nodes.length > 1) {
         add('Создать группу из выделенного', 'bx-collection', () => this.groupSelection(), nodes.some(node => !canArrange(this.board, node.id)));
         add('Выровнять по левому краю', 'bx-align-left', () => this.align('left'), nodes.some(node => node.parentId || !canTransform(this.board, node.id)));
@@ -43,13 +45,21 @@ export class CanvasActions {
       }
       if (one) add('На передний план', 'bx-layer-plus', () => this.transact(() => { one.z = Math.max(...this.board.nodes.map(node => node.z || 0)) + 1; }));
       if (one?.kind === 'text') for (const [style, label] of [['heading', 'Крупный заголовок'], ['body', 'Обычный текст'], ['caption', 'Подпись']]) add(label, 'bx-font', () => this.transact(() => { one.textStyle = style; }));
-      if (one && isContainer(one)) for (const [field, label] of [['title', 'По названию'], ['kind', 'По типу']]) add(label, 'bx-sort', () => this.transact(() => {
+      if (one && isContainer(one) && !isFreeGroup(one)) for (const [field, label] of [['title', 'По названию'], ['kind', 'По типу']]) add(label, 'bx-sort', () => this.transact(() => {
         const title = node => field === 'kind' ? node.ref?.type || node.kind : this.controller.entities.resolve(node.ref)?.title || node.title || node.text;
         orderedChildren(this.board, one.id).sort((a, b) => String(title(a)).localeCompare(String(title(b)))).forEach((node, order) => { node.order = order; });
       }), !canTransform(this.board, one.id));
-      add('Удалить из рабочей области', 'bx-trash', () => this.transact(() => { removeNodes(this.board, ids, { explicit: true }); this.selection.clear(); }), false, true);
+      add('Удалить из рабочей области', 'bx-trash', () => this.deleteSelection(ids, true), false, true);
     }
     this.controller.menu(x, y, actions, { anchor, toggle: !!anchor }); this.render();
+  }
+
+  extract(ids) {
+    const nodes = selectionRoots(this.board, ids).filter(node => canArrange(this.board, node.id)), geometries = nodes.map(node => this.rects.get(node.id));
+    if (!nodes.length) return;
+    const box = bounds(geometries.map(rect => ({ ...rect, x: rect.worldX, y: rect.worldY }))), right = Math.max(...nodes.map(node => { const parent = this.rects.get(node.parentId); return parent ? parent.worldX + parent.width + 30 : box.x; }));
+    this.transact(() => nodes.forEach((node, index) => { const rect = geometries[index]; node.parentId = null; node.x = rect.worldX + right - box.x; node.y = rect.worldY; if (node.kind === 'reference') { node.width = rect.width; node.height = rect.height; node.userSize = true; } }));
+    this.revealNode(nodes[0].id);
   }
 
   groupSelection() {
@@ -97,7 +107,7 @@ export class CanvasActions {
     else if (modifier && event.code === 'KeyD') this.transact(() => { this.selection = new Set(duplicateNodes(this.board, [...this.selection].filter(id => ancestors(this.board, id).every(parent => canTransform(this.board, parent.id))))); });
     else if (modifier && event.code === 'KeyG') this.groupSelection();
     else if (modifier && event.code === 'KeyF') this.controller.findObject(this);
-    else if (event.key === 'Delete' || event.key === 'Backspace') this.transact(() => { removeNodes(this.board, [...this.selection]); this.selection.clear(); });
+    else if (event.key === 'Delete' || event.key === 'Backspace') void this.deleteSelection([...this.selection]);
     else if (event.key === 'Home') this.fit();
     else if (event.key === 'Enter' && this.selection.size === 1) {
       const node = this.board.nodes.find(item => item.id === [...this.selection][0]);
@@ -106,7 +116,9 @@ export class CanvasActions {
       const step = event.shiftKey ? 24 : 1, nodes = selectionRoots(this.board, [...this.selection]);
       this.transact(() => {
         const parentId = nodes[0]?.parentId;
-        if (parentId && nodes.every(node => node.parentId === parentId)) {
+        if (parentId && isFreeGroup(this.board.nodes.find(node => node.id === parentId))) {
+          for (const node of nodes) if (canArrange(this.board, node.id)) { node.x += event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0; node.y += event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0; }
+        } else if (parentId && nodes.every(node => node.parentId === parentId)) {
           const children = orderedChildren(this.board, parentId), first = children.findIndex(node => node.id === nodes[0].id), columns = this.rects.get(parentId)?.columns || 1;
           const delta = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : event.key === 'ArrowUp' ? -columns : columns;
           placeInContainer(this.board, nodes.map(node => node.id), parentId, Math.max(0, first + delta));

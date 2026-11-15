@@ -37,17 +37,42 @@ export class WorkspaceCamera {
 }
 
 export class MagneticAxis {
-  constructor() { this.anchor = null; this.offset = 0; }
+  constructor() { this.reset(); }
   update(value, candidates, zoom, dt = 16.67) {
-    const acquire = 7 / zoom, release = 13 / zoom;
-    if (this.anchor !== null && Math.abs(value - this.anchor) > release) this.anchor = null;
+    if (!candidates.length) { this.reset(); return value; }
+    const acquire = 6 / zoom, release = 11 / zoom;
+    const targets = candidates.map(candidate => typeof candidate === 'number' ? { value: candidate, key: String(candidate), priority: 0 } : candidate);
+    const retained = targets.find(candidate => candidate.key === this.key);
+    if (retained) this.anchor = retained.value;
+    if (this.anchor !== null && Math.abs(value - this.anchor) > release) { this.anchor = null; this.key = null; }
     if (this.anchor === null) {
-      const candidate = candidates.reduce((best, next) => Math.abs(next - value) < Math.abs(best - value) ? next : best, Infinity);
-      if (Math.abs(candidate - value) <= acquire) this.anchor = candidate;
+      const score = candidate => Math.abs(candidate.value - value) + (candidate.priority || 0) * 1.5 / zoom;
+      const candidate = targets.filter(candidate => Math.abs(candidate.value - value) <= acquire).sort((a, b) => score(a) - score(b))[0];
+      if (candidate) { this.anchor = candidate.value; this.key = candidate.key; }
     }
     const target = this.anchor === null ? 0 : this.anchor - value;
-    this.offset += (target - this.offset) * (1 - Math.exp(-Math.min(48, dt) / 34));
+    this.offset += (target - this.offset) * (1 - Math.exp(-Math.min(48, dt) / 30)); this.pending = Math.abs(target - this.offset) > .025;
     return value + this.offset;
   }
-  reset() { this.anchor = null; this.offset = 0; }
+  reset() { this.anchor = null; this.key = null; this.offset = 0; this.pending = false; }
+}
+
+export function geometryTargets(rects, geometry, { align, magnet, gridSize, excluded = new Set(), parentId = null, resize = false, edge = '', gridOrigin = { x: 0, y: 0 } }) {
+  const x = [], y = [], add = (list, value, key, priority = 0) => { if (Number.isFinite(value)) list.push({ value, key, priority }); };
+  const origin = resize ? { x: 0, y: 0 } : gridOrigin, rawX = (resize ? geometry.width : geometry.x) - origin.x, rawY = (resize ? geometry.height : geometry.y) - origin.y;
+  if (align) { add(x, origin.x + Math.round(rawX / gridSize) * gridSize, `grid-x:${Math.round(rawX / gridSize)}`, 1); add(y, origin.y + Math.round(rawY / gridSize) * gridSize, `grid-y:${Math.round(rawY / gridSize)}`, 1); }
+  if (magnet) for (const [id, rect] of rects) {
+    if (excluded.has(id) || id === '__slot' || rect.parentId !== parentId) continue;
+    if (resize) {
+      add(x, rect.width, `${id}:width`); add(y, rect.height, `${id}:height`);
+      if (edge.includes('e')) add(x, rect.worldX + rect.width - geometry.x, `${id}:right`);
+      if (edge.includes('w')) add(x, geometry.x + geometry.width - rect.worldX, `${id}:left`);
+      if (edge.includes('s')) add(y, rect.worldY + rect.height - geometry.y, `${id}:bottom`);
+      if (edge.includes('n')) add(y, geometry.y + geometry.height - rect.worldY, `${id}:top`);
+    } else {
+      for (const [label, value] of [['left', rect.worldX], ['right', rect.worldX + rect.width - geometry.width], ['center', rect.worldX + (rect.width - geometry.width) / 2], ['after', rect.worldX + rect.width + 24], ['before', rect.worldX - geometry.width - 24]]) add(x, value, `${id}:${label}`);
+      for (const [label, value] of [['top', rect.worldY], ['bottom', rect.worldY + rect.height - geometry.height], ['middle', rect.worldY + (rect.height - geometry.height) / 2], ['below', rect.worldY + rect.height + 24], ['above', rect.worldY - geometry.height - 24]]) add(y, value, `${id}:${label}`);
+    }
+  }
+  return { x, y };
 }

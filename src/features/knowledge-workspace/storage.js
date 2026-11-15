@@ -26,7 +26,7 @@ export class WorkspaceRepository {
   hasPending() { return [...this.entries.keys()].some(id => this.dirty(id)); }
 
   async create(title, source) {
-    const record = source ? { ...structuredClone(source), ...createWorkspace(title), nodes: structuredClone(source.nodes), camera: structuredClone(source.camera), grid: source.grid, snap: source.snap, gridSize: source.gridSize, folderViews: structuredClone(source.folderViews), windows: [] } : createWorkspace(title);
+    const record = source ? { ...structuredClone(source), ...createWorkspace(title), nodes: structuredClone(source.nodes), camera: structuredClone(source.camera), grid: source.grid, align: !!source.align, magnet: !!source.magnet, gridSize: source.gridSize, folderViews: structuredClone(source.folderViews), windows: [] } : createWorkspace(title);
     const raw = structuredClone(await this.db.encodeRecord('settings', record));
     await this.db.atomicWrite({ settings: [raw] }, { raw: true, expect: { settings: [{ id: record.id, value: undefined }] } });
     this.entries.set(record.id, { record, raw, revision: 0, saved: 0, tail: Promise.resolve() });

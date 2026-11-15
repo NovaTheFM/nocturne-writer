@@ -1,5 +1,5 @@
 import { t } from '../../core/i18n.js';
-import { docText } from '../../core/utils.js';
+import { docText, escapeHtml as esc, safeImageUrl } from '../../core/utils.js';
 
 export const referenceKey = ref => JSON.stringify([ref.type, ref.worldId || '', ref.parentId || '', ref.id]);
 
@@ -29,6 +29,32 @@ export class WorkspaceEntities {
   }
 
   register(type, adapter) { this.adapters.set(type, adapter); }
+  cardSize(ref) {
+    if (ref?.type === 'docs') return { width: 260, height: 180 };
+    if (ref?.type === 'timeline' || ref?.type === 'subtimeline') {
+      const html = this.cardMarkup(ref); this.sizeCache ||= new Map(); if (this.sizeCache.has(html)) return this.sizeCache.get(html);
+      const measure = document.createElement('div'); Object.assign(measure.style, { position: 'fixed', left: '-10000px', top: '0', visibility: 'hidden', width: '320px', pointerEvents: 'none' }); measure.innerHTML = html; document.body.append(measure);
+      const size = { width: 320, height: Math.max(100, Math.ceil(measure.firstElementChild.getBoundingClientRect().height)) }; measure.remove(); if (this.sizeCache.size > 100) this.sizeCache.clear(); this.sizeCache.set(html, size); return size;
+    }
+    return ref?.type === 'locations' ? { width: 280, height: 140 } : { width: 220, height: 310 };
+  }
+  cardMarkup(ref, actions = '') {
+    const value = this.resolve(ref), item = value?.item, app = this.app;
+    if (item && ref.type === 'docs') {
+      let preview = value.preview.trim(); if (preview.startsWith(item.title)) preview = preview.slice(item.title.length).trim();
+      return `<div class="char-card knowledge-document-card">${actions}<header class="kw-document-head"><span><i class="bx ${value.icon}" aria-hidden="true"></i></span><small>${esc(value.label)}</small></header><h3>${esc(value.title)}</h3><p>${esc(preview.slice(0, 500) || t('Начните писать…'))}</p><footer>${esc(item.workTitle || this.world(ref.worldId)?.title || '')}</footer></div>`;
+    }
+    if (item && ref.type === 'characters') return app.characterCard(item, false, { actions });
+    if (item && ref.type === 'locations') return app.locationCard(item, false, { actions });
+    if (item && ref.type === 'notes') return app.noteCard(item, false, { actions });
+    if (item && ['timeline', 'subtimeline'].includes(ref.type)) return app.timelineCard(item, { isLast: true, isSub: ref.type === 'subtimeline', parentId: ref.parentId || '', actions, world: this.world(ref.worldId) });
+    return `<div class="char-card knowledge-material-card">${actions}<div class="char-img"><i class="bx ${esc(value?.icon || 'bx-link')}"></i></div><div class="char-info"><h3>${esc(value?.title || t('Материал недоступен'))}</h3><p>${esc(value?.preview || '')}</p></div></div>`;
+  }
+  miniature(node) {
+    const value = node.ref && this.resolve(node.ref), image = safeImageUrl(value?.item?.image);
+    const icon = value?.item?.icon || value?.icon || (node.kind === 'folder' ? 'bx-folder' : node.kind === 'text' ? 'bx-text' : 'bx-collection');
+    return `<div class="kw-mini-card" data-kw-mini="${esc(node.id)}"><div class="kw-mini-visual">${image ? `<img src="${esc(image)}" alt="">` : `<i class="bx ${esc(icon)}"></i>`}</div><strong>${esc(value?.title || node.title || node.text || t('Текст'))}</strong></div>`;
+  }
   canRename(ref) { return ['docs', 'document-notes', 'floatingNotes', 'source-folder', 'notes', 'locations', 'characters', 'timeline', 'subtimeline', 'world', 'rules'].includes(ref?.type); }
   world(id) { return !id || id === (this.app.state.activeLoreId || 'world') ? this.app.state.lore : this.app.loreById?.get(id); }
   resolve(ref) {

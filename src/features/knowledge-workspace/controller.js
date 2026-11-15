@@ -1,7 +1,7 @@
 import { t } from '../../core/i18n.js';
 import { escapeHtml as esc } from '../../core/utils.js';
 import { CanvasHistory, ancestors, canTransform, canReparent, WORKSPACE_PREFIX, remapWorkspaceReferences } from './model.js';
-import { containerLayout, insertionIndex, isExpanded, placeInContainer } from './layout.js';
+import { insertionIndex, isFreeGroup, orderedChildren, placeInContainer } from './layout.js';
 import { WorkspaceRepository } from './storage.js';
 import { WorkspaceEntities } from './entities.js';
 import { KnowledgeCanvas } from './canvas.js';
@@ -19,6 +19,7 @@ export class KnowledgeWorkspaceController {
   async init() {
     await this.repository.load();
     document.addEventListener('click', event => {
+      if (event.target === this.dragClickSink) return;
       const button = event.target.closest('[data-kw-open], [data-kw-new], [data-kw-manage]');
       if (button) {
         event.preventDefault(); event.stopImmediatePropagation();
@@ -28,6 +29,14 @@ export class KnowledgeWorkspaceController {
       } else if (this.menuElement && !this.menuElement.contains(event.target) && !this.menuAnchor?.contains(event.target)) this.closeMenu();
     }, true);
     document.addEventListener('pointermove', event => this.trackExternal(event), { passive: true });
+    document.addEventListener('pointerdown', event => {
+      if (event.button !== 0 || event.target.closest('.knowledge-workspace, button, input, textarea, a')) return;
+      const card = event.target.closest('.char-card, .loc-card, .timeline-item, .doc-item[data-doc-id]'); if (!card) return;
+      this.sourcePress = { card, rect: card.getBoundingClientRect(), point: { clientX: event.clientX, clientY: event.clientY } };
+      this.pressedSource = card; card.classList.add('knowledge-pressed');
+    }, true);
+    const releaseSource = () => { this.captureExternalOverlay(); this.pressedSource?.classList.remove('knowledge-pressed'); this.pressedSource = null; };
+    document.addEventListener('pointerup', releaseSource, true); document.addEventListener('pointercancel', releaseSource, true);
     document.addEventListener('touchmove', event => { if (event.touches[0]) this.trackExternal(event.touches[0]); }, { passive: true });
     document.addEventListener('keydown', event => {
       if (event.key === 'Escape' && this.external) { this.external.cancelled = true; this.clearDrop(); event.preventDefault(); }
@@ -37,7 +46,7 @@ export class KnowledgeWorkspaceController {
     document.addEventListener('scroll', () => this.positionMenu(), { capture: true, passive: true });
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') void this.flush().catch(() => {}); });
     window.addEventListener('beforeunload', event => {
-      if (this.repository.hasPending() || [...this.views.values()].some(view => view.camera.raf) || [...this.windows.records.values()].some(record => record.pending || record.doc && this.app.state.saveStatusByDoc[record.doc.id]?.state !== 'saved')) {
+      if (this.repository.hasPending() || [...this.views.values()].some(view => view.camera.raf || view.deletion) || [...this.windows.records.values()].some(record => record.pending || record.doc && this.app.state.saveStatusByDoc[record.doc.id]?.state !== 'saved')) {
         void this.flush().catch(() => {}); event.preventDefault(); event.returnValue = '';
       }
     });
@@ -204,7 +213,7 @@ export class KnowledgeWorkspaceController {
   }
   chooseFolder(view, ids) {
     const items = [{ id: null, title: t('Корень рабочей области'), icon: 'bx-home', label: '' }, ...view.board.nodes.filter(node => node.kind === 'folder' && canTransform(view.board, node.id) && ids.every(id => canReparent(view.board, id, node.id))).map(node => ({ id: node.id, title: node.title, label: t('Папка'), icon: 'bx-folder' }))];
-    this.picker(t('Переместить в папку'), items, item => view.transact(() => { placeInContainer(view.board, ids, item.id); if (!item.id) for (const id of ids) { const node = view.board.nodes.find(node => node.id === id); node.x = 60; node.y = 60; } view.selection.clear(); }));
+    this.picker(t('Переместить в папку'), items, item => { if (!item.id) view.extract(ids); else view.transact(() => { placeInContainer(view.board, ids, item.id); view.selection.clear(); }); });
   }
 
   prompt(title, label, value, multiline = false) {
@@ -241,8 +250,9 @@ export class KnowledgeWorkspaceController {
 
   menu(x, y, actions, { anchor = null, toggle = false } = {}) {
     if (toggle && anchor && this.menuElement && this.menuAnchor === anchor) { this.closeMenu(); return; }
-    const element = this.menuPortal || document.createElement('div'); this.menuPortal = element; element.className = 'kw-context-menu popover-surface'; element.setAttribute('role', 'menu'); element.inert = false; element.style.pointerEvents = ''; element.hidden = false;
-    element.innerHTML = actions.map((action, index) => `<button type="button" role="menuitem" data-kw-menu-index="${index}" class="${action.danger ? 'danger' : ''}" ${action.disabled ? 'disabled' : ''}><i class="bx ${action.icon}"></i><span>${esc(t(action.label))}</span></button>`).join('');
+    this.closeMenu(); this.app.closeAllFloatingMenus();
+    const element = document.createElement('div'); element.className = 'kw-context-menu popover-surface'; element.setAttribute('role', 'menu');
+    element.innerHTML = actions.map((action, index) => `<button type="button" role="${action.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}" ${action.checked === undefined ? '' : `aria-checked="${action.checked}"`} data-kw-menu-index="${index}" class="floating-menu-item ${action.danger ? 'danger' : ''}" ${action.disabled ? 'disabled' : ''}><i class="bx ${action.checked ? 'bx-check' : action.icon || 'bx-minus'}" aria-hidden="true"></i><span>${esc(t(action.label))}</span></button>`).join('');
     if (!element.isConnected) document.body.append(element); this.menuElement = element; this.menuAnchor = anchor; this.menuPoint = { x, y }; this.positionMenu();
     element.onclick = async event => {
       const button = event.target.closest('[data-kw-menu-index]'); if (!button || button.disabled) return;
@@ -253,7 +263,8 @@ export class KnowledgeWorkspaceController {
       const buttons = [...element.querySelectorAll('button:not(:disabled)')], current = buttons.indexOf(document.activeElement);
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); buttons[(current + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length]?.focus(); }
     };
-    this.app.runMotion(element, [{ opacity: 0, transform: 'translateY(-4px)' }, { opacity: 1, transform: 'translateY(0)' }], { channel: 'kw-menu', duration: 170 }); element.querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
+    const style = getComputedStyle(element);
+    this.app.runMotion(element, [{ opacity: 0, transform: 'translateY(var(--menu-offset-y, -6px)) scale(.97)' }, { opacity: 1, transform: 'translateY(0) scale(1)' }], { channel: 'kw-menu', duration: parseFloat(style.getPropertyValue('--menu-enter-duration')) || 240, easing: style.getPropertyValue('--menu-enter-easing').trim() || 'cubic-bezier(.22,1,.36,1)' }); element.querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
   }
   positionMenu() {
     const element = this.menuElement; if (!element) return;
@@ -262,18 +273,24 @@ export class KnowledgeWorkspaceController {
     const x = anchor ? anchor.left : this.menuPoint.x, below = anchor ? anchor.bottom + 6 : this.menuPoint.y;
     const top = below + box.height <= innerHeight - 8 ? below : anchor && anchor.top > box.height + 8 ? anchor.top - box.height - 6 : innerHeight - box.height - 8;
     element.style.left = `${Math.max(8, Math.min(innerWidth - box.width - 8, x))}px`; element.style.top = `${Math.max(8, top)}px`;
+    element.style.transformOrigin = top >= below ? 'center top' : 'center bottom'; element.style.setProperty('--menu-offset-y', top >= below ? '-6px' : '6px');
   }
   closeMenu() {
     const element = this.menuElement; if (!element) return; this.menuElement = null; this.menuAnchor = null; element.inert = true; element.style.pointerEvents = 'none';
-    const animation = this.app.runMotion(element, [{ opacity: 1, transform: 'translateY(0)' }, { opacity: 0, transform: 'translateY(-3px)' }], { channel: 'kw-menu', duration: 120 });
-    const finish = () => { if (this.menuElement !== element) element.hidden = true; };
-    if (animation?.finished) animation.finished.then(finish).catch(() => {}); else setTimeout(finish, this.app.shouldReduceSurfaceMotion() ? 0 : 120);
+    const style = getComputedStyle(element), animation = this.app.runMotion(element, [{ opacity: 1, transform: 'translateY(0) scale(1)' }, { opacity: 0, transform: 'translateY(var(--menu-offset-y, -6px)) scale(.97)' }], { channel: 'kw-menu', duration: parseFloat(style.getPropertyValue('--menu-exit-duration')) || 150, easing: style.getPropertyValue('--menu-exit-easing').trim() || 'ease' });
+    animation.finished.finally(() => element.remove());
   }
 
-  beginExternal(ref) { this.external = { ref, cancelled: false }; }
+  beginExternal(ref, event) {
+    const source = event?.item, press = this.sourcePress?.card === source ? this.sourcePress : null, rect = press?.rect || source?.getBoundingClientRect(), pointer = press?.point || event?.originalEvent?.touches?.[0] || event?.originalEvent || this.lastPointer;
+    const grip = rect ? { x: Math.max(0, Math.min(1, ((pointer?.clientX ?? rect.left + rect.width / 2) - rect.left) / rect.width)), y: Math.max(0, Math.min(1, ((pointer?.clientY ?? rect.top + rect.height / 2) - rect.top) / rect.height)) } : { x: .5, y: .5 };
+    source?.classList.remove('knowledge-pressed'); this.external = { ref, source, rect, grip, cancelled: false };
+  }
   trackExternal(event) {
+    this.lastPointer = { clientX: event.clientX, clientY: event.clientY };
     if (!this.external) return;
     this.external.point = { clientX: event.clientX, clientY: event.clientY };
+    this.captureExternalOverlay();
     for (const view of this.views.values()) view.root.classList.remove('kw-external-drop');
     if (this.external.cancelled) return;
     for (const view of this.views.values()) {
@@ -287,46 +304,60 @@ export class KnowledgeWorkspaceController {
     this.external.view = null;
     for (const view of this.views.values()) this.previewExternal(view, null);
   }
+  captureExternalOverlay() {
+    if (!this.external) return;
+    const overlay = document.querySelector('.sortable-fallback-drag, body > .sortable-drag');
+    if (overlay) { this.external.overlay = overlay; this.external.visualRect = overlay.getBoundingClientRect(); }
+  }
   previewExternal(view, point) {
-    const target = point && view.dropTarget(point), rects = target && containerLayout(view.board, { textSize: (node, width) => view.textSize(node, width), autoExpanded: view.autoExpanded, scroll: view.scrollOffsets });
-    const preview = target ? { parentId: target.id, index: insertionIndex(rects, view.board, target.id, view.worldPoint(point)) } : null;
+    const target = point && view.dropTarget(point), rects = target && view.layout({ preview: null }), size = this.external && this.entities.cardSize(this.external.ref);
+    const preview = target ? { parentId: target.id, index: insertionIndex(rects, view.board, target.id, view.worldPoint(point)), ...size } : null;
     if (JSON.stringify(preview) !== JSON.stringify(view.externalPreview || null)) {
       const before = view.motion.capture(view.elements); view.externalPreview = preview; view.render(); view.motion.layout(before, view.elements);
     }
-    if (target?.kind === 'folder' && !isExpanded(target, view.autoExpanded)) {
-      if (this.external?.hoverFolder !== target.id) {
-        clearTimeout(this.externalHover); this.external.hoverFolder = target.id;
-        this.externalHover = setTimeout(() => {
-          if (this.external?.view !== view || view.externalPreview?.parentId !== target.id) return;
-          const before = view.motion.capture(view.elements); view.autoExpanded.add(target.id); view.render(); view.motion.layout(before, view.elements, { containerId: target.id });
-        }, 650);
-      }
-    } else if (this.external?.view === view) { clearTimeout(this.externalHover); this.external.hoverFolder = null; }
   }
   clearDrop() {
-    clearTimeout(this.externalHover);
     for (const view of this.views.values()) {
       view.root.classList.remove('kw-external-drop');
-      if (!view.externalPreview && !view.autoExpanded.size) continue;
-      const before = view.motion.capture(view.elements); view.externalPreview = null; view.autoExpanded.clear(); view.render(); view.motion.layout(before, view.elements);
+      if (!view.externalPreview) continue;
+      const before = view.motion.capture(view.elements); view.externalPreview = null; view.render(); view.motion.layout(before, view.elements);
     }
   }
   finishExternal(event) {
     const external = this.external; if (!external) return false;
-    const container = external.view?.externalPreview, expanded = external.view && new Set(external.view.autoExpanded);
-    this.external = null; this.clearDrop();
-    if (!external.view && !external.cancelled) return false;
+    const container = external.view?.externalPreview;
+    this.external = null;
+    if (!external.view && !external.cancelled) { this.clearDrop(); return false; }
     const siblings = [...event.from.children].filter(child => child !== event.item && !child.classList.contains('sortable-ghost'));
     event.from.insertBefore(event.item, siblings[event.oldIndex] || null);
     this.app.docPaneDropState = null; document.body.classList.remove('doc-pane-drop-active'); document.querySelectorAll('.workspace-pane').forEach(element => element.classList.remove('drop-available', 'drop-hover'));
-    if (!external.cancelled && external.view && external.point) {
-      if (container && expanded.has(container.parentId)) { const parent = external.view.board.nodes.find(node => node.id === container.parentId); if (parent) parent.expanded = true; }
-      external.view.addNode('reference', { ref: external.ref }, external.view.worldPoint(external.point), container);
+    const view = external.view || [...this.views.values()][0], size = external.rect;
+    const from = external.visualRect || (size && external.point ? { left: external.point.clientX - external.grip.x * size.width, top: external.point.clientY - external.grip.y * size.height, width: size.width, height: size.height } : null);
+    if (!external.cancelled && view && external.point) {
+      view.externalPreview = null;
+      const dimensions = this.entities.cardSize(external.ref), point = view.worldPoint(external.point), position = { x: point.x - external.grip.x * dimensions.width, y: point.y - external.grip.y * dimensions.height };
+      const node = view.addNode('reference', { ref: external.ref }, position, container), parent = container && view.board.nodes.find(item => item.id === container.parentId);
+      if (isFreeGroup(parent)) { Object.assign(node, view.localPosition(parent.id, position)); view.changed(); view.render(); }
+      const element = view.elements.get(node.id), closed = parent?.kind === 'folder' && !parent.expanded;
+      let source = element;
+      if (!source) { source = document.createElement('div'); source.className = 'kw-node kw-reference'; source.style.width = `${dimensions.width}px`; source.style.height = `${dimensions.height}px`; source.innerHTML = `<div class="kw-presence">${this.entities.cardMarkup(node.ref)}</div>`; }
+      element?.querySelector('.kw-presence')?.__nocturneMotions?.get('workspace-presence')?.animation?.cancel();
+      const index = parent && orderedChildren(view.board, parent.id).findIndex(item => item.id === node.id), target = closed ? view.elements.get(parent.id)?.querySelector(`[data-kw-mini="${CSS.escape(node.id)}"]`) : element;
+      view.motion.flight(node.id, external.overlay || source, from, closed ? view.miniRect(parent, index < 4 ? index : 3) : view.screenRect(view.rects.get(node.id)), { target, receive: closed, adopt: !!external.overlay });
+    } else if (external.cancelled && view && from) {
+      event.item.classList.remove('sortable-ghost', 'sortable-chosen');
+      view.motion.flight('external-cancel', external.overlay || event.item, from, event.item.getBoundingClientRect(), { target: event.item, adopt: !!external.overlay });
     }
+    this.clearDrop();
+    // A drop in another panel has no native click to consume Sortable's fallback guard.
+    queueMicrotask(() => {
+      const sink = document.createElement('span'); sink.hidden = true; this.dragClickSink = sink; document.body.append(sink);
+      sink.addEventListener('click', click => click.stopImmediatePropagation()); sink.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); sink.remove(); this.dragClickSink = null;
+    });
     return true;
   }
 
-  async flush() { for (const view of this.views.values()) if (view.camera.raf) view.camera.flush(); await this.windows.flushAll(); await this.repository.flushAll(); }
+  async flush() { for (const view of this.views.values()) { await view.deletion; if (view.camera.raf) view.camera.flush(); } await this.windows.flushAll(); await this.repository.flushAll(); }
 
   async retrySave(view) {
     const status = this.statuses.get(view.board.id);
@@ -344,7 +375,7 @@ export class KnowledgeWorkspaceController {
   }
 
   async leavePane(paneId) {
-    for (const view of this.views.values()) if (view.root.closest('.workspace-pane')?.dataset.paneId === paneId) { view.camera.flush(); await this.windows.flushView(view); await this.repository.flush(view.board.id); }
+    for (const view of this.views.values()) if (view.root.closest('.workspace-pane')?.dataset.paneId === paneId) { await view.deletion; view.camera.flush(); await this.windows.flushView(view); await this.repository.flush(view.board.id); }
   }
 
   async prepareReset() {
