@@ -20,13 +20,14 @@ export class WorkspaceRepository {
     return this.list();
   }
 
-  list() { return [...this.entries.values()].filter(entry => !entry.deleted).map(entry => entry.record).sort((a, b) => b.updatedAt - a.updatedAt); }
+  list() { return [...this.entries.values()].filter(entry => !entry.deleted).map(entry => entry.record).sort((a, b) => (a.managerOrder ?? 0) - (b.managerOrder ?? 0) || b.updatedAt - a.updatedAt); }
   get(id) { const entry = this.entries.get(id); return entry && !entry.deleted && !entry.locked ? entry.record : null; }
   dirty(id) { const entry = this.entries.get(id); return !!entry && !entry.deleted && entry.revision !== entry.saved; }
   hasPending() { return [...this.entries.keys()].some(id => this.dirty(id)); }
 
   async create(title, source) {
     const record = source ? { ...structuredClone(source), ...createWorkspace(title), nodes: structuredClone(source.nodes), camera: structuredClone(source.camera), grid: source.grid, align: !!source.align, magnet: !!source.magnet, gridSize: source.gridSize, folderViews: structuredClone(source.folderViews), windows: [] } : createWorkspace(title);
+    record.managerOrder = Math.min(0, ...this.list().map(board => board.managerOrder || 0)) - 1;
     const raw = structuredClone(await this.db.encodeRecord('settings', record));
     await this.db.atomicWrite({ settings: [raw] }, { raw: true, expect: { settings: [{ id: record.id, value: undefined }] } });
     this.entries.set(record.id, { record, raw, revision: 0, saved: 0, tail: Promise.resolve() });
@@ -68,6 +69,12 @@ export class WorkspaceRepository {
   }
 
   async flushAll() { await Promise.all([...this.entries.keys()].map(id => this.flush(id))); }
+
+  async reorder(ids) {
+    const records = [...new Set(ids)].map(id => this.get(id)).filter(Boolean);
+    records.forEach((record, index) => { if (record.managerOrder !== index) { record.managerOrder = index; this.changed(record.id); } });
+    await Promise.all(records.map(record => this.flush(record.id)));
+  }
 
   async delete(id) {
     const entry = this.entries.get(id);

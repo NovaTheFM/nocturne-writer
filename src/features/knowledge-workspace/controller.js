@@ -1,7 +1,7 @@
 import { t } from '../../core/i18n.js';
 import { escapeHtml as esc } from '../../core/utils.js';
 import { CanvasHistory, ancestors, canTransform, canReparent, WORKSPACE_PREFIX, remapWorkspaceReferences } from './model.js';
-import { insertionIndex, isFreeGroup, orderedChildren, placeInContainer } from './layout.js';
+import { containerLayout, insertionIndex, isFreeGroup, orderedChildren, placeInContainer } from './layout.js';
 import { WorkspaceRepository } from './storage.js';
 import { WorkspaceEntities } from './entities.js';
 import { KnowledgeCanvas } from './canvas.js';
@@ -9,7 +9,7 @@ import { WorkspaceWindows } from './windows.js';
 
 export class KnowledgeWorkspaceController {
   constructor(app) {
-    this.app = app; this.views = new Map(); this.histories = new Map(); this.statuses = new Map(); this.entities = new WorkspaceEntities(app); this.windows = new WorkspaceWindows(this);
+    this.app = app; this.views = new Map(); this.histories = new Map(); this.statuses = new Map(); this.deletingBoards = new Map(); this.entities = new WorkspaceEntities(app); this.windows = new WorkspaceWindows(this);
     this.repository = new WorkspaceRepository(app.db, {
       onStatus: (id, state, error) => { this.statuses.set(id, { state, error }); for (const view of this.views.values()) if (view.board.id === id) view.status(); },
       onConflict: async board => { await app.databaseSync?.captureRecordConflict('settings', board); },
@@ -23,11 +23,16 @@ export class KnowledgeWorkspaceController {
       const button = event.target.closest('[data-kw-open], [data-kw-new], [data-kw-manage]');
       if (button) {
         event.preventDefault(); event.stopImmediatePropagation();
+        if (Date.now() < (this.app.kbSuppressClickUntil || 0)) return;
         if (button.hasAttribute('data-kw-new')) void this.create();
         else if (button.hasAttribute('data-kw-open')) void this.openBoard(button.dataset.kwOpen, button.dataset.kwPane);
         else { const box = button.getBoundingClientRect(); this.boardMenu(button.dataset.kwManage, box.left, box.bottom, button); }
       } else if (this.menuElement && !this.menuElement.contains(event.target) && !this.menuAnchor?.contains(event.target)) this.closeMenu();
     }, true);
+    document.addEventListener('keydown', event => {
+      const card = event.target.closest('.kw-board-card');
+      if (card === event.target && ['Enter', ' '].includes(event.key)) { event.preventDefault(); card.click(); }
+    });
     document.addEventListener('pointermove', event => this.trackExternal(event), { passive: true });
     document.addEventListener('pointerdown', event => {
       if (event.button !== 0 || event.target.closest('.knowledge-workspace, button, input, textarea, a')) return;
@@ -54,10 +59,28 @@ export class KnowledgeWorkspaceController {
 
   historyFor(id) { if (!this.histories.has(id)) this.histories.set(id, new CanvasHistory()); return this.histories.get(id); }
   markup(id) { return `<div class="knowledge-workspace" data-knowledge-workspace="${esc(id || '')}"></div>`; }
-  managerMarkup() { queueMicrotask(() => this.mountAll()); return `<section class="kw-manager" data-kw-manager><header><div><small>${esc(t('База знаний'))}</small><h1>${esc(t('Рабочие области'))}</h1><p>${esc(t('Свободное пространство для материалов, планов и идей.'))}</p></div><button class="pill-btn ai-btn" data-kw-new><i class="bx bx-plus"></i>${esc(t('Создать область'))}</button></header><label class="kw-manager-search"><i class="bx bx-search"></i><input type="search" class="form-control" data-kw-manager-search placeholder="${esc(t('Найти рабочую область'))}"></label><div class="kw-board-list"></div></section>`; }
+  managerMarkup({ closeButton = false } = {}) {
+    queueMicrotask(() => this.mountAll());
+    const query = this.managerQuery || '';
+    return `<section class="kb-section active kw-manager" id="kb-sec-workspaces" data-kw-manager><div class="kb-search-wrap"><i class="bx bx-search"></i><input type="search" class="form-control kb-search-input" data-kw-manager-search value="${esc(query)}" placeholder="${esc(t('Найти рабочую область'))}"></div><div class="kb-header"><h1>${esc(t('Рабочие области'))}</h1><div class="kb-header-actions"><button class="pill-btn ai-btn" data-kw-new><i class="bx bx-plus"></i>${esc(t('Создать область'))}</button>${closeButton ? this.app.kbCloseButton() : ''}</div></div><div class="character-grid kw-board-list" data-dnd-zone="workspaces">${this.managerCards(query)}</div></section>`;
+  }
+
+  boardPreview(board) {
+    const rects = [...containerLayout(board).values()].filter(rect => !rect.parentId).slice(0, 60);
+    if (!rects.length) return '<i class="bx bx-shape-circle"></i>';
+    const x = Math.min(...rects.map(rect => rect.worldX)), y = Math.min(...rects.map(rect => rect.worldY)), width = Math.max(...rects.map(rect => rect.worldX + rect.width)) - x, height = Math.max(...rects.map(rect => rect.worldY + rect.height)) - y, pad = Math.max(width, height) * .08;
+    return `<svg class="kw-board-map" viewBox="${x - pad} ${y - pad} ${width + 2 * pad} ${height + 2 * pad}" aria-hidden="true">${rects.map(rect => `<rect x="${rect.worldX}" y="${rect.worldY}" width="${rect.width}" height="${rect.height}" rx="${Math.min(18, rect.width / 8, rect.height / 8)}" class="kw-map-${esc(board.nodes.find(node => node.id === rect.id)?.kind || 'reference')}"></rect>`).join('')}</svg>`;
+  }
+
+  managerCards(query = '') {
+    const boards = [...new Map([...this.repository.list().filter(board => !board.locked), ...this.deletingBoards.values()].map(board => [board.id, board])).values()].sort((a, b) => (a.managerOrder ?? 0) - (b.managerOrder ?? 0) || b.updatedAt - a.updatedAt), search = query.trim().toLocaleLowerCase();
+    const cards = boards.map(board => this.app.knowledgeCard({ className: `kw-board-card${board.title.toLocaleLowerCase().includes(search) ? '' : ' hidden'}`, attributes: `data-kw-open="${esc(board.id)}" data-kw-board="${esc(board.id)}" data-surface-key="workspace:${esc(board.id)}" role="button" tabindex="0" aria-label="${esc(board.title)}"`, actions: `<div class="lore-card-actions"><button class="note-actions-trigger" data-kw-manage="${esc(board.id)}" title="${esc(t('Действия рабочей области'))}" aria-label="${esc(t('Действия рабочей области'))}"><i class="bx bx-dots-horizontal-rounded"></i></button></div>`, visual: this.boardPreview(board), title: board.title, body: board.nodes.slice(0, 3).map(node => node.ref ? this.entities.resolve(node.ref)?.title : node.title || node.text).filter(Boolean).join(' · ') })).join('');
+    return cards + (boards.some(board => board.title.toLocaleLowerCase().includes(search)) ? '' : this.app.emptyStateMarkup('bx-shape-circle', t(search ? 'Совпадений нет' : 'Создайте первую рабочую область'), search ? '' : t('Материалы сохраняют связь с оригиналами. Их можно свободно собирать на холсте.')));
+  }
 
   mountAll() {
     for (const [root, view] of this.views) if (!root.isConnected) { view.destroy(); this.views.delete(root); }
+    this.syncShell();
     for (const root of document.querySelectorAll('[data-knowledge-workspace]')) {
       if (this.views.has(root)) { this.views.get(root).schedule(); continue; }
       const board = this.repository.get(root.dataset.knowledgeWorkspace);
@@ -66,15 +89,16 @@ export class KnowledgeWorkspaceController {
     }
     for (const manager of document.querySelectorAll('[data-kw-manager]')) {
       if (!manager.__bound) {
-        manager.__bound = true; const search = manager.querySelector('[data-kw-manager-search]'); search.addEventListener('input', () => this.renderManager(manager, search.value));
+        manager.__bound = true; const search = manager.querySelector('[data-kw-manager-search]'); search.addEventListener('input', () => { this.managerQuery = search.value; this.renderManager(manager, search.value); });
       }
       this.renderManager(manager, manager.querySelector('input')?.value || '');
     }
+    this.app.setupKbDragDrop();
     this.syncShell();
   }
 
   syncShell() {
-    document.body.classList.toggle('kw-active', [...this.views.keys()].some(root => root.isConnected));
+    document.body.classList.toggle('kw-active', !!document.querySelector('[data-knowledge-workspace]'));
     if (document.body.classList.contains('kw-active')) { const shell = document.getElementById('app-shell'); if (shell) shell.scrollLeft = 0; }
     const immersive = this.app.state.workspace?.mode === 'single' && this.app.getPane('primary')?.type === 'knowledge-workspace';
     if (document.body.classList.contains('kw-immersive') === immersive) return;
@@ -92,6 +116,7 @@ export class KnowledgeWorkspaceController {
   async exit(view) {
     const paneId = view.root.closest('.workspace-pane')?.dataset.paneId || 'primary';
     await this.leavePane(paneId);
+    this.app.animateSurfaceContent(view.root, true);
     const split = this.app.state.workspace.mode === 'split';
     this.app.openInPane(paneId, split ? { type: 'kb-tab', kbTab: 'workspaces' } : { type: null }, { workspaceFlushed: true });
     this.syncShell();
@@ -112,14 +137,18 @@ export class KnowledgeWorkspaceController {
 
   renderManager(manager, query = '') {
     const list = manager.querySelector('.kw-board-list');
-    const boards = this.repository.list().filter(board => !board.locked && board.title.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
-    list.innerHTML = boards.map(board => `<article class="kw-board-card"><button class="kw-board-open" data-kw-open="${esc(board.id)}"><span class="kw-board-preview"><i class="bx bx-shape-circle"></i>${board.nodes.slice(0, 5).map((node, index) => `<span style="--preview-index:${index}" class="kw-preview-${esc(node.kind)}"></span>`).join('')}</span><strong>${esc(board.title)}</strong><small>${board.nodes.length} · ${esc(t('Объекты'))}</small></button><button class="btn-icon" data-kw-manage="${esc(board.id)}" title="${esc(t('Действия рабочей области'))}"><i class="bx bx-dots-horizontal-rounded"></i></button></article>`).join('') || `<div class="kw-manager-empty"><i class="bx bx-shape-circle"></i><h2>${esc(t(query ? 'Совпадений нет' : 'Создайте первую рабочую область'))}</h2><p>${esc(t('Материалы сохраняют связь с оригиналами. Их можно свободно собирать на холсте.'))}</p></div>`;
+    const existing = new Set([...list.querySelectorAll('[data-kw-board]')].map(card => card.dataset.kwBoard));
+    this.app.updateSurfaceHTML(list, this.managerCards(query));
+    for (const card of list.querySelectorAll('[data-kw-board]')) if (!existing.has(card.dataset.kwBoard)) this.app.playKbCardEntrance(card, 0);
+    list.__sortable?.option('disabled', !!query.trim());
   }
+
+  refreshManagers() { for (const manager of document.querySelectorAll('[data-kw-manager]')) this.renderManager(manager, manager.querySelector('input')?.value || ''); }
 
   async create(paneId) {
     const title = await this.prompt(t('Новая рабочая область'), t('Название'), t('Рабочая область'));
     if (!title) return;
-    try { const board = await this.repository.create(title); await this.openBoard(board.id, paneId); }
+    try { const board = await this.repository.create(title); this.refreshManagers(); await this.openBoard(board.id, paneId); }
     catch (error) { this.app.toast(error.message); }
   }
 
@@ -133,6 +162,8 @@ export class KnowledgeWorkspaceController {
       this.app.closeOverlay(document.getElementById('kb-modal'));
       if (this.app.isMobileLayout()) this.app.closeMobileToEditor();
       this.app.openInPane(paneId, { type: 'knowledge-workspace', boardId: id }, { workspaceFlushed: true }); this.mountAll();
+      const view = [...this.views.values()].find(view => view.board.id === id && view.root.closest('.workspace-pane')?.dataset.paneId === paneId);
+      if (view) this.app.runMotion(view.root, [{ opacity: 0 }, { opacity: 1 }], { channel: 'workspace-mode', duration: 280 });
     } catch (error) { this.app.toast(error.message); }
   }
 
@@ -147,12 +178,17 @@ export class KnowledgeWorkspaceController {
     this.menu(x, y, [
       { label: 'Открыть', icon: 'bx-folder-open', run: () => this.openBoard(id) },
       { label: 'Открыть справа', icon: 'bx-sidebar', run: () => this.openBoard(id, 'secondary') },
-      { label: 'Переименовать', icon: 'bx-rename', run: async () => { const title = await this.prompt(t('Переименовать рабочую область'), t('Название'), board.title); if (title) { board.title = title; this.repository.changed(id); this.refresh(id); this.mountAll(); } } },
+      { label: 'Переименовать', icon: 'bx-rename', run: async () => { const title = await this.prompt(t('Переименовать рабочую область'), t('Название'), board.title); if (title) { board.title = title; this.repository.changed(id); await this.repository.flush(id); this.refresh(id); this.refreshManagers(); } } },
       { label: 'Дублировать', icon: 'bx-copy-alt', run: async () => { await this.repository.flush(id); await this.repository.create(`${board.title} · ${t('Копия')}`, board); this.mountAll(); } },
       { label: 'Удалить рабочую область', icon: 'bx-trash', danger: true, run: async () => {
         if (!await this.app.confirmDialog({ title: t('Удалить рабочую область?'), message: t('Будет удалена композиция. Исходные материалы сохранятся.'), confirmText: t('Удалить') })) return;
         for (const view of this.views.values()) if (view.board.id === id) await this.windows.flushView(view);
-        await this.repository.delete(id);
+        this.deletingBoards.set(id, structuredClone(board));
+        try { await this.repository.delete(id); } catch (error) { this.deletingBoards.delete(id); throw error; }
+        const cards = [...document.querySelectorAll('[data-kw-board]')].filter(card => card.dataset.kwBoard === id);
+        cards.forEach(card => { card.inert = true; });
+        await Promise.all(cards.map(card => new Promise(resolve => this.app.animateShatter(card, resolve))));
+        this.deletingBoards.delete(id); this.refreshManagers();
         for (const pane of Object.values(this.app.state.workspace.panes)) if (pane.boardId === id) Object.assign(pane, this.app.emptyPaneDescriptor(pane.id));
         this.app.persistWorkspaceState(); this.app.renderWorkspace(); this.mountAll();
       } },
@@ -346,11 +382,15 @@ export class KnowledgeWorkspaceController {
     }
     this.clearDrop();
     // A drop in another panel has no native click to consume Sortable's fallback guard.
+    this.consumeDragClick();
+    return true;
+  }
+
+  consumeDragClick() {
     queueMicrotask(() => {
       const sink = document.createElement('span'); sink.hidden = true; this.dragClickSink = sink; document.body.append(sink);
       sink.addEventListener('click', click => click.stopImmediatePropagation()); sink.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); sink.remove(); this.dragClickSink = null;
     });
-    return true;
   }
 
   async flush() { for (const view of this.views.values()) { await view.deletion; if (view.camera.raf) view.camera.flush(); } await this.windows.flushAll(); await this.repository.flushAll(); }

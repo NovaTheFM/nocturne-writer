@@ -32,7 +32,7 @@ export class WorkspaceEntities {
   cardSize(ref) {
     if (ref?.type === 'docs') return { width: 260, height: 180 };
     if (ref?.type === 'timeline' || ref?.type === 'subtimeline') {
-      const html = this.cardMarkup(ref); this.sizeCache ||= new Map(); if (this.sizeCache.has(html)) return this.sizeCache.get(html);
+      const html = this.cardMarkup(ref, '<div class="lore-card-actions"></div>'); this.sizeCache ||= new Map(); if (this.sizeCache.has(html)) return this.sizeCache.get(html);
       const measure = document.createElement('div'); Object.assign(measure.style, { position: 'fixed', left: '-10000px', top: '0', visibility: 'hidden', width: '320px', pointerEvents: 'none' }); measure.innerHTML = html; document.body.append(measure);
       const size = { width: 320, height: Math.max(100, Math.ceil(measure.firstElementChild.getBoundingClientRect().height)) }; measure.remove(); if (this.sizeCache.size > 100) this.sizeCache.clear(); this.sizeCache.set(html, size); return size;
     }

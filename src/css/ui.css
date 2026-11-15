@@ -5104,8 +5104,7 @@ body.sortable-active * {
 .char-img i { font-size: 48px; color: #3e3e4d; }
 .char-img img, .loc-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .char-info { padding: 20px; flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.char-info h3, .loc-info h3, .timeline-content h3 { margin: 0 0 8px; color: white; font-size: 16px; padding-right: 96px; }
-.char-card.note-card .char-info h3 { padding-right: 148px; }
+.char-info h3, .loc-info h3, .timeline-content h3 { margin: 0 0 8px; color: white; font-size: 16px; line-height:1.4; padding-right:0; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; flex-shrink:0; }
 .char-info p, .loc-info p, .timeline-content p { margin: 0; color: var(--text-muted); font-size: 13px; line-height: 1.5; }
 .char-info p { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; text-overflow: ellipsis; }
 .locations-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 24px; justify-content: start; }
@@ -5114,6 +5113,7 @@ body.sortable-active * {
 .loc-img { width: 120px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; background: #1a1a22; border-right: 1px solid var(--border); }
 .loc-img i { font-size: 32px; color: #3e3e4d; }
 .loc-info { padding: 20px; display: flex; flex-direction: column; justify-content: center; flex: 1; min-width: 0; }
+.loc-card:has(> .lore-card-actions) .loc-info { padding-top:48px; padding-bottom:14px; }
 .timeline-container { position: relative; margin-top: 20px; max-width: 860px; width: 100%; }
 .timeline-item {
   display: flex;
@@ -5169,6 +5169,7 @@ body.sortable-active * {
 }
 .timeline-date { margin-bottom: 10px; color: var(--accent); font-size: 12px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; }
 .timeline-content { position: relative; border-radius: var(--radius-md); padding: 20px; }
+.timeline-content:has(> .lore-card-actions) { padding-top:58px; }
 .timeline-content:hover { border-color: var(--accent); background: rgba(var(--accent-rgb, 139, 92, 246),.05); }
 .lore-detail {
   animation: fade-in 220ms ease;

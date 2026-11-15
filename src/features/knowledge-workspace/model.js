@@ -51,6 +51,7 @@ export function normalizeWorkspace(raw) {
   board.title = String(raw.title || 'Рабочая область');
   board.camera = camera(raw.camera);
   board.gridSize = Math.max(12, Math.min(96, finite(raw.gridSize, 24)));
+  if (raw.managerOrder !== undefined) board.managerOrder = finite(raw.managerOrder);
   board.grid = raw.grid !== false;
   board.align = !!(raw.align ?? raw.snap); board.magnet = !!raw.magnet; delete board.snap;
   board.folderViews = raw.folderViews && typeof raw.folderViews === 'object' && !Array.isArray(raw.folderViews) ? raw.folderViews : {};

@@ -1,7 +1,7 @@
 import { t } from '../../core/i18n.js';
 import { escapeHtml as esc } from '../../core/utils.js';
 import { camera, screenToWorld, zoomAt, fitCamera, createNode, ancestors, isPinned, canTransform, canArrange, selectionRoots, removeNodes } from './model.js';
-import { WorkspaceCamera, MagneticAxis, geometryTargets } from './camera.js';
+import { WorkspaceCamera, MagneticAxis, PositionMagnet, geometryTargets } from './camera.js';
 import { containerLayout, orderedChildren, isContainer, isExpanded, isFreeGroup, insertionIndex, placeInContainer, CONTAINER_PADDING, CONTAINER_HEADER, CONTAINER_GAP, CONTAINER_BORDER } from './layout.js';
 import { WorkspaceMotion, resizeHandles, smoothScroll, cancelSmoothScroll } from './motion.js';
 import { CanvasActions } from './actions.js';
@@ -187,7 +187,12 @@ export class KnowledgeCanvas extends CanvasActions {
     else if (action === 'create' || action === 'node-menu') { const rect = anchor.getBoundingClientRect(), id = anchor.closest('[data-kw-node]')?.dataset.kwNode; this.contextMenuAt(rect.left, rect.bottom + 6, action === 'create' ? [] : this.selection.has(id) ? [...this.selection] : [id], anchor); }
     else if (action === 'collapse-folder') this.toggleFolder(this.board.nodes.find(node => node.id === anchor.closest('[data-kw-node]').dataset.kwNode));
     else if (action === 'area-menu') { const rect = anchor.getBoundingClientRect(); this.controller.areaMenu(this, rect.left, rect.bottom + 6, anchor); }
-    else if (['grid', 'align', 'magnet'].includes(action)) { this.board[action] = !this.board[action]; for (const axis of ['snapX', 'snapY', 'magnetX', 'magnetY']) this.gesture?.[axis]?.reset(); if (this.gesture) { this.gesture.magnetic = null; this.gesture.snapTarget = null; } this.clearPlacementPreview(); this.changed(); this.render(); }
+    else if (['grid', 'align', 'magnet'].includes(action)) {
+      this.board[action] = !this.board[action];
+      if (action === 'align') for (const axis of ['gridX', 'gridY', 'sizeX', 'sizeY']) this.gesture?.[axis]?.reset();
+      if (action === 'magnet') { this.gesture?.magnet.reset(); if (this.gesture) { this.gesture.magnetCandidate = null; this.gesture.magnetPreview = null; } cancelAnimationFrame(this.magnetRaf); this.magnetRaf = null; this.clearPlacementPreview(); }
+      this.changed(); this.render();
+    }
     else if (action === 'fit') this.fit();
     else if (['zoom-in', 'zoom-out', 'reset-zoom'].includes(action)) this.camera.zoom({ x: this.viewport.clientWidth / 2, y: this.viewport.clientHeight / 2 }, action === 'reset-zoom' ? 1 / this.camera.target.zoom : action === 'zoom-in' ? 1.2 : 1 / 1.2);
     else if (action === 'undo' || action === 'redo') { if (this.deletion) { if (action === 'undo') this.pendingUndo = true; return; } const before = this.motion.capture(this.elements); if (this.history[action](this.board)) { this.changed(); this.render(); this.motion.layout(before, this.elements); } }
@@ -266,7 +271,7 @@ export class KnowledgeCanvas extends CanvasActions {
     if (this.pointers.size > 1) return;
     const node = this.board.nodes.find(node => node.id === event.target.closest('[data-kw-node]')?.dataset.kwNode), type = event.button === 1 || this.space || !node && event.pointerType === 'touch' ? 'pan' : !node ? 'select' : event.target.closest('[data-kw-resize]') ? 'resize' : 'move', modified = event.ctrlKey || event.metaKey || event.shiftKey;
     if (node && type !== 'pan') { if (modified) { if (this.selection.has(node.id) && !event.shiftKey) this.selection.delete(node.id); else this.selection.add(node.id); } else if (!this.selection.has(node.id)) this.selection = new Set([node.id]); } else if (type === 'select' && !modified) this.selection.clear();
-    this.gesture = { type, pointerId: event.pointerId, nodeId: node?.id, edge: event.target.closest('[data-kw-resize]')?.dataset.kwResize, start: this.point(event), world: this.worldPoint(event), camera: { ...this.view }, modified, before: this.history.snapshot(this.board), selectionBefore: new Set(this.selection), moved: false, touchScroll: event.pointerType === 'touch' && !!insideScroll, started: performance.now(), base: new Map(), moving: [], snapX: new MagneticAxis(), snapY: new MagneticAxis(), magnetX: new MagneticAxis(), magnetY: new MagneticAxis(), lastTime: performance.now() };
+    this.gesture = { type, pointerId: event.pointerId, nodeId: node?.id, edge: event.target.closest('[data-kw-resize]')?.dataset.kwResize, start: this.point(event), world: this.worldPoint(event), camera: { ...this.view }, modified, before: this.history.snapshot(this.board), selectionBefore: new Set(this.selection), moved: false, touchScroll: event.pointerType === 'touch' && !!insideScroll, started: performance.now(), base: new Map(), moving: [], gridX: new MagneticAxis(), gridY: new MagneticAxis(), sizeX: new MagneticAxis(), sizeY: new MagneticAxis(), magnet: new PositionMagnet(), lastTime: performance.now() };
     for (const root of selectionRoots(this.board, [...this.selection])) {
       const element = this.elements.get(root.id), rect = element?.getBoundingClientRect(), logical = this.rects.get(root.id);
       if (rect && logical) {
@@ -324,8 +329,8 @@ export class KnowledgeCanvas extends CanvasActions {
       let width = base.width + (edge.includes('e') ? wx : edge.includes('w') ? -wx : 0), height = base.height + (edge.includes('s') ? wy : edge.includes('n') ? -wy : 0);
       const options = this.snapOptions(parent, gesture.input); options.magnet = this.board.magnet && !gesture.input.altKey;
       const targets = geometryTargets(gesture.targets, { x: edge.includes('w') ? base.x + base.width - width : base.x, y: edge.includes('n') ? base.y + base.height - height : base.y, width, height }, { ...options, resize: true, edge, excluded: new Set([node.id]) });
-      if (/[ew]/.test(edge)) width = gesture.snapX.update(width, targets.x.filter(item => item.value >= (isContainer(node) ? 280 : node.kind === 'text' ? 32 : 160)), this.view.zoom, dt);
-      if (/[ns]/.test(edge)) height = gesture.snapY.update(height, targets.y.filter(item => item.value >= (isContainer(node) ? 240 : node.kind === 'text' ? 22 : node.ref?.type === 'docs' ? 40 : 100)), this.view.zoom, dt);
+      if (/[ew]/.test(edge)) width = gesture.sizeX.update(width, targets.x.filter(item => item.value >= (isContainer(node) ? 280 : node.kind === 'text' ? 32 : 160)), this.view.zoom, dt);
+      if (/[ns]/.test(edge)) height = gesture.sizeY.update(height, targets.y.filter(item => item.value >= (isContainer(node) ? 240 : node.kind === 'text' ? 22 : node.ref?.type === 'docs' ? 40 : 100)), this.view.zoom, dt);
       width = Math.max(node.kind === 'text' ? 32 : isContainer(node) ? 280 : 160, width); height = Math.max(node.kind === 'text' ? 22 : isContainer(node) ? 240 : node.ref?.type === 'docs' ? 40 : 100, height);
       for (const element of this.elements.values()) this.motion.cancel(element);
       const geometry = { x: edge.includes('w') ? base.x + base.width - width : base.x, y: edge.includes('n') ? base.y + base.height - height : base.y, width, height: isContainer(node) && !node.manualHeight && !/[ns]/.test(edge) ? undefined : height };
@@ -342,29 +347,28 @@ export class KnowledgeCanvas extends CanvasActions {
       if (!target && isFreeGroup(parent) && !gesture.input.altKey && gesture.moving.every(id => gesture.base.get(id)?.parentId === parent.id) && raw.x < parentRect.worldX + parentRect.width && raw.x + raw.width > parentRect.worldX && raw.y < parentRect.worldY + parentRect.height && raw.y + raw.height > parentRect.worldY + CONTAINER_HEADER) target = parent;
       const options = this.snapOptions(target, gesture.input);
       const targets = geometryTargets(gesture.targets, raw, { ...options, magnet: false, excluded });
-      moveX = gesture.snapX.update(raw.x, targets.x, this.view.zoom, dt) - base.x;
-      moveY = gesture.snapY.update(raw.y, targets.y, this.view.zoom, dt) - base.y;
+      moveX = gesture.gridX.update(raw.x, targets.x, this.view.zoom, dt) - base.x;
+      moveY = gesture.gridY.update(raw.y, targets.y, this.view.zoom, dt) - base.y;
+      gesture.pointerPosition = Object.freeze({ ...point }); gesture.freePosition = Object.freeze(raw);
+      gesture.dragPosition = Object.freeze({ x: base.x + moveX, y: base.y + moveY, width: base.width, height: base.height });
       for (const id of gesture.moving) { const origin = gesture.base.get(id); if (origin) this.overrides.set(id, { x: origin.x + moveX, y: origin.y + moveY, width: origin.width, height: origin.height }); }
       const preview = target ? { parentId: target.id, index: insertionIndex(this.layout({ preview: null }), this.board, target.id, world, new Set(gesture.moving)), width: base.width, height: base.height, items: gesture.moving.map(id => { const rect = gesture.base.get(id); return { width: rect.width, height: rect.height }; }) } : null;
       const changed = JSON.stringify(preview) !== JSON.stringify(gesture.preview), before = changed ? this.motion.capture(this.elements) : null;
       gesture.preview = preview; this.render();
-      const magnetic = geometryTargets(gesture.targets, raw, { ...options, align: false, excluded, nearby: true, zoom: this.view.zoom });
-      gesture.magnetX.update(raw.x, magnetic.x, this.view.zoom, dt); gesture.magnetY.update(raw.y, magnetic.y, this.view.zoom, dt);
-      this.confirmMagnet(gesture, point, now, { x: gesture.magnetX.anchor ?? base.x + moveX, y: gesture.magnetY.anchor ?? base.y + moveY, width: base.width, height: base.height });
-      this.updatePlacementPreview(gesture.snapTarget);
+      gesture.magnetTargets = geometryTargets(gesture.targets, raw, { ...options, align: false, excluded, nearby: true, zoom: this.view.zoom });
+      this.updateMagnetPreview(now);
       if (before) this.motion.layout(before, new Map([...this.elements].filter(([id]) => !gesture.moving.includes(id))));
       this.startAutoPan();
     }
-    if (gesture.snapX.pending || gesture.snapY.pending) this.scheduleInteraction();
+    if (gesture.gridX.pending || gesture.gridY.pending || gesture.sizeX.pending || gesture.sizeY.pending) this.scheduleInteraction();
   }
-  confirmMagnet(gesture, point, now, geometry) {
-    const key = [gesture.magnetX.key, gesture.magnetY.key].filter(Boolean).join('/'), previous = gesture.magnetInput;
-    const speed = previous ? Math.hypot(point.x - previous.x, point.y - previous.y) / Math.max(8, now - previous.time) : Infinity;
-    gesture.magnetInput = { ...point, time: now };
-    if (!key) { gesture.magnetic = null; gesture.snapTarget = null; return; }
-    if (gesture.magnetic?.key !== key || speed > .55 || Math.hypot(point.x - gesture.magnetic.point.x, point.y - gesture.magnetic.point.y) > 7) gesture.magnetic = { key, since: now, point: { ...point } };
-    if (now - gesture.magnetic.since < 100) { gesture.snapTarget = null; this.scheduleInteraction(); return; }
-    gesture.magnetic.target ||= geometry; gesture.snapTarget = gesture.magnetic.target;
+  updateMagnetPreview(now) {
+    cancelAnimationFrame(this.magnetRaf); this.magnetRaf = null;
+    const gesture = this.gesture; if (gesture?.type !== 'move' || !gesture.dragPosition) return;
+    const result = gesture.magnet.update(gesture.freePosition, gesture.dragPosition, gesture.pointerPosition, gesture.magnetTargets, this.view.zoom, now);
+    gesture.magnetCandidate = result.candidate; gesture.magnetPreview = result.preview;
+    this.updatePlacementPreview(result.preview);
+    if (result.pending) this.magnetRaf = requestAnimationFrame(time => { this.magnetRaf = null; this.updateMagnetPreview(time); });
   }
   updatePlacementPreview(target) {
     if (!target) { this.clearPlacementPreview(); return; }
@@ -404,16 +408,18 @@ export class KnowledgeCanvas extends CanvasActions {
     const gesture = this.gesture; this.pointers.delete(event.pointerId); if (!gesture) return;
     if (gesture.type === 'pinch') { this.gesture = null; const entry = this.controller.repository.entries.get(this.board.id); if (entry) entry.interacting = false; this.camera.flush(); this.suppressClick = Date.now() + 300; return; }
     if (this.interactionRaf) { cancelAnimationFrame(this.interactionRaf); this.interactionRaf = null; this.updateInteraction(performance.now()); cancelAnimationFrame(this.interactionRaf); this.interactionRaf = null; cancelAnimationFrame(this.autoPanRaf); this.autoPanRaf = null; }
+    cancelAnimationFrame(this.magnetRaf); this.magnetRaf = null;
     const before = this.motion.capture(this.elements), receiving = gesture.preview && this.board.nodes.find(node => node.id === gesture.preview.parentId);
     const closingDrop = receiving?.kind === 'folder' && !receiving.expanded, flightSources = new Map();
-    if (gesture.moved && !gesture.input?.altKey) this.settleSnapping(gesture);
+    const dropGeometry = gesture.type === 'move' ? this.dropGeometry(gesture) : this.overrides;
+    if (gesture.moved && gesture.type === 'resize' && !gesture.input?.altKey) this.settleResize(gesture);
     if (gesture.moved && gesture.type === 'move') {
       if (closingDrop) for (const id of gesture.moving) {
         const element = this.elements.get(id); if (element) flightSources.set(id, { element, rect: (element.querySelector('.kw-object-surface') || element).getBoundingClientRect() });
       }
       if (gesture.preview) placeInContainer(this.board, gesture.moving, receiving.id, gesture.preview.index);
       for (const id of gesture.moving) {
-        const node = this.board.nodes.find(node => node.id === id), geometry = this.overrides.get(id); if (!node || !geometry) continue;
+        const node = this.board.nodes.find(node => node.id === id), geometry = dropGeometry.get(id); if (!node || !geometry) continue;
         if (!gesture.preview || isFreeGroup(receiving)) {
           if (!gesture.preview) node.parentId = null;
           Object.assign(node, gesture.preview ? this.localPosition(receiving.id, geometry) : { x: geometry.x, y: geometry.y });
@@ -438,7 +444,7 @@ export class KnowledgeCanvas extends CanvasActions {
     if (gesture.moved) { if (['move', 'resize'].includes(gesture.type) && this.history.record(gesture.before, this.board)) this.changed(); this.camera.flush(); this.suppressClick = Date.now() + 250; }
     if (this.viewport.hasPointerCapture(event.pointerId)) this.viewport.releasePointerCapture(event.pointerId);
     this.render(); if (gesture.moved) this.motion.layout(before, new Map([...this.elements].filter(([id]) => !flightSources.has(id))));
-    this.clearPlacementPreview({ placed: !!gesture.snapTarget });
+    this.clearPlacementPreview({ placed: !!gesture.magnetPreview });
     if (closingDrop) for (const [id, source] of flightSources) {
       const index = orderedChildren(this.board, receiving.id).findIndex(node => node.id === id), miniature = this.elements.get(receiving.id)?.querySelector(`[data-kw-mini="${CSS.escape(id)}"]`);
       this.motion.flight(id, source.element, source.rect, this.miniRect(receiving, index < 4 ? index : 3), { target: miniature, receive: true });
@@ -451,20 +457,26 @@ export class KnowledgeCanvas extends CanvasActions {
       this.lastTap = { id: node?.id, time: Date.now() };
     }
   }
-  settleSnapping(gesture) {
+  dropGeometry(gesture) {
+    const primary = this.overrides.get(gesture.nodeId), result = new Map(this.overrides); if (!primary) return result;
+    const allowed = !gesture.input?.altKey && (!gesture.preview || isFreeGroup(this.board.nodes.find(node => node.id === gesture.preview.parentId)));
+    gesture.dropPosition = Object.freeze({ ...primary, x: allowed ? gesture.magnetPreview?.x ?? gesture.gridX.anchor ?? primary.x : primary.x, y: allowed ? gesture.magnetPreview?.y ?? gesture.gridY.anchor ?? primary.y : primary.y });
+    const dx = gesture.dropPosition.x - primary.x, dy = gesture.dropPosition.y - primary.y;
+    for (const [id, rect] of result) result.set(id, { ...rect, x: id === gesture.nodeId ? gesture.dropPosition.x : rect.x + dx, y: id === gesture.nodeId ? gesture.dropPosition.y : rect.y + dy });
+    return result;
+  }
+  settleResize(gesture) {
     const geometry = this.overrides.get(gesture.nodeId); if (!geometry) return;
-    if (gesture.type === 'move' && (!gesture.preview || isFreeGroup(this.board.nodes.find(node => node.id === gesture.preview.parentId)))) {
-      const dx = (gesture.snapTarget?.x ?? gesture.snapX.anchor ?? geometry.x) - geometry.x, dy = (gesture.snapTarget?.y ?? gesture.snapY.anchor ?? geometry.y) - geometry.y;
-      for (const rect of this.overrides.values()) { rect.x += dx; rect.y += dy; }
-    } else if (gesture.type === 'resize') {
+    if (gesture.type === 'resize') {
       const node = this.board.nodes.find(node => node.id === gesture.nodeId), minWidth = node.kind === 'text' ? 32 : isContainer(node) ? 280 : 160, minHeight = node.kind === 'text' ? 22 : isContainer(node) ? 240 : node.ref?.type === 'docs' ? 40 : 100;
-      const width = Math.max(minWidth, /[ew]/.test(gesture.edge) ? gesture.snapX.anchor ?? geometry.width : geometry.width), height = geometry.height === undefined ? undefined : Math.max(minHeight, /[ns]/.test(gesture.edge) ? gesture.snapY.anchor ?? geometry.height : geometry.height);
+      const width = Math.max(minWidth, /[ew]/.test(gesture.edge) ? gesture.sizeX.anchor ?? geometry.width : geometry.width), height = geometry.height === undefined ? undefined : Math.max(minHeight, /[ns]/.test(gesture.edge) ? gesture.sizeY.anchor ?? geometry.height : geometry.height);
       if (gesture.edge.includes('w')) geometry.x += geometry.width - width;
       if (gesture.edge.includes('n')) geometry.y += geometry.height - height;
       geometry.width = width; geometry.height = height;
     }
   }
   cancelGesture(clearPointers = true) {
+    cancelAnimationFrame(this.magnetRaf); this.magnetRaf = null;
     clearTimeout(this.longPress); cancelAnimationFrame(this.interactionRaf); cancelAnimationFrame(this.autoPanRaf); this.interactionRaf = null; this.autoPanRaf = null;
     const before = this.motion.capture(this.elements), gesture = this.gesture; this.gesture = null; this.overrides.clear(); this.marquee.hidden = true;
     this.clearPlacementPreview();

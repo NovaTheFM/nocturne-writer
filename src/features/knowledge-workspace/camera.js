@@ -39,8 +39,8 @@ export class WorkspaceCamera {
 
 export class MagneticAxis {
   constructor() { this.reset(); }
-  update(value, candidates, zoom, dt = 16.67) {
-    if (!candidates.length) { this.reset(); return value; }
+  resolve(value, candidates, zoom) {
+    if (!candidates.length) { this.reset(); return null; }
     const acquire = 6 / zoom, release = 11 / zoom;
     const targets = candidates.map(candidate => typeof candidate === 'number' ? { value: candidate, key: String(candidate), priority: 0 } : candidate);
     const retained = targets.find(candidate => candidate.key === this.key);
@@ -50,11 +50,32 @@ export class MagneticAxis {
     if (this.anchor === null) {
       if (candidate) { this.anchor = candidate.value; this.key = candidate.key; }
     }
+    return this.anchor;
+  }
+  update(value, candidates, zoom, dt = 16.67) {
+    this.resolve(value, candidates, zoom);
     const target = this.anchor === null ? 0 : this.anchor - value;
     this.offset += (target - this.offset) * (1 - Math.exp(-Math.min(48, dt) / 30)); this.pending = Math.abs(target - this.offset) > .025;
     return value + this.offset;
   }
   reset() { this.anchor = null; this.key = null; this.offset = 0; this.pending = false; }
+}
+
+export class PositionMagnet {
+  constructor() { this.x = new MagneticAxis(); this.y = new MagneticAxis(); this.reset(); }
+  reset() { this.x.reset(); this.y.reset(); this.confirmation = null; this.input = null; }
+  update(freePosition, dragPosition, pointerPosition, targets, zoom, now) {
+    const x = this.x.resolve(freePosition.x, targets.x, zoom), y = this.y.resolve(freePosition.y, targets.y, zoom);
+    const key = [this.x.key, this.y.key].filter(Boolean).join('/');
+    const candidate = key ? Object.freeze({ ...dragPosition, x: x ?? dragPosition.x, y: y ?? dragPosition.y }) : null;
+    const speed = this.input ? Math.hypot(pointerPosition.x - this.input.x, pointerPosition.y - this.input.y) / Math.max(8, now - this.input.time) : Infinity;
+    this.input = { ...pointerPosition, time: now };
+    if (!candidate || Math.hypot(candidate.x - dragPosition.x, candidate.y - dragPosition.y) * zoom < .5) { this.confirmation = null; return { candidate, preview: null, pending: false }; }
+    if (this.confirmation?.key !== key || speed > .55 || Math.hypot(pointerPosition.x - this.confirmation.pointer.x, pointerPosition.y - this.confirmation.pointer.y) > 7) this.confirmation = { key, since: now, pointer: { ...pointerPosition } };
+    if (now - this.confirmation.since < 100) return { candidate, preview: null, pending: true };
+    this.confirmation.preview ||= candidate;
+    return { candidate, preview: this.confirmation.preview, pending: false };
+  }
 }
 
 export function geometryTargets(rects, geometry, { align, magnet, gridSize, excluded = new Set(), parentId = null, resize = false, edge = '', gridOrigin = { x: 0, y: 0 }, nearby = false, zoom = 1 }) {

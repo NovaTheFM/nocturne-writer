@@ -9,7 +9,7 @@ const output = resolve(process.env.NOCTURNE_QA_DIR || 'release/qa/knowledge-work
 await mkdir(output, { recursive: true });
 const port = await availablePort(), url = `http://127.0.0.1:${port}`;
 const server = spawn(process.execPath, ['server.mjs'], { env: { ...process.env, PORT: String(port) }, windowsHide: true, stdio: 'ignore' });
-const names = ['Fullscreen and linked native cards', 'Free fractional movement and immediate press', 'Independent grid alignment', 'Object magnet and combined priorities', 'Magnetic width and height', 'Create a folder and drop without opening', 'Folder grid, reorder and compact geometry', 'Interrupt folder transitions', 'Ordered and free group layouts', 'Independent group controls and cached free positions', 'Creation, text bounds and native deletion', 'Menu switching and dismissal', 'Seamless split-screen drop', 'Rich editing, pinning and exact restoration'];
+const names = ['Fullscreen and linked native cards', 'Free fractional movement and immediate press', 'Independent grid alignment', 'Object magnet and combined priorities', 'Magnetic width and height', 'Create a folder and drop without opening', 'Folder grid, reorder and compact geometry', 'Interrupt folder transitions', 'Ordered and free group layouts', 'Independent group controls and cached free positions', 'Creation, text bounds and native deletion', 'Menu switching and dismissal', 'Seamless split-screen drop', 'Rich editing, pinning and exact restoration', 'Native workspace manager, order and transitions', 'Full-width native card titles'];
 const results = names.map(name => ({ name, status: 'PENDING' })), errors = [];
 let browser, page, a, b, c, folderId, groupId, docId, linked;
 const viewEval = (fn, arg) => page.evaluate(({ source, arg }) => eval(`(${source})`)([...window.nocturneApp.knowledgeWorkspace.views.values()][0], arg), { source: fn.toString(), arg });
@@ -102,6 +102,20 @@ try {
     assert.equal(await viewEval(v => v.board.magnet), false); await toggle('align', false);
   });
   await step(3, async () => {
+    const trajectories = [];
+    for (const enabled of [false, true]) {
+      await toggle('magnet', enabled); await viewEval((v, id) => { Object.assign(v.board.nodes.find(n => n.id === id), { x: 100, y: 140.75 }); v.render(); }, a);
+      const box = await node(a).boundingBox(), points = [];
+      await page.mouse.move(box.x + 55, box.y + 55); await page.mouse.down();
+      for (const [dx, dy] of [[40.25, 21.5], [180.5, -13.25], [337.5, 0]]) {
+        await page.mouse.move(box.x + 55 + dx, box.y + 55 + dy, { steps: 6 });
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        points.push(await viewEval((v, id) => ({ ...v.overrides.get(id), transform: v.elements.get(id).style.transform }), a));
+      }
+      await page.waitForTimeout(180); points.push(await viewEval((v, id) => ({ ...v.overrides.get(id), transform: v.elements.get(id).style.transform }), a));
+      trajectories.push(points); await page.keyboard.press('Escape'); await page.mouse.up(); await settle();
+    }
+    assert.deepEqual(trajectories[1], trajectories[0], 'Magnet and its confirmation timer must never alter held geometry');
     await toggle('magnet', true); await viewEval((v, id) => { const n = v.board.nodes.find(n => n.id === id); n.x = 100; n.y = 140.75; v.render(); }, a);
     await drag(node(a), 337.5, 0, 0, async () => { assert.equal(await page.locator('.kw-placement-preview').count(), 0); }); assert.equal(await viewEval((v, id) => v.board.nodes.find(n => n.id === id).x, a), 437.5);
     await viewEval((v, id) => { v.board.nodes.find(n => n.id === id).x = 100; v.render(); }, a);
@@ -218,11 +232,25 @@ try {
     await node(documentNode).click(); await page.locator('.knowledge-window .ProseMirror').fill('Updated chapter preview');
     assert.deepEqual(await page.locator('.knowledge-window').evaluate(e => { const style = getComputedStyle(e); return [style.position, style.display, style.borderTopWidth]; }), ['absolute', 'flex', '1px']);
     assert.equal(await page.locator('.kw-window-header').evaluate(e => e.offsetHeight), 49);
+    await page.evaluate(() => { const record = [...window.nocturneApp.knowledgeWorkspace.windows.records.values()][0]; window.workspaceEditorInstance = window.nocturneApp.nocturneEditor.get(record.id); });
+    const editorWidth = await page.locator('.knowledge-window').evaluate(e => e.getBoundingClientRect().width);
+    await page.locator('[data-kw-window-maximize]').click(); await page.waitForTimeout(70);
+    const expanding = await page.locator('.knowledge-window').evaluate(e => ({ width: e.getBoundingClientRect().width, running: !!e.__nocturneMotions?.get('kw-window-geometry') })); assert.ok(expanding.running && expanding.width > editorWidth && expanding.width < 1584);
+    await page.screenshot({ path: join(output, 'editor-expanding.png') });
+    await page.locator('[data-kw-window-maximize]').click({ force: true }); await page.waitForTimeout(30);
+    assert.equal(await page.evaluate(() => { const record = [...window.nocturneApp.knowledgeWorkspace.windows.records.values()][0]; return window.nocturneApp.nocturneEditor.get(record.id) === window.workspaceEditorInstance; }), true);
+    assert.equal(await page.locator('.knowledge-window .ProseMirror').evaluate(e => e.contains(document.activeElement)), true);
+    await page.locator('.knowledge-window').evaluate(async e => { await Promise.allSettled(e.getAnimations().map(animation => animation.finished)); });
     await toggle('align', true); const windowWidth = await page.locator('.knowledge-window').evaluate(e => e.offsetWidth), handle = await page.locator('.knowledge-window [data-kw-resize="e"]').boundingBox();
     await page.mouse.move(handle.x + 3, handle.y + 35); await page.mouse.down(); await page.mouse.move(handle.x + 20, handle.y + 35, { steps: 12 }); await page.waitForTimeout(50);
     assert.equal(await page.locator('.kw-placement-preview').count(), 0);
     await page.mouse.up(); await settle(); assert.ok(await page.locator('.knowledge-window').evaluate(e => e.offsetWidth) > windowWidth);
-    await toggle('align', false); await page.locator('[data-kw-window-close]').click(); await page.waitForFunction(() => !window.nocturneApp.knowledgeWorkspace.windows.records.size);
+    await toggle('align', false); await page.locator('[data-kw-window-close]').click();
+    await page.waitForFunction(() => [...window.nocturneApp.knowledgeWorkspace.windows.records.values()][0]?.element.__nocturneMotions?.has('kw-window-presence'));
+    assert.equal(await page.locator('.knowledge-window .ProseMirror').count(), 1); await page.screenshot({ path: join(output, 'editor-closing.png') });
+    const reopened = await viewEval(async (v, id) => { const windows = v.controller.windows, record = [...windows.records.values()][0], editor = window.nocturneApp.nocturneEditor.get(record.id); if (!record.closing) return false; await windows.open(v, v.board.nodes.find(n => n.id === id)); return !record.closing && window.nocturneApp.nocturneEditor.get(record.id) === editor; }, documentNode);
+    assert.equal(reopened, true); await page.locator('.knowledge-window').evaluate(async e => { await Promise.allSettled(e.getAnimations().map(animation => animation.finished)); }); await page.locator('[data-kw-window-close]').click();
+    await page.waitForFunction(() => !window.nocturneApp.knowledgeWorkspace.windows.records.size);
     assert.ok((await node(documentNode).locator('p').textContent()).includes('Updated chapter preview'));
     await page.evaluate(async id => { const app = window.nocturneApp, doc = app.state.docs.find(doc => doc.id === id); doc.notes = 'Linked field content'; await app.saveDocById(id, { silent: true }); }, docId);
     const fieldNode = await viewEval((v, id) => v.addNode('reference', { ref: { type: 'document-notes', id, worldId: 'world' } }, { x: 80, y: 160 }).id, docId);
@@ -239,6 +267,39 @@ try {
     await page.reload(); await page.waitForFunction(() => window.nocturneApp?.startupInteractionReady); await page.locator('.knowledge-workspace').waitFor();
     assert.equal(await viewEval(v => JSON.stringify(v.board)), before); assert.deepEqual(errors, []);
     await page.screenshot({ path: join(output, 'restored-workspace.png') });
+  });
+  await step(14, async () => {
+    const original = await viewEval(v => ({ id: v.board.id, camera: { ...v.board.camera } }));
+    await page.locator('[data-kw-action="exit"]').click(); await page.locator('#kb-modal [data-kw-manager]').waitFor();
+    const manager = page.locator('#kb-modal [data-kw-manager]'); assert.equal(await manager.locator('.kb-close-btn[data-action="close-kb"]').count(), 1);
+    const card = manager.locator(`[data-kw-board="${original.id}"]`); assert.equal(await card.locator('.char-img .kw-board-map').count(), 1); await card.evaluate(e => { window.workspaceManagerCard = e; });
+    await card.locator('[data-kw-manage]').click(); await menu('Дублировать'); await page.waitForFunction(() => document.querySelectorAll('#kb-modal .kw-board-card').length === 2);
+    const copy = await page.evaluate(id => window.nocturneApp.knowledgeWorkspace.repository.list().find(b => b.id !== id).id, original.id), copyCard = manager.locator(`[data-kw-board="${copy}"]`);
+    await copyCard.locator('[data-kw-manage]').click(); await menu('Переименовать'); await page.locator('.kw-prompt input').fill('Second workspace'); await page.locator('.kw-prompt [type="submit"]').click(); await copyCard.getByRole('heading', { name: 'Second workspace' }).waitFor();
+    await manager.locator('[data-kw-manager-search]').fill('Second'); assert.equal(await card.evaluate(e => e === window.workspaceManagerCard && e.classList.contains('hidden')), true); await manager.locator('[data-kw-manager-search]').fill('');
+    const from = await copyCard.boundingBox(), to = await card.boundingBox();
+    await page.mouse.move(from.x + 55, from.y + 65); await page.mouse.down(); await page.mouse.move(to.x + to.width - 30, to.y + 100, { steps: 25 }); await page.mouse.up();
+    await page.waitForFunction(id => document.querySelector('#kb-modal [data-kw-board]')?.dataset.kwBoard === id, original.id);
+    await page.waitForTimeout(370); assert.equal(await page.evaluate(() => window.nocturneApp.knowledgeWorkspace.repository.list()[0].id), original.id);
+    await page.screenshot({ path: join(output, 'workspace-manager.png') });
+    await manager.locator('.kb-close-btn').click(); await page.waitForFunction(() => !document.getElementById('kb-modal').classList.contains('active'));
+    await page.evaluate(() => window.nocturneApp.openKb('workspaces')); await card.click(); await page.locator('.knowledge-workspace').waitFor(); await settle();
+    assert.deepEqual(await viewEval(v => v.board.camera), original.camera); assert.ok((await page.locator('.knowledge-workspace').boundingBox()).width > 1598);
+    await page.locator('[data-kw-action="exit"]').click(); await manager.waitFor();
+    await copyCard.locator('[data-kw-manage]').click(); await menu('Удалить рабочую область'); await page.locator('[data-confirm-dialog]').click();
+    await page.waitForFunction(id => !document.querySelector(`#kb-modal [data-kw-board="${id}"]`), copy);
+    assert.equal(await page.evaluate(() => window.nocturneApp.state.lore.notes.length), 1);
+    await page.reload(); await page.waitForFunction(() => window.nocturneApp?.startupInteractionReady); await page.evaluate(() => window.nocturneApp.openKb('workspaces'));
+    assert.equal(await page.locator('#kb-modal .kw-board-card').count(), 1); assert.equal(await page.locator('#kb-modal .kw-board-card h3').textContent(), 'Novel workspace');
+  });
+  await step(15, async () => {
+    await page.evaluate(() => { const app = window.nocturneApp; app.state.lore.notes[0].title = 'Ещё один документ для большой истории'; app.openKb('notes'); });
+    const title = page.locator('#kb-modal .note-card .char-info h3'); await title.waitFor();
+    const bounds = await title.evaluate(e => { const style = getComputedStyle(e), info = e.parentElement; return { padding: parseFloat(style.paddingRight), width: e.clientWidth, available: info.clientWidth - parseFloat(getComputedStyle(info).paddingLeft) - parseFloat(getComputedStyle(info).paddingRight), height: e.clientHeight, line: parseFloat(style.lineHeight) }; });
+    assert.equal(bounds.padding, 0); assert.ok(bounds.width >= bounds.available - 1 && bounds.height <= bounds.line * 2 + 1);
+    await page.waitForFunction(() => { const modal = document.getElementById('kb-modal'), card = modal.querySelector('.note-card'); return Number(getComputedStyle(modal).opacity) > .99 && Number(getComputedStyle(card).opacity) > .99; });
+    await title.evaluate(async e => { await Promise.allSettled(e.closest('#kb-modal').getAnimations({ subtree: true }).map(animation => animation.finished)); });
+    await page.screenshot({ path: join(output, 'native-card-titles.png') }); assert.deepEqual(errors, []);
   });
 } catch (error) { console.error(error.stack); process.exitCode = 1; }
 finally {

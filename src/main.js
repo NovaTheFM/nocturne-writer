@@ -13532,8 +13532,9 @@ class NocturneWriter {
       const rect = snapshot?.rect || element.getBoundingClientRect();
       if (!rect.width || !rect.height) return;
       target = element.cloneNode(true);
+      const workspaceVisualAttributes = element.classList.contains('knowledge-workspace') ? new Set(['data-kw-miniature', 'data-kw-scrollable', 'data-kw-contained', 'data-layout-mode', 'data-kw-ordered-child', 'data-kw-opaque-release']) : new Set();
       for (const node of [target, ...target.querySelectorAll('*')]) {
-        for (const attribute of [...node.attributes]) if (attribute.name === 'id' || attribute.name.startsWith('data-')) node.removeAttribute(attribute.name);
+        for (const attribute of [...node.attributes]) if (attribute.name === 'id' || attribute.name.startsWith('data-') && !workspaceVisualAttributes.has(attribute.name)) node.removeAttribute(attribute.name);
       }
       target.inert = true; target.setAttribute('aria-hidden', 'true');
       target.classList.add('surface-exit-ghost');
@@ -17311,7 +17312,7 @@ class NocturneWriter {
       if (main) {
         this.kbRendering = true;
         try {
-          this.updateSurfaceHTML(main, active === 'workspaces' ? this.knowledgeWorkspace.managerMarkup() : detail ? this.renderLoreDetail(detail.type, detail.item, this.state.kbReadMode) : active === 'bookmarks' ? this.bookmarks.manager({ closeButton: true }) : active === 'search' ? this.renderKnowledgeSearch({ closeButton: true }) : ui`
+          this.updateSurfaceHTML(main, active === 'workspaces' ? this.knowledgeWorkspace.managerMarkup({ closeButton: true }) : detail ? this.renderLoreDetail(detail.type, detail.item, this.state.kbReadMode) : active === 'bookmarks' ? this.bookmarks.manager({ closeButton: true }) : active === 'search' ? this.renderKnowledgeSearch({ closeButton: true }) : ui`
           ${this.kbViewTools()}
           <div class="kb-search-wrap">
             <i class="bx bx-search"></i>
@@ -17323,7 +17324,7 @@ class NocturneWriter {
               <div class="kb-header-actions">
                 <button class="pill-btn" data-action="dump-kb-characters" title="Экспорт персонажей"><i class="bx bx-download"></i> Дамп персонажей</button>
                 <button class="pill-btn ai-btn" data-action="new-lore" data-lore-type="characters"><i class="bx bx-plus"></i> Создать профиль</button>
-                <i class="bx bx-x kb-close-btn" data-action="close-kb"></i>
+                ${this.kbCloseButton()}
               </div>
             </div>
             <div class="character-grid" data-dnd-zone="characters">${chars.length ? chars.map((item) => this.characterCard(item, true)).join('') : this.emptyStateMarkup('bx-user-pin', t('Персонажей пока нет.'), t('Создайте первый профиль, чтобы Nocturne начал узнавать имена в тексте.'), 'new-lore', t('Создать профиль'), 'data-lore-type="characters"')}</div>
@@ -17334,7 +17335,7 @@ class NocturneWriter {
               <div class="kb-header-actions">
                 <button class="pill-btn" data-action="dump-kb-locations" title="Экспорт локаций"><i class="bx bx-download"></i> Дамп локаций</button>
                 <button class="pill-btn ai-btn" data-action="new-lore" data-lore-type="locations"><i class="bx bx-plus"></i> Добавить место</button>
-                <i class="bx bx-x kb-close-btn" data-action="close-kb"></i>
+                ${this.kbCloseButton()}
               </div>
             </div>
             <div class="locations-grid" data-dnd-zone="locations">${locs.length ? locs.map((item) => this.locationCard(item, true)).join('') : this.emptyStateMarkup('bx-map-alt', t('Локаций пока нет.'), t('Добавьте первое место мира или сцены.'), 'new-lore', t('Добавить место'), 'data-lore-type="locations"')}</div>
@@ -17345,7 +17346,7 @@ class NocturneWriter {
               <div class="kb-header-actions">
                 <button class="pill-btn" data-action="dump-kb-timeline" title="Экспорт таймлайнов"><i class="bx bx-download"></i> Дамп таймлайнов</button>
                 <button class="pill-btn ai-btn" data-action="new-lore" data-lore-type="timeline"><i class="bx bx-plus"></i> Добавить событие</button>
-                <i class="bx bx-x kb-close-btn" data-action="close-kb"></i>
+                ${this.kbCloseButton()}
               </div>
             </div>
             <div class="timeline-container" data-dnd-zone="timeline">${time.length ? time.map((item, i, arr) => this.timelineCard(item, { isLast: i === arr.length - 1, draggable: true })).join('') : this.emptyStateMarkup('bx-git-commit', t('Хронология пока пуста.'), t('Добавьте первое событие, чтобы выстроить историю.'), 'new-lore', t('Добавить событие'), 'data-lore-type="timeline"')}</div>
@@ -17357,7 +17358,7 @@ class NocturneWriter {
                 <button class="pill-btn cleaner-btn" data-action="clean-all-notes" title="«Чистильщик™»"><i class="reaper-icon"></i>«Чистильщик™»</button>
                 <button class="pill-btn" data-action="dump-kb-notes" title="Экспорт записей"><i class="bx bx-download"></i> Дамп записей</button>
                 <button class="pill-btn ai-btn" data-action="new-lore" data-lore-type="notes"><i class="bx bx-plus"></i> Новая запись</button>
-                <i class="bx bx-x kb-close-btn" data-action="close-kb"></i>
+                ${this.kbCloseButton()}
               </div>
             </div>
             <div class="character-grid" data-dnd-zone="notes">${notes.length ? notes.map((item) => this.noteCard(item, true)).join('') : this.emptyStateMarkup('bx-note', t('Записей пока нет.'), t('Добавьте первую свободную запись или заметку к миру.'), 'new-lore', t('Создать запись'), 'data-lore-type="notes"')}</div>
@@ -17424,7 +17425,7 @@ class NocturneWriter {
         </div>
       </aside>
       <main class="kb-main">
-        ${active === 'workspaces' ? this.knowledgeWorkspace.managerMarkup() : detail ? this.renderLoreDetail(detail.type, detail.item, this.state.kbReadMode) : active === 'bookmarks' ? this.bookmarks.manager({ closeButton: true }) : active === 'search' ? this.renderKnowledgeSearch({ closeButton: true }) : ui`
+        ${active === 'workspaces' ? this.knowledgeWorkspace.managerMarkup({ closeButton: true }) : detail ? this.renderLoreDetail(detail.type, detail.item, this.state.kbReadMode) : active === 'bookmarks' ? this.bookmarks.manager({ closeButton: true }) : active === 'search' ? this.renderKnowledgeSearch({ closeButton: true }) : ui`
         ${this.kbViewTools()}
         <div class="kb-search-wrap">
           <i class="bx bx-search"></i>
@@ -17436,7 +17437,7 @@ class NocturneWriter {
             <div class="kb-header-actions">
               <button class="pill-btn" data-action="dump-kb-characters" title="Экспорт персонажей"><i class="bx bx-download"></i> Дамп персонажей</button>
               <button class="pill-btn ai-btn" data-action="new-lore" data-lore-type="characters"><i class="bx bx-plus"></i> Создать профиль</button>
-              <i class="bx bx-x kb-close-btn" data-action="close-kb"></i>
+                ${this.kbCloseButton()}
             </div>
           </div>
           <div class="character-grid" data-dnd-zone="characters">${chars.length ? chars.map((item) => this.characterCard(item, true)).join('') : this.emptyStateMarkup('bx-user-pin', t('Персонажей пока нет.'), t('Создайте первый профиль, чтобы Nocturne начал узнавать имена в тексте.'), 'new-lore', t('Создать профиль'), 'data-lore-type="characters"')}</div>
@@ -17447,7 +17448,7 @@ class NocturneWriter {
             <div class="kb-header-actions">
               <button class="pill-btn" data-action="dump-kb-locations" title="Экспорт локаций"><i class="bx bx-download"></i> Дамп локаций</button>
               <button class="pill-btn ai-btn" data-action="new-lore" data-lore-type="locations"><i class="bx bx-plus"></i> Добавить место</button>
-              <i class="bx bx-x kb-close-btn" data-action="close-kb"></i>
+                ${this.kbCloseButton()}
             </div>
           </div>
           <div class="locations-grid" data-dnd-zone="locations">${locs.length ? locs.map((item) => this.locationCard(item, true)).join('') : this.emptyStateMarkup('bx-map-alt', t('Локаций пока нет.'), t('Добавьте первое место мира или сцены.'), 'new-lore', t('Добавить место'), 'data-lore-type="locations"')}</div>
@@ -17458,7 +17459,7 @@ class NocturneWriter {
             <div class="kb-header-actions">
               <button class="pill-btn" data-action="dump-kb-timeline" title="Экспорт таймлайнов"><i class="bx bx-download"></i> Дамп таймлайнов</button>
               <button class="pill-btn ai-btn" data-action="new-lore" data-lore-type="timeline"><i class="bx bx-plus"></i> Добавить событие</button>
-              <i class="bx bx-x kb-close-btn" data-action="close-kb"></i>
+                ${this.kbCloseButton()}
             </div>
           </div>
           <div class="timeline-container" data-dnd-zone="timeline">${time.length ? time.map((item, i, arr) => this.timelineCard(item, { isLast: i === arr.length - 1, draggable: true })).join('') : this.emptyStateMarkup('bx-git-commit', t('Хронология пока пуста.'), t('Добавьте первое событие, чтобы выстроить историю.'), 'new-lore', t('Добавить событие'), 'data-lore-type="timeline"')}</div>
@@ -17470,7 +17471,7 @@ class NocturneWriter {
               <button class="pill-btn cleaner-btn" data-action="clean-all-notes" title="«Чистильщик™»"><i class="reaper-icon"></i>«Чистильщик™»</button>
               <button class="pill-btn" data-action="dump-kb-notes" title="Экспорт записей"><i class="bx bx-download"></i> Дамп записей</button>
               <button class="pill-btn ai-btn" data-action="new-lore" data-lore-type="notes"><i class="bx bx-plus"></i> Новая запись</button>
-              <i class="bx bx-x kb-close-btn" data-action="close-kb"></i>
+                ${this.kbCloseButton()}
             </div>
           </div>
           <div class="character-grid" data-dnd-zone="notes">${notes.length ? notes.map((item) => this.noteCard(item, true)).join('') : this.emptyStateMarkup('bx-note', t('Записей пока нет.'), t('Добавьте первую свободную запись или заметку к миру.'), 'new-lore', t('Создать запись'), 'data-lore-type="notes"')}</div>
@@ -17981,6 +17982,7 @@ class NocturneWriter {
     const q = (this.state.kbSearch || '').toLowerCase().trim();
     const isSearching = q.length > 0;
     for (const grid of document.querySelectorAll('[data-dnd-zone]')) {
+      if (grid.dataset.dndZone === 'workspaces') continue;
       const changed = [];
       for (const el of grid.querySelectorAll('.char-card, .loc-card, .timeline-item, .note-card')) {
         const item = this.loreItemForElement(el);
@@ -19045,12 +19047,12 @@ class NocturneWriter {
           id: event.item.dataset.loreId,
           type: zoneType,
         };
-        this.knowledgeWorkspace.beginExternal({ type: zoneType, id: event.item.dataset.loreId, worldId: this.state.activeLoreId || 'world', ...(zoneType === 'subtimeline' ? { parentId: zone.dataset.parentId } : {}) }, event);
+        if (zoneType !== 'workspaces') this.knowledgeWorkspace.beginExternal({ type: zoneType, id: event.item.dataset.loreId, worldId: this.state.activeLoreId || 'world', ...(zoneType === 'subtimeline' ? { parentId: zone.dataset.parentId } : {}) }, event);
         event.from.classList.add('is-dragging');
         this.updateTimelineConnectors(event.from);
       },
       onEnd: async (event) => {
-        if (this.knowledgeWorkspace.finishExternal(event)) {
+        if (zoneType !== 'workspaces' && this.knowledgeWorkspace.finishExternal(event)) {
           document.body.classList.remove('sortable-active');
           event.from.classList.remove('is-dragging'); event.to.classList.remove('is-dragging');
           this.kbSuppressClickUntil = Date.now() + 360; this.kbDragState = null; return;
@@ -19078,6 +19080,7 @@ class NocturneWriter {
         if (event.oldIndex !== event.newIndex) {
           await this.persistKbDomOrder(zoneType, event.from);
         }
+        if (zoneType === 'workspaces') this.knowledgeWorkspace.consumeDragClick();
         this.kbDragState = null;
       },
     });
@@ -19132,6 +19135,7 @@ class NocturneWriter {
   }
 
   async persistKbDomOrder(type, zone) {
+    if (type === 'workspaces') { await this.knowledgeWorkspace.repository.reorder([...zone.querySelectorAll('[data-kw-board]')].map(card => card.dataset.kwBoard)); this.knowledgeWorkspace.refreshManagers(); return; }
     const order = [...zone.querySelectorAll('[data-lore-id]')].map((el) => el.dataset.loreId);
     const list = type === 'subtimeline' ? this.timelineEvent(zone.dataset.parentId)?.subEvents : this.state.lore[type];
     if (!list) return;
@@ -19167,7 +19171,7 @@ class NocturneWriter {
   characterCard(item, draggable = false, options = {}) {
     const image = safeImageUrl(item.image);
     const visual = image ? `<img src="${escapeHtml(image)}" alt="" loading="lazy" decoding="async">` : `<i class="bx ${escapeHtml(item.icon || 'bx-user')}"></i>`;
-    return `<div class="char-card" data-lore-type="characters" data-lore-id="${escapeHtml(item.id)}">${options.actions ?? this.loreCardActions('characters', item.id)}<div class="char-img">${visual}</div><div class="char-info"><h3>${escapeHtml(this.entityDisplayName(item))}</h3><p>${escapeHtml(item.role || item.body)}</p></div></div>`;
+    return this.knowledgeCard({ attributes: `data-lore-type="characters" data-lore-id="${escapeHtml(item.id)}"`, actions: options.actions ?? this.loreCardActions('characters', item.id), visual, title: this.entityDisplayName(item), body: item.role || item.body });
   }
 
   locationCard(item, draggable = false, options = {}) {
@@ -19178,8 +19182,14 @@ class NocturneWriter {
 
   noteCard(item, draggable = false, options = {}) {
     const completedClass = item.completed ? ' note-card-completed' : '';
-    return `<div class="char-card note-card${completedClass}" data-lore-type="notes" data-lore-id="${escapeHtml(item.id)}">${options.actions ?? this.loreCardActions('notes', item.id)}<div class="char-img"><i class="bx bx-note"></i></div><div class="char-info"><h3>${escapeHtml(item.title || t('Без названия'))}</h3><p>${escapeHtml(item.body || t('Пустая запись'))}</p></div></div>`;
+    return this.knowledgeCard({ className: `note-card${completedClass}`, attributes: `data-lore-type="notes" data-lore-id="${escapeHtml(item.id)}"`, actions: options.actions ?? this.loreCardActions('notes', item.id), visual: '<i class="bx bx-note"></i>', title: item.title || t('Без названия'), body: item.body || t('Пустая запись') });
   }
+
+  knowledgeCard({ className = '', attributes = '', actions = '', visual = '', title = '', body = '' }) {
+    return `<div class="char-card${className ? ` ${className}` : ''}" ${attributes}>${actions}<div class="char-img">${visual}</div><div class="char-info"><h3>${escapeHtml(title)}</h3><p>${escapeHtml(body || '')}</p></div></div>`;
+  }
+
+  kbCloseButton() { return ui('<i class="bx bx-x kb-close-btn" data-action="close-kb" role="button" tabindex="0" aria-label="Закрыть"></i>'); }
 
   timelineCard(item, options = {}) {
     const { isLast = false, draggable = false, isSub = false, parentId = '', actions = null, world = this.state.lore } = options;
