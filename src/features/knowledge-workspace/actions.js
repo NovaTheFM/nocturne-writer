@@ -1,6 +1,6 @@
 import { t } from '../../core/i18n.js';
 import { screenToWorld, createNode, ancestors, descendants, isPinned, canTransform, canArrange, selectionRoots, bounds, moveNodes, duplicateNodes, removeNodes } from './model.js';
-import { isContainer, isFreeGroup, orderedChildren, placeInContainer, setGroupLayout } from './layout.js';
+import { isContainer, isFreeGroup, orderedChildren, placeInContainer, setGroupLayout, sortSections } from './layout.js';
 const inputTarget = target => target.closest('input, textarea, select, [contenteditable="true"], .knowledge-window');
 
 export class CanvasActions {
@@ -49,10 +49,21 @@ export class CanvasActions {
         if (nodes.some(node => node.pinned) && !nodes.every(node => node.pinned)) add('Открепить выделенные', 'bx-pin', () => this.transact(() => { nodes.filter(node => !ancestors(this.board, node.id).some(parent => parent.pinned && !ids.includes(parent.id))).forEach(node => { node.pinned = false; }); this.controller.windows.enforcePins(this); }), inheritedPin);
       }
       if (one) add('На передний план', 'bx-layer-plus', () => this.transact(() => { one.z = Math.max(...this.board.nodes.map(node => node.z || 0)) + 1; }));
-      if (one?.kind === 'text') for (const [style, label] of [['heading', 'Крупный заголовок'], ['body', 'Обычный текст'], ['caption', 'Подпись']]) add(label, 'bx-font', () => this.transact(() => { one.textStyle = style; }));
+      if (one?.kind === 'text') {
+        const locked = !canTransform(this.board, one.id), textMenu = items => this.controller.menu(x, y, items);
+        add('Оформление текста', 'bx-font', () => textMenu([
+          ...[['heading', 'Крупный заголовок'], ['body', 'Обычный текст'], ['caption', 'Подпись']].map(([style, label]) => ({ label, checked: one.textStyle === style && !one.fontSize, run: () => this.transact(() => { one.textStyle = style; delete one.fontSize; }), disabled: locked })),
+          { separator: true }, ...[12, 16, 20, 24, 32, 48].map(size => ({ label: `${size} px`, checked: one.fontSize === size, run: () => this.transact(() => { one.fontSize = size; }), disabled: locked })),
+          { label: 'Другой размер…', icon: 'bx-font-size', disabled: locked, run: async () => { const value = await this.controller.prompt(t('Размер шрифта'), t('Размер от 8 до 128'), String(one.fontSize || (one.textStyle === 'heading' ? 32 : one.textStyle === 'caption' ? 12 : 16))); if (value && Number.isFinite(Number(value))) this.transact(() => { one.fontSize = Math.max(8, Math.min(128, Number(value))); }); } },
+        ]));
+        add('Выравнивание текста', 'bx-align-left', () => textMenu([['left', 'По левому краю', 'bx-align-left'], ['center', 'По центру', 'bx-align-middle']].map(([align, label, icon]) => ({ label, icon, checked: (one.textAlign || 'left') === align, run: () => this.transact(() => { one.textAlign = align; }), disabled: locked }))));
+        add('Автоматический размер', 'bx-collapse', () => this.transact(() => { delete one.wrapWidth; delete one.textHeight; }), locked || !one.wrapWidth && !one.textHeight);
+        if (one.wrapWidth) add('Ширина по тексту', 'bx-collapse-horizontal', () => this.transact(() => { delete one.wrapWidth; }), locked);
+        if (one.textHeight) add('Высота по тексту', 'bx-collapse-vertical', () => this.transact(() => { delete one.textHeight; }), locked);
+      }
       if (one && isContainer(one) && !isFreeGroup(one)) for (const [field, label] of [['title', 'По названию'], ['kind', 'По типу']]) add(label, 'bx-sort', () => this.transact(() => {
         const title = node => field === 'kind' ? node.ref?.type || node.kind : this.controller.entities.resolve(node.ref)?.title || node.title || node.text;
-        orderedChildren(this.board, one.id).sort((a, b) => String(title(a)).localeCompare(String(title(b)))).forEach((node, order) => { node.order = order; });
+        sortSections(orderedChildren(this.board, one.id), (a, b) => String(title(a)).localeCompare(String(title(b)))).forEach((node, order) => { node.order = order; });
       }), !canTransform(this.board, one.id));
       add('Удалить из рабочей области', 'bx-trash', () => this.deleteSelection(ids, true), false, true);
     }

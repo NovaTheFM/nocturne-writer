@@ -75,6 +75,12 @@ export function normalizeWorkspace(raw) {
   if (board.folderId) { for (const node of [byId.get(board.folderId), ...ancestors(board, board.folderId)]) if (node.kind === 'folder') node.expanded = true; board.folderId = null; }
   for (const [index, node] of board.nodes.entries()) {
     node.order = Number.isFinite(node.order) ? node.order : index;
+    if (node.kind === 'text') {
+      if (node.wrapWidth !== undefined) node.wrapWidth = Math.max(24, finite(node.wrapWidth, 420, 1e5));
+      if (node.textHeight !== undefined) node.textHeight = Math.max(0, finite(node.textHeight, 0, 1e5));
+      if (node.fontSize !== undefined) node.fontSize = Math.max(8, Math.min(128, finite(node.fontSize, 16)));
+      if (node.textAlign !== undefined) node.textAlign = node.textAlign === 'center' ? 'center' : 'left';
+    }
     if (raw.version < 3 && node.kind === 'reference' && node.ref?.type !== 'docs' && !node.userSize && node.width === 260 && node.height === 180) Object.assign(node, node.ref?.type === 'locations' ? { width: 280, height: 140 } : { width: 220, height: 310 });
     if (node.ref?.type === 'docs' && !node.userSize && (node.width === 240 && node.height <= 100 || node.width === 220 && node.height === 310)) Object.assign(node, { width: 260, height: 180 });
     if (node.kind === 'folder') {

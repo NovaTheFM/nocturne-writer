@@ -48,10 +48,10 @@ export class KnowledgeCanvas extends CanvasActions {
   }
   schedule() { if (!this.raf) this.raf = requestAnimationFrame(() => { this.raf = null; this.render(); }); }
   textSize(node, available = null) {
-    const style = ['heading', 'caption'].includes(node.textStyle) ? node.textStyle : 'body', width = Math.min(available || Infinity, node.wrapWidth || 420), key = `${style}\0${width}\0${node.text}\0${this.app.state.settings.uiFontFamily}`;
+    const style = ['heading', 'caption'].includes(node.textStyle) ? node.textStyle : 'body', fixed = Number.isFinite(node.wrapWidth) && node.wrapWidth > 0, width = Math.max(24, Math.min(available || Infinity, fixed ? node.wrapWidth : 420)), fontSize = Number.isFinite(node.fontSize) ? Math.max(8, Math.min(128, node.fontSize)) : null, key = `${style}\0${width}\0${fixed}\0${fontSize}\0${node.textHeight || 0}\0${node.text}\0${this.app.state.settings.uiFontFamily}`;
     if (this.measureCache.has(key)) return this.measureCache.get(key);
-    this.measurer.className = `kw-text-measure kw-text-${style}`; this.measurer.style.maxWidth = `${width}px`; this.measurer.textContent = node.text || t('Текст');
-    const box = this.measurer.getBoundingClientRect(), size = { width: Math.max(24, Math.ceil(box.width) + 6), height: Math.max(22, Math.ceil(box.height) + 6) };
+    this.measurer.className = `kw-text-measure kw-text-${style}`; Object.assign(this.measurer.style, { width: fixed ? `${width}px` : 'max-content', maxWidth: `${width}px`, fontSize: fontSize ? `${fontSize}px` : '' }); this.measurer.textContent = node.text || t('Текст');
+    const box = this.measurer.getBoundingClientRect(), minHeight = Math.max(22, box.height + 6), size = { width: Math.max(24, box.width + 6), height: Math.max(minHeight, node.textHeight || 0), minHeight };
     if (this.measureCache.size > 400) this.measureCache.clear(); this.measureCache.set(key, size); return size;
   }
   applyCamera(view) {
@@ -136,13 +136,14 @@ export class KnowledgeCanvas extends CanvasActions {
     element.toggleAttribute('data-kw-contained', !!geometry.parentId);
     element.toggleAttribute('data-kw-transform-locked', !canTransform(this.board, node.id));
     const parent = this.board.nodes.find(item => item.id === node.parentId);
-    element.toggleAttribute('data-kw-resize-disabled', !!parent && (parent.kind === 'folder' || parent.allowChildResize === false));
+    element.toggleAttribute('data-kw-resize-disabled', !!parent && (parent.kind === 'folder' || parent.allowChildResize === false || geometry.separator));
     element.toggleAttribute('data-kw-ordered-child', !!parent && !isFreeGroup(parent));
+    element.toggleAttribute('data-kw-separator', !!geometry.separator);
     if (isContainer(node)) {
       const children = orderedChildren(this.board, node.id);
       element.querySelector('.kw-container-head strong').textContent = node.title; element.querySelector('.kw-container-head small').textContent = node.text || '';
       element.querySelector('.kw-container-pin').innerHTML = pinned || !canTransform(this.board, node.id) ? '<i class="bx bx-pin"></i>' : '';
-      const preview = element.querySelector('.kw-folder-preview'), html = children.length ? '' : '<i class="bx bx-folder-open kw-folder-empty-icon"></i>';
+      const preview = element.querySelector('.kw-folder-preview'), html = children.some(child => child.kind !== 'text') ? '' : '<i class="bx bx-folder-open kw-folder-empty-icon"></i>';
       if (preview.__html !== html) { preview.innerHTML = html; preview.__html = html; }
       element.querySelector('.kw-container-content').style.height = `${geometry.contentHeight}px`;
       element.querySelector('.kw-container-content').style.width = `${geometry.contentWidth}px`;
@@ -150,7 +151,8 @@ export class KnowledgeCanvas extends CanvasActions {
       element.toggleAttribute('data-kw-scrollable', !!geometry.scrollable);
     } else if (node.kind === 'text') {
       const content = element.querySelector('.kw-text-content'); content.className = `kw-text-content kw-text-${['heading', 'caption'].includes(node.textStyle) ? node.textStyle : 'body'}`;
-      if (!content.isContentEditable && content.textContent !== node.text) content.textContent = node.text || t('Текст'); content.style.maxWidth = `${Math.max(24, geometry.width - 6)}px`; element.setAttribute('aria-label', node.text || t('Текст'));
+      if (!content.isContentEditable && content.textContent !== node.text) content.textContent = node.text || t('Текст');
+      Object.assign(content.style, { maxWidth: 'none', fontSize: Number.isFinite(node.fontSize) ? `${node.fontSize}px` : '', textAlign: node.textAlign === 'center' ? 'center' : 'left' }); element.setAttribute('aria-label', node.text || t('Текст'));
     } else {
       const title = this.controller.entities.resolve(node.ref)?.title || t('Материал недоступен');
       const html = this.controller.entities.cardMarkup(node.ref, `<div class="lore-card-actions">${button('node-menu', 'bx-dots-horizontal-rounded', 'Действия объекта', '', 'note-actions-trigger')}</div>${pinned ? '<span class="kw-native-pin"><i class="bx bx-pin"></i></span>' : ''}`);
@@ -219,9 +221,10 @@ export class KnowledgeCanvas extends CanvasActions {
     const scale = geometry.displayScale || 1;
     return { left, top, width: geometry.width * scale * this.view.zoom, height: geometry.height * scale * this.view.zoom, right: left + geometry.width * scale * this.view.zoom, bottom: top + geometry.height * scale * this.view.zoom };
   }
-  miniRect(folder, index) {
+  miniRect(folder, nodeId) {
     const geometry = this.rects.get(folder.id); if (!geometry) return null;
-    const child = geometry.children[index]; if (child) return this.screenRect(this.rects.get(child.id));
+    const previews = geometry.children.filter(child => !child.miniHidden), child = previews.find(child => child.id === nodeId) || previews.at(-1); if (child) return this.screenRect(this.rects.get(child.id));
+    const index = 0;
     const width = (geometry.width - 54) / 2, height = (240 - CONTAINER_HEADER - CONTAINER_GAP - 34) / 2;
     return this.screenRect({ worldX: geometry.worldX + 21 + index % 2 * (width + 12), worldY: geometry.worldY + 1 + CONTAINER_HEADER + CONTAINER_GAP + Math.floor(index / 2) * (height + 12), width, height });
   }
@@ -252,7 +255,7 @@ export class KnowledgeCanvas extends CanvasActions {
     const range = document.createRange(); range.selectNodeContents(content); range.collapse(false); const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range);
     content.addEventListener('blur', () => { content.contentEditable = 'false'; if (this.textBefore) this.history.record(this.textBefore, this.board); this.textBefore = null; this.changed(); this.render(); }, { once: true });
   }
-  textInput(id, event) { const node = this.board.nodes.find(node => node.id === id), content = event.target.closest('.kw-text-content'); if (!node || !content?.isContentEditable) return; node.text = content.innerText; Object.assign(node, this.textSize(node)); this.changed(); this.schedule(); event.stopPropagation(); }
+  textInput(id, event) { const node = this.board.nodes.find(node => node.id === id), content = event.target.closest('.kw-text-content'); if (!node || !content?.isContentEditable) return; node.text = content.innerText; this.changed(); this.schedule(); event.stopPropagation(); }
   wheel(event) {
     if (event.target.closest('.kw-container-scroll')?.closest('[data-kw-scrollable]') || inputTarget(event.target)) return; event.preventDefault(); if (this.gesture) return;
     const settings = this.app.state.settings, unit = event.deltaMode === 1 ? 20 : event.deltaMode === 2 ? this.viewport.clientHeight : 1;
@@ -271,17 +274,18 @@ export class KnowledgeCanvas extends CanvasActions {
     if (this.pointers.size > 1) return;
     const node = this.board.nodes.find(node => node.id === event.target.closest('[data-kw-node]')?.dataset.kwNode), type = event.button === 1 || this.space || !node && event.pointerType === 'touch' ? 'pan' : !node ? 'select' : event.target.closest('[data-kw-resize]') ? 'resize' : 'move', modified = event.ctrlKey || event.metaKey || event.shiftKey;
     if (node && type !== 'pan') { if (modified) { if (this.selection.has(node.id) && !event.shiftKey) this.selection.delete(node.id); else this.selection.add(node.id); } else if (!this.selection.has(node.id)) this.selection = new Set([node.id]); } else if (type === 'select' && !modified) this.selection.clear();
-    this.gesture = { type, pointerId: event.pointerId, nodeId: node?.id, edge: event.target.closest('[data-kw-resize]')?.dataset.kwResize, start: this.point(event), world: this.worldPoint(event), camera: { ...this.view }, modified, before: this.history.snapshot(this.board), selectionBefore: new Set(this.selection), moved: false, touchScroll: event.pointerType === 'touch' && !!insideScroll, started: performance.now(), base: new Map(), moving: [], gridX: new MagneticAxis(), gridY: new MagneticAxis(), sizeX: new MagneticAxis(), sizeY: new MagneticAxis(), magnet: new PositionMagnet(), lastTime: performance.now() };
+    this.gesture = { id: crypto.randomUUID(), type, pointerId: event.pointerId, nodeId: node?.id, edge: event.target.closest('[data-kw-resize]')?.dataset.kwResize, start: this.point(event), world: this.worldPoint(event), camera: { ...this.view }, modified, before: this.history.snapshot(this.board), selectionBefore: new Set(this.selection), moved: false, touchScroll: event.pointerType === 'touch' && !!insideScroll, started: performance.now(), base: new Map(), moving: [], gridX: new MagneticAxis(), gridY: new MagneticAxis(), sizeX: new MagneticAxis(), sizeY: new MagneticAxis(), magnet: new PositionMagnet(), lastTime: performance.now() };
     for (const root of selectionRoots(this.board, [...this.selection])) {
       const element = this.elements.get(root.id), rect = element?.getBoundingClientRect(), logical = this.rects.get(root.id);
       if (rect && logical) {
         const animated = this.motion.active.has(element), origin = animated ? this.worldPoint({ clientX: rect.left, clientY: rect.top }) : { x: logical.worldX, y: logical.worldY };
-        this.gesture.base.set(root.id, { x: origin.x, y: origin.y, width: animated ? rect.width / this.view.zoom : logical.width, height: animated ? rect.height / this.view.zoom : logical.height, parentId: root.parentId });
+        this.gesture.base.set(root.id, { x: origin.x, y: origin.y, width: animated ? rect.width / this.view.zoom : logical.width, height: animated ? rect.height / this.view.zoom : logical.height, parentId: root.parentId, separator: !!logical.separator });
       }
     }
     this.gesture.targets = new Map(this.rects);
     this.gesture.clickedId = node?.id;
     if (type === 'move' && node && !this.gesture.base.has(node.id)) this.gesture.nodeId = selectionRoots(this.board, [...this.selection]).find(root => ancestors(this.board, node.id).some(parent => parent.id === root.id))?.id || node.id;
+    this.gesture.activeContainerId = this.board.nodes.find(node => node.id === this.gesture.nodeId)?.parentId || null;
     this.viewport.setPointerCapture(event.pointerId); event.preventDefault(); this.render();
     if (event.pointerType === 'touch' && node) this.longPress = setTimeout(() => { if (!this.gesture?.moved) { this.cancelGesture(); this.contextMenuAt(event.clientX, event.clientY, [node.id]); } }, 520);
   }
@@ -324,7 +328,7 @@ export class KnowledgeCanvas extends CanvasActions {
     if (!node || !base || !canArrange(this.board, node.id)) return;
     const parent = this.board.nodes.find(item => item.id === node.parentId);
     if (gesture.type === 'resize') {
-      if (parent && (parent.kind === 'folder' || parent.allowChildResize === false)) return;
+      if (parent && (parent.kind === 'folder' || parent.allowChildResize === false || base.separator)) return;
       const wx = world.x - gesture.world.x, wy = world.y - gesture.world.y, edge = gesture.edge;
       let width = base.width + (edge.includes('e') ? wx : edge.includes('w') ? -wx : 0), height = base.height + (edge.includes('s') ? wy : edge.includes('n') ? -wy : 0);
       const options = this.snapOptions(parent, gesture.input); options.magnet = this.board.magnet && !gesture.input.altKey;
@@ -332,6 +336,7 @@ export class KnowledgeCanvas extends CanvasActions {
       if (/[ew]/.test(edge)) width = gesture.sizeX.update(width, targets.x.filter(item => item.value >= (isContainer(node) ? 280 : node.kind === 'text' ? 32 : 160)), this.view.zoom, dt);
       if (/[ns]/.test(edge)) height = gesture.sizeY.update(height, targets.y.filter(item => item.value >= (isContainer(node) ? 240 : node.kind === 'text' ? 22 : node.ref?.type === 'docs' ? 40 : 100)), this.view.zoom, dt);
       width = Math.max(node.kind === 'text' ? 32 : isContainer(node) ? 280 : 160, width); height = Math.max(node.kind === 'text' ? 22 : isContainer(node) ? 240 : node.ref?.type === 'docs' ? 40 : 100, height);
+      if (node.kind === 'text') { const minimum = this.textSize({ ...node, wrapWidth: Math.max(24, width - 6), textHeight: 0 }).minHeight; height = /[ns]/.test(edge) ? Math.max(height, minimum) : Math.max(minimum, node.textHeight || 0); }
       for (const element of this.elements.values()) this.motion.cancel(element);
       const geometry = { x: edge.includes('w') ? base.x + base.width - width : base.x, y: edge.includes('n') ? base.y + base.height - height : base.y, width, height: isContainer(node) && !node.manualHeight && !/[ns]/.test(edge) ? undefined : height };
       if (isFreeGroup(parent)) { const local = this.localPosition(parent.id, geometry); geometry.localX = local.x; geometry.localY = local.y; }
@@ -339,12 +344,12 @@ export class KnowledgeCanvas extends CanvasActions {
       this.render();
       this.clearPlacementPreview();
     } else {
-      let target = this.dropTarget(gesture.input, gesture.moving);
+      const target = this.dropTarget(gesture.input, gesture.moving, { rects: gesture.targets, previousId: gesture.activeContainerId, retainedBounds: gesture.dropBounds });
+      gesture.activeContainerId = target?.id || null;
+      gesture.phase = !target ? 'extracting' : target.id === parent?.id ? 'sorting-source' : 'over-target';
       let moveX = world.x - gesture.world.x, moveY = world.y - gesture.world.y;
       const excluded = new Set(this.board.nodes.filter(item => gesture.moving.includes(item.id) || ancestors(this.board, item.id).some(parent => gesture.moving.includes(parent.id))).map(item => item.id));
       const raw = { x: base.x + moveX, y: base.y + moveY, width: base.width, height: base.height };
-      const parentRect = parent && gesture.targets.get(parent.id);
-      if (!target && isFreeGroup(parent) && !gesture.input.altKey && gesture.moving.every(id => gesture.base.get(id)?.parentId === parent.id) && raw.x < parentRect.worldX + parentRect.width && raw.x + raw.width > parentRect.worldX && raw.y < parentRect.worldY + parentRect.height && raw.y + raw.height > parentRect.worldY + CONTAINER_HEADER) target = parent;
       const options = this.snapOptions(target, gesture.input);
       const targets = geometryTargets(gesture.targets, raw, { ...options, magnet: false, excluded });
       moveX = gesture.gridX.update(raw.x, targets.x, this.view.zoom, dt) - base.x;
@@ -352,9 +357,12 @@ export class KnowledgeCanvas extends CanvasActions {
       gesture.pointerPosition = Object.freeze({ ...point }); gesture.freePosition = Object.freeze(raw);
       gesture.dragPosition = Object.freeze({ x: base.x + moveX, y: base.y + moveY, width: base.width, height: base.height });
       for (const id of gesture.moving) { const origin = gesture.base.get(id); if (origin) this.overrides.set(id, { x: origin.x + moveX, y: origin.y + moveY, width: origin.width, height: origin.height }); }
-      const preview = target ? { parentId: target.id, index: insertionIndex(this.layout({ preview: null }), this.board, target.id, world, new Set(gesture.moving)), width: base.width, height: base.height, items: gesture.moving.map(id => { const rect = gesture.base.get(id); return { width: rect.width, height: rect.height }; }) } : null;
-      const changed = JSON.stringify(preview) !== JSON.stringify(gesture.preview), before = changed ? this.motion.capture(this.elements) : null;
+      const preview = target ? { parentId: target.id, index: insertionIndex(this.layout({ preview: null }), this.board, target.id, world, new Set(gesture.moving)), width: base.width, height: base.height, items: gesture.moving.map(id => { const rect = gesture.base.get(id), item = this.board.nodes.find(node => node.id === id); return { kind: item.kind === 'text' ? 'text' : 'slot', text: item.text, textStyle: item.textStyle, fontSize: item.fontSize, fullRow: isContainer(item) && isExpanded(item), width: rect.width, height: rect.height }; }) } : null;
+      if (preview && gesture.preview?.parentId === preview.parentId && preview.index !== gesture.preview.index && gesture.insertionPoint && Math.hypot(point.x - gesture.insertionPoint.x, point.y - gesture.insertionPoint.y) < 4) preview.index = gesture.preview.index;
+      const signature = `${gesture.moving.join('/')}:${preview ? `${preview.parentId}:${preview.index}` : 'outside'}`, changed = signature !== gesture.layoutSignature, before = changed ? this.motion.capture(this.elements) : null;
+      if (changed) { gesture.layoutSignature = signature; gesture.insertionPoint = { ...point }; }
       gesture.preview = preview; this.render();
+      if (target) { const rect = this.rects.get(target.id), previous = gesture.dropBounds?.get(target.id); gesture.dropBounds ||= new Map(); gesture.dropBounds.set(target.id, { ...rect, width: Math.max(rect.width, previous?.width || 0), height: Math.max(rect.height, previous?.height || 0) }); }
       gesture.magnetTargets = geometryTargets(gesture.targets, raw, { ...options, align: false, excluded, nearby: true, zoom: this.view.zoom });
       this.updateMagnetPreview(now);
       if (before) this.motion.layout(before, new Map([...this.elements].filter(([id]) => !gesture.moving.includes(id))));
@@ -383,7 +391,15 @@ export class KnowledgeCanvas extends CanvasActions {
     }
   }
   clearPlacementPreview(options) { this.motion.clearProposals(options); }
-  dropTarget(event, excluded = []) { const skip = new Set(excluded), point = this.worldPoint(event); return this.board.nodes.filter(node => { const rect = this.rects.get(node.id); return isContainer(node) && rect && !skip.has(node.id) && !ancestors(this.board, node.id).some(parent => skip.has(parent.id)) && canTransform(this.board, node.id) && point.x >= rect.worldX && point.x <= rect.worldX + rect.width && point.y >= rect.worldY && point.y <= rect.worldY + rect.height; }).sort((a, b) => this.rects.get(b.id).depth - this.rects.get(a.id).depth || (b.z || 0) - (a.z || 0))[0]; }
+  dropTarget(event, excluded = [], { rects = this.rects, previousId = null, retainedBounds = null } = {}) {
+    const skip = new Set(excluded), point = this.worldPoint(event);
+    const eligible = node => isContainer(node) && rects.has(node.id) && !skip.has(node.id) && !ancestors(this.board, node.id).some(parent => skip.has(parent.id)) && canTransform(this.board, node.id);
+    const inside = (node, padding = 0, rect = rects.get(node.id)) => point.x >= rect.worldX - padding && point.x <= rect.worldX + rect.width + padding && point.y >= rect.worldY - padding && point.y <= rect.worldY + rect.height + padding;
+    const candidates = this.board.nodes.filter(node => eligible(node) && inside(node)).sort((a, b) => rects.get(b.id).depth - rects.get(a.id).depth || (b.z || 0) - (a.z || 0)), previous = this.board.nodes.find(node => node.id === previousId);
+    const candidate = candidates[0], enteredOther = candidate && candidate.id !== previousId && !ancestors(this.board, previousId).some(node => node.id === candidate.id) && inside(candidate, -4 / this.view.zoom);
+    if (previous && !enteredOther && eligible(previous) && inside(previous, 12 / this.view.zoom, retainedBounds?.get(previous.id) || rects.get(previous.id)) && (!candidate || rects.get(candidate.id).depth <= rects.get(previous.id).depth)) return previous;
+    return candidates[0];
+  }
   startAutoPan() {
     if (this.autoPanRaf) return;
     let previous = performance.now();
@@ -436,7 +452,7 @@ export class KnowledgeCanvas extends CanvasActions {
         else { node.width = geometry.width; node.height = height; }
         node.userSize = true;
         if (isContainer(node) && /[ns]/.test(gesture.edge)) { node.manualHeight = true; node.expandedHeight = height; }
-        if (node.kind === 'text') node.wrapWidth = Math.max(24, geometry.width - 6);
+        if (node.kind === 'text') { if (/[ew]/.test(gesture.edge)) node.wrapWidth = Math.max(24, geometry.width - 6); if (/[ns]/.test(gesture.edge)) node.textHeight = height; }
       }
     }
     this.gesture = null; this.overrides.clear(); this.marquee.hidden = true;
@@ -446,8 +462,8 @@ export class KnowledgeCanvas extends CanvasActions {
     this.render(); if (gesture.moved) this.motion.layout(before, new Map([...this.elements].filter(([id]) => !flightSources.has(id))));
     this.clearPlacementPreview({ placed: !!gesture.magnetPreview });
     if (closingDrop) for (const [id, source] of flightSources) {
-      const index = orderedChildren(this.board, receiving.id).findIndex(node => node.id === id), miniature = this.elements.get(receiving.id)?.querySelector(`[data-kw-mini="${CSS.escape(id)}"]`);
-      this.motion.flight(id, source.element, source.rect, this.miniRect(receiving, index < 4 ? index : 3), { target: miniature, receive: true });
+      const miniature = !this.rects.get(id)?.miniHidden ? this.elements.get(id) : this.elements.get(receiving.id)?.querySelector('.kw-folder-preview');
+      this.motion.flight(id, source.element, source.rect, this.miniRect(receiving, id), { target: miniature, receive: true });
     }
     if (!gesture.moved && !gesture.modified && gesture.type === 'move') {
       const node = this.board.nodes.find(node => node.id === gesture.clickedId); this.suppressClick = Date.now() + 250;
@@ -468,8 +484,9 @@ export class KnowledgeCanvas extends CanvasActions {
   settleResize(gesture) {
     const geometry = this.overrides.get(gesture.nodeId); if (!geometry) return;
     if (gesture.type === 'resize') {
-      const node = this.board.nodes.find(node => node.id === gesture.nodeId), minWidth = node.kind === 'text' ? 32 : isContainer(node) ? 280 : 160, minHeight = node.kind === 'text' ? 22 : isContainer(node) ? 240 : node.ref?.type === 'docs' ? 40 : 100;
-      const width = Math.max(minWidth, /[ew]/.test(gesture.edge) ? gesture.sizeX.anchor ?? geometry.width : geometry.width), height = geometry.height === undefined ? undefined : Math.max(minHeight, /[ns]/.test(gesture.edge) ? gesture.sizeY.anchor ?? geometry.height : geometry.height);
+      const node = this.board.nodes.find(node => node.id === gesture.nodeId), minWidth = node.kind === 'text' ? 32 : isContainer(node) ? 280 : 160;
+      const width = Math.max(minWidth, /[ew]/.test(gesture.edge) ? gesture.sizeX.anchor ?? geometry.width : geometry.width), minHeight = node.kind === 'text' ? this.textSize({ ...node, wrapWidth: Math.max(24, width - 6), textHeight: 0 }).minHeight : isContainer(node) ? 240 : node.ref?.type === 'docs' ? 40 : 100;
+      const height = geometry.height === undefined ? undefined : Math.max(minHeight, /[ns]/.test(gesture.edge) ? gesture.sizeY.anchor ?? geometry.height : geometry.height);
       if (gesture.edge.includes('w')) geometry.x += geometry.width - width;
       if (gesture.edge.includes('n')) geometry.y += geometry.height - height;
       geometry.width = width; geometry.height = height;

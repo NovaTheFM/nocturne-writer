@@ -11,7 +11,9 @@ const port = await availablePort(), url = `http://127.0.0.1:${port}`;
 const server = spawn(process.execPath, ['server.mjs'], { env: { ...process.env, PORT: String(port) }, windowsHide: true, stdio: 'ignore' });
 const names = ['Fullscreen and linked native cards', 'Free fractional movement and immediate press', 'Independent grid alignment', 'Object magnet and combined priorities', 'Magnetic width and height', 'Create a folder and drop without opening', 'Folder grid, reorder and compact geometry', 'Interrupt folder transitions', 'Ordered and free group layouts', 'Independent group controls and cached free positions', 'Creation, text bounds and native deletion', 'Menu switching and dismissal', 'Seamless split-screen drop', 'Rich editing, pinning and exact restoration', 'Native workspace manager, order and transitions', 'Full-width native card titles'];
 const results = names.map(name => ({ name, status: 'PENDING' })), errors = [];
+names.push('Resizable text and ordered section dividers', 'Stable extraction, boundary hysteresis and section restoration'); results.push(...names.slice(16).map(name => ({ name, status: 'PENDING' })));
 let browser, page, a, b, c, folderId, groupId, docId, linked;
+let textId, sectionFolder, sectionCards, secondDivider, sectionGroup, otherGroup, groupCards;
 const viewEval = (fn, arg) => page.evaluate(({ source, arg }) => eval(`(${source})`)([...window.nocturneApp.knowledgeWorkspace.views.values()][0], arg), { source: fn.toString(), arg });
 const node = id => page.locator(`[data-kw-node="${id}"]`);
 const activeMenu = () => page.locator('.kw-context-menu:not([inert])');
@@ -254,7 +256,7 @@ try {
     assert.ok((await node(documentNode).locator('p').textContent()).includes('Updated chapter preview'));
     await page.evaluate(async id => { const app = window.nocturneApp, doc = app.state.docs.find(doc => doc.id === id); doc.notes = 'Linked field content'; await app.saveDocById(id, { silent: true }); }, docId);
     const fieldNode = await viewEval((v, id) => v.addNode('reference', { ref: { type: 'document-notes', id, worldId: 'world' } }, { x: 80, y: 160 }).id, docId);
-    await node(fieldNode).click(); assert.equal(await page.locator('.knowledge-window .ProseMirror').innerText(), 'Linked field content'); assert.equal(await page.locator('.kw-window-body h2').count(), 0);
+    await node(fieldNode).click(); await page.waitForFunction(() => document.querySelector('.knowledge-window .ProseMirror')?.innerText === 'Linked field content'); assert.equal(await page.locator('.kw-window-body h2').count(), 0);
     await page.locator('.knowledge-window .ProseMirror').fill('Edited original field'); await page.keyboard.press('Control+b'); await page.keyboard.type(' formatted'); await page.screenshot({ path: join(output, 'document-notes-editor.png') });
     await page.locator('[data-kw-window-close]').click(); await page.waitForFunction(() => !window.nocturneApp.knowledgeWorkspace.windows.records.size);
     assert.ok(await page.evaluate(async id => { const doc = await window.nocturneApp.db.get('docs', id); return doc.notes.includes('Edited original field') && JSON.stringify(doc.notesRich.pmJson).includes('bold') && JSON.stringify(doc.ast).includes('Updated chapter preview'); }, docId));
@@ -300,6 +302,52 @@ try {
     await page.waitForFunction(() => { const modal = document.getElementById('kb-modal'), card = modal.querySelector('.note-card'); return Number(getComputedStyle(modal).opacity) > .99 && Number(getComputedStyle(card).opacity) > .99; });
     await title.evaluate(async e => { await Promise.allSettled(e.closest('#kb-modal').getAnimations({ subtree: true }).map(animation => animation.finished)); });
     await page.screenshot({ path: join(output, 'native-card-titles.png') }); assert.deepEqual(errors, []);
+  });
+  await step(16, async () => {
+    await page.evaluate(() => window.nocturneApp.openKb('workspaces')); await page.locator('#kb-modal [data-kw-new]').click(); await page.locator('.kw-prompt input').fill('Text sections'); await page.locator('.kw-prompt [type="submit"]').click(); await page.locator('.knowledge-workspace').waitFor(); await settle();
+    await page.locator('[data-kw-action="create"]').click(); await menu('Текст на холсте'); textId = await viewEval(v => v.board.nodes.at(-1).id);
+    await node(textId).locator('.kw-text-content').fill('Персонажи и другие герои истории\nНовая глава'); await page.locator('.kw-viewport').click({ position: { x: 1500, y: 1000 } });
+    await viewEval((v, id) => { Object.assign(v.board.nodes.find(n => n.id === id), { x: 80, y: 110 }); v.render(); }, textId);
+    await page.waitForFunction(id => Number(getComputedStyle(document.querySelector(`[data-kw-node="${id}"]`), '::after').opacity) < .001, textId);
+    await node(textId).click(); await page.waitForTimeout(55);
+    const selection = await node(textId).evaluate(e => ({ opacity: Number(getComputedStyle(e, '::after').opacity), width: e.offsetWidth, textWidth: e.querySelector('.kw-text-content').offsetWidth })); assert.ok(selection.opacity > 0 && selection.opacity < 1 && selection.width - selection.textWidth <= 7, JSON.stringify(selection));
+    await resize(textId, 'e', -100); const wrapped = await viewEval((v, id) => ({ ...v.rects.get(id) }), textId); await resize(textId, 's', 65);
+    assert.ok(await viewEval((v, { id, height }) => v.rects.get(id).height >= height + 60 && v.board.nodes.find(n => n.id === id).textHeight > height, { id: textId, height: wrapped.height }));
+    await node(textId).click({ button: 'right' }); await menu('Оформление текста'); await activeMenu().getByRole('menuitemcheckbox', { name: '24 px', exact: true }).click(); await settle(); assert.equal(await node(textId).locator('.kw-text-content').evaluate(e => getComputedStyle(e).fontSize), '24px');
+    await node(textId).click({ button: 'right' }); await menu('Автоматический размер'); await settle(); assert.equal(await viewEval((v, id) => v.board.nodes.find(n => n.id === id).wrapWidth, textId), undefined);
+    await page.locator('.kw-viewport').click({ position: { x: 1500, y: 1000 } }); await page.waitForTimeout(55); const fading = await node(textId).evaluate(e => Number(getComputedStyle(e, '::after').opacity)); assert.ok(fading > 0 && fading < 1);
+    [sectionFolder, sectionCards] = await viewEval((v, docId) => { const folder = v.addNode('folder', {}, { x: 80, y: 400 }); const cards = Array.from({ length: 3 }, (_, order) => v.addNode('reference', { parentId: folder.id, order, width: 220, height: 180, ref: { type: 'docs', id: docId, worldId: 'world' } }, { x: 0, y: 0 }).id); return [folder.id, cards]; }, docId);
+    await drop(textId, sectionFolder); assert.equal(await viewEval((v, id) => v.board.nodes.find(n => n.id === id).expanded, sectionFolder), false); assert.equal(await viewEval((v, id) => v.rects.get(id).children.at(-1).id, sectionFolder), textId); await node(sectionFolder).locator('.kw-container-head strong').click(); await settle();
+    assert.equal(await node(textId).getAttribute('data-kw-separator'), '');
+    const first = await node(sectionCards[0]).boundingBox(), text = await node(textId).boundingBox(); await drag(node(textId), first.x + 45 - text.x - Math.min(55, text.width / 3), first.y + 10 - text.y - Math.min(55, text.height / 2));
+    assert.equal(await viewEval((v, id) => v.rects.get(id).children[0].id, sectionFolder), textId);
+    secondDivider = await viewEval((v, parentId) => v.addNode('text', { parentId, order: 2.5, text: 'Локации', textAlign: 'center' }, { x: 0, y: 0 }).id, sectionFolder);
+    await node(secondDivider).click({ button: 'right' }); await menu('Выравнивание текста'); await activeMenu().getByRole('menuitemcheckbox', { name: 'По левому краю', exact: true }).click(); await node(secondDivider).click({ button: 'right' }); await menu('Выравнивание текста'); await activeMenu().getByRole('menuitemcheckbox', { name: 'По центру', exact: true }).click(); await settle();
+    assert.equal(await node(secondDivider).locator('.kw-text-content').evaluate(e => getComputedStyle(e).textAlign), 'center');
+    const from = await node(sectionCards[0]).boundingBox(), end = await node(sectionCards[2]).boundingBox(); await drag(node(sectionCards[0]), end.x + end.width - 10 - from.x - 55, end.y + 80 - from.y - 55);
+    const sequence = await viewEval((v, id) => v.rects.get(id).children.map(child => child.id), sectionFolder); assert.ok(sequence.indexOf(sectionCards[0]) > sequence.indexOf(secondDivider));
+    await resize(sectionFolder, 'e', -230); const rect = await viewEval((v, id) => v.rects.get(id), sectionFolder); assert.equal(rect.columns, 1); assert.deepEqual(rect.children.map(child => child.id), sequence);
+    assert.ok(rect.children.filter(child => child.separator).every(separator => separator.x === 0 && separator.width === rect.contentWidth && rect.children.every(child => child === separator || child.y >= separator.y + separator.height || child.y + child.height <= separator.y)));
+    await page.screenshot({ path: join(output, 'text-sections.png') }); await node(sectionFolder).locator('[data-kw-action="collapse-folder"]').click(); await settle();
+  });
+  await step(17, async () => {
+    [sectionGroup, otherGroup, groupCards] = await viewEval((v, docId) => { const first = v.addNode('group', { width: 540 }, { x: 820, y: 130 }), second = v.addNode('group', { width: 540 }, { x: 820, y: 720 }); v.addNode('text', { parentId: first.id, text: 'Первая секция', order: 0 }, { x: 0, y: 0 }); const cards = [first.id, first.id, second.id].map((parentId, order) => v.addNode('reference', { parentId, order: order + 1, width: 220, height: 180, ref: { type: 'docs', id: docId, worldId: 'world' } }, { x: 0, y: 0 }).id); v.addNode('text', { parentId: second.id, text: 'Вторая секция', order: 0 }, { x: 0, y: 0 }); return [first.id, second.id, cards]; }, docId);
+    const original = await viewEval((v, id) => v.board.nodes.filter(n => n.parentId === id).map(n => [n.id, n.order]), sectionGroup), from = await node(groupCards[0]).boundingBox(), group = await node(sectionGroup).boundingBox();
+    await node(groupCards[0]).evaluate(e => { window.sectionHeldCard = e; }); await viewEval(v => { const layout = v.motion.layout.bind(v.motion); window.sectionLayoutCalls = 0; v.motion.layout = (...args) => { window.sectionLayoutCalls++; return layout(...args); }; });
+    await page.mouse.move(from.x + 55, from.y + 55); await page.mouse.down(); await page.mouse.move(group.x + group.width + 5, from.y + 55, { steps: 20 }); await page.waitForTimeout(40);
+    const session = await viewEval(v => v.gesture.id), calls = await page.evaluate(() => window.sectionLayoutCalls);
+    for (const dx of [1, 4, -1, 6, 2]) { await page.mouse.move(group.x + group.width + dx, from.y + 55); await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve))); }
+    assert.equal(await viewEval(v => v.gesture.id), session); assert.equal(await page.evaluate(() => window.sectionLayoutCalls), calls); assert.deepEqual(await viewEval((v, id) => v.board.nodes.filter(n => n.parentId === id).map(n => [n.id, n.order]), sectionGroup), original);
+    await page.mouse.move(group.x + group.width + 40, from.y + 55); await page.waitForTimeout(30); assert.equal(await viewEval(v => v.gesture.phase), 'extracting'); assert.equal(await node(groupCards[0]).evaluate(e => e === window.sectionHeldCard && e.parentElement.classList.contains('kw-world')), true);
+    await page.keyboard.press('Escape'); await page.mouse.up(); await settle(); assert.deepEqual(await viewEval((v, id) => v.board.nodes.filter(n => n.parentId === id).map(n => [n.id, n.order]), sectionGroup), original);
+    await viewEval((v, { id, x, y }) => { Object.assign(v.board.nodes.find(n => n.id === id), { x, y }); v.render(); }, { id: otherGroup, x: group.x + group.width - 40, y: group.y });
+    const source = await node(groupCards[0]).boundingBox(); await page.mouse.move(source.x + 55, source.y + 55); await page.mouse.down(); await page.mouse.move(group.x + group.width - 20, source.y + 55, { steps: 20 }); await page.waitForTimeout(30); assert.equal(await viewEval(v => v.gesture.preview?.parentId), otherGroup); await page.keyboard.press('Escape'); await page.mouse.up(); await settle();
+    await viewEval((v, id) => { Object.assign(v.board.nodes.find(n => n.id === id), { x: 820, y: 720 }); v.render(); }, otherGroup);
+    await drop(groupCards[0], otherGroup); assert.equal(await viewEval((v, id) => v.board.nodes.find(n => n.id === id).parentId, groupCards[0]), otherGroup);
+    const divider = await viewEval((v, id) => v.board.nodes.find(n => n.parentId === id && n.kind === 'text').id, otherGroup); assert.equal(await node(divider).getAttribute('data-kw-separator'), '');
+    await node(otherGroup).locator('.kw-container-head').click({ button: 'right' }); await menu('Компоновка группы'); await activeMenu().getByRole('menuitemcheckbox', { name: 'Свободное размещение', exact: true }).click(); await settle();
+    assert.equal(await node(divider).getAttribute('data-kw-separator'), null); await drag(node(divider), 25.5, 18.25); await resize(divider, 'e', 45);
+    await page.screenshot({ path: join(output, 'text-free-group.png') }); await page.evaluate(() => window.nocturneApp.knowledgeWorkspace.flush()); const before = await viewEval(v => JSON.stringify(v.board)); await page.reload(); await page.waitForFunction(() => window.nocturneApp?.startupInteractionReady); await page.locator('.knowledge-workspace').waitFor(); await settle(); assert.equal(await viewEval(v => JSON.stringify(v.board)), before); assert.deepEqual(errors, []);
   });
 } catch (error) { console.error(error.stack); process.exitCode = 1; }
 finally {

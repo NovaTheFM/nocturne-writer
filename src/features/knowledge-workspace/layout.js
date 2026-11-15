@@ -12,6 +12,13 @@ export function orderedChildren(board, parentId) {
   return board.nodes.filter(node => node.parentId === parentId).sort((a, b) => (a.order || 0) - (b.order || 0));
 }
 
+export function sortSections(items, compare) {
+  const result = [], section = [];
+  const flush = () => { result.push(...section.sort(compare)); section.length = 0; };
+  for (const item of items) { if (item.kind === 'text') { flush(); result.push(item); } else section.push(item); }
+  flush(); return result;
+}
+
 export function containerLayout(board, { textSize = node => node, overrides = new Map(), preview = null, moving = new Set(), scroll = new Map(), titleFor = node => node.title || node.text || '' } = {}) {
   const byId = indexNodes(board), rects = new Map(), children = new Map();
   for (const node of board.nodes) {
@@ -20,19 +27,19 @@ export function containerLayout(board, { textSize = node => node, overrides = ne
   }
   for (const [parentId, list] of children) {
     list.sort((a, b) => (a.order || 0) - (b.order || 0));
-    if (byId.get(parentId)?.autoSort && canTransform(board, parentId)) list.sort((a, b) => titleFor(a).localeCompare(titleFor(b)));
-    children.set(parentId, list.filter(node => !moving.has(node.id) || isFreeGroup(byId.get(parentId)) || preview?.parentId !== parentId));
+    const sorted = byId.get(parentId)?.autoSort && canTransform(board, parentId) ? sortSections(list, (a, b) => titleFor(a).localeCompare(titleFor(b))) : list;
+    children.set(parentId, sorted.filter(node => !moving.has(node.id)));
   }
   if (preview && !isFreeGroup(byId.get(preview.parentId)) && isExpanded(byId.get(preview.parentId))) {
     const list = children.get(preview.parentId) || [];
-    list.splice(Math.min(list.length, preview.index), 0, ...(preview.items || [{ width: preview.width || 220, height: preview.height || 310 }]).map((size, index) => ({ id: `__slot:${index}`, kind: 'slot', ...size })));
+    list.splice(Math.min(list.length, preview.index), 0, ...(preview.items || [{ width: preview.width || 220, height: preview.height || 310 }]).map((size, index) => ({ ...size, id: `__slot:${index}`, kind: size.kind || 'slot' })));
     children.set(preview.parentId, list);
   }
   const measure = (node, cellWidth = null, parent = null) => {
     const change = overrides.get(node.id) || {}, expanded = isExpanded(node);
     let width = change.width ?? node.width, height = change.height ?? node.height;
     if (node.kind === 'text') {
-      const size = textSize(change.width ? { ...node, wrapWidth: Math.max(24, change.width - 6) } : node);
+      const size = textSize({ ...node, ...(change.width !== undefined ? { wrapWidth: Math.max(24, change.width - 6) } : {}), ...(change.height !== undefined ? { textHeight: change.height } : {}) });
       width = size.width; height = size.height;
     }
     const result = { id: node.id, x: change.x ?? node.x, y: change.y ?? node.y, width, height, expanded, children: [], contentHeight: 0, contentWidth: 0, columns: 0 };
@@ -40,18 +47,19 @@ export function containerLayout(board, { textSize = node => node, overrides = ne
     if (!expanded) {
       result.width = Math.max(160, Math.min(260, node.width || 208)); result.height = 240;
       const cellWidth = (result.width - 54) / 2, cellHeight = 59;
-      (children.get(node.id) || []).forEach((child, index) => {
+      const previewItems = (children.get(node.id) || []).filter(child => child.kind !== 'text').slice(0, 4);
+      (children.get(node.id) || []).forEach(child => {
         const geometry = measure(child), sourceWidth = geometry.width, sourceHeight = geometry.height;
-        const slot = Math.min(index, 3);
+        const index = previewItems.findIndex(item => item.id === child.id), slot = Math.max(0, index);
         const ratio = Math.min(cellWidth / sourceWidth, cellHeight / sourceHeight), miniWidth = sourceWidth * ratio, miniHeight = sourceHeight * ratio;
-        Object.assign(geometry, { x: slot % 2 * (cellWidth + 12) + (cellWidth - miniWidth) / 2, y: Math.floor(slot / 2) * (cellHeight + 12) + (cellHeight - miniHeight) / 2, width: miniWidth, height: miniHeight, sourceWidth, sourceHeight, miniature: true, miniHidden: index >= 4, children: [] });
+        Object.assign(geometry, { x: slot % 2 * (cellWidth + 12) + (cellWidth - miniWidth) / 2, y: Math.floor(slot / 2) * (cellHeight + 12) + (cellHeight - miniHeight) / 2, width: miniWidth, height: miniHeight, sourceWidth, sourceHeight, miniature: true, miniHidden: index < 0, children: [] });
         result.children.push(geometry);
       });
       result.contentWidth = result.width - 42; result.contentHeight = 130; return result;
     }
     const list = children.get(node.id) || [];
-    const sizes = list.map(child => measure(child)), widest = Math.max(160, ...sizes.map(child => child.width));
-    if (node.kind === 'folder') width = change.width || node.expandedWidth || Math.min(640, Math.min(2, Math.max(1, list.length)) * Math.max(220, widest) + Math.min(1, Math.max(0, list.length - 1)) * CONTAINER_GAP + 42);
+    const sizes = list.map(child => measure(child)), widest = Math.max(160, ...sizes.filter((child, index) => list[index].kind !== 'text' || isFreeGroup(node)).map(child => child.width));
+    if (node.kind === 'folder') { const columns = Math.min(2, Math.max(1, list.filter(child => child.kind !== 'text').length)); width = change.width || node.expandedWidth || Math.min(640, columns * Math.max(220, widest) + (columns - 1) * CONTAINER_GAP + 42); }
     width = Math.max(280, widest + 2 * (CONTAINER_PADDING + CONTAINER_BORDER), width); result.width = width;
     const inner = width - 2 * (CONTAINER_PADDING + CONTAINER_BORDER);
     if (isFreeGroup(node)) {
@@ -67,8 +75,9 @@ export function containerLayout(board, { textSize = node => node, overrides = ne
     } else {
       let rowX = 0, rowY = 0, rowHeight = 0, columns = 0, rowCount = 0;
       for (const [index, child] of list.entries()) {
-        const fullRow = isContainer(child) && isExpanded(child);
+        const fullRow = child.kind === 'text' || child.fullRow || isContainer(child) && isExpanded(child);
         const geometry = sizes[index];
+        if (child.kind === 'text') { const size = textSize({ ...child, wrapWidth: Math.max(24, inner - 6), textHeight: 0 }); Object.assign(geometry, { width: inner, height: size.height, separator: true }); }
         if (rowX && (fullRow || rowX + geometry.width > inner + .01 || node.kind === 'folder' && rowCount >= 2)) { rowY += rowHeight + CONTAINER_GAP; rowX = 0; rowHeight = 0; rowCount = 0; }
         geometry.x = rowX; geometry.y = rowY;
         result.children.push(geometry); rowHeight = Math.max(rowHeight, geometry.height);
@@ -98,15 +107,18 @@ export function containerLayout(board, { textSize = node => node, overrides = ne
 }
 
 export function insertionIndex(rects, board, containerId, point, moving = new Set()) {
-  const children = orderedChildren(board, containerId).filter(node => !moving.has(node.id)), rows = [];
+  const byId = indexNodes(board), children = (rects.get(containerId)?.children || orderedChildren(board, containerId)).map(child => byId.get(child.id)).filter(node => node && !moving.has(node.id)), rows = [];
+  if (byId.get(containerId)?.kind === 'folder' && !isExpanded(byId.get(containerId))) return children.length;
+  const movingText = board.nodes.some(node => moving.has(node.id) && node.kind === 'text');
   children.forEach((node, index) => {
     const rect = rects.get(node.id); if (!rect) return;
     let row = rows.at(-1);
-    if (!row || Math.abs(row.y - rect.worldY) > .1) { row = { y: rect.worldY, bottom: rect.worldY, items: [] }; rows.push(row); }
+    if (!row || Math.abs(row.y - rect.worldY) > .1) { row = { y: rect.worldY, bottom: rect.worldY, separator: !!rect.separator, items: [] }; rows.push(row); }
     row.bottom = Math.max(row.bottom, rect.worldY + rect.height); row.items.push({ rect, index });
   });
   for (const row of rows) {
     if (point.y > row.bottom) continue;
+    if (movingText || row.separator) return point.y < (row.y + row.bottom) / 2 ? row.items[0].index : row.items.at(-1).index + 1;
     for (const { rect, index } of row.items) if (point.x < rect.worldX + rect.width / 2) return index;
     return row.items.at(-1).index + 1;
   }

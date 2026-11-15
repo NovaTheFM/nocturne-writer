@@ -374,8 +374,8 @@ export class KnowledgeWorkspaceController {
       let source = element;
       if (!source) { source = document.createElement('div'); source.className = 'kw-node kw-reference'; source.style.width = `${dimensions.width}px`; source.style.height = `${dimensions.height}px`; source.innerHTML = `<div class="kw-presence">${this.entities.cardMarkup(node.ref)}</div>`; }
       element?.querySelector('.kw-presence')?.__nocturneMotions?.get('workspace-presence')?.animation?.cancel();
-      const index = parent && orderedChildren(view.board, parent.id).findIndex(item => item.id === node.id), target = closed ? view.elements.get(parent.id)?.querySelector(`[data-kw-mini="${CSS.escape(node.id)}"]`) : element;
-      view.motion.flight(node.id, external.overlay || source, from, closed ? view.miniRect(parent, index < 4 ? index : 3) : view.screenRect(view.rects.get(node.id)), { target, receive: closed, adopt: !!external.overlay });
+      const target = closed && view.rects.get(node.id)?.miniHidden ? view.elements.get(parent.id)?.querySelector('.kw-folder-preview') : element;
+      view.motion.flight(node.id, external.overlay || source, from, closed ? view.miniRect(parent, node.id) : view.screenRect(view.rects.get(node.id)), { target, receive: closed, adopt: !!external.overlay });
     } else if (external.cancelled && view && from) {
       event.item.classList.remove('sortable-ghost', 'sortable-chosen');
       view.motion.flight('external-cancel', external.overlay || event.item, from, event.item.getBoundingClientRect(), { target: event.item, adopt: !!external.overlay });
