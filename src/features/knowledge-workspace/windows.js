@@ -13,6 +13,7 @@ export class WorkspaceWindows {
   documentForId(id) { return [...this.records.values()].find(record => record.doc?.id === id)?.doc || null; }
 
   async open(view, node, { edit = false, restoring = null } = {}) {
+    if (!node.ref || !view.root.isConnected || view.abort.signal.aborted) return null;
     if (node.ref?.type === 'bookmark') {
       const record = await this.open(view, { ...node, ref: node.ref.owner }, { edit });
       if (record?.pane) this.app.activateBookmark(record.pane.id, node.ref.id);
@@ -20,9 +21,14 @@ export class WorkspaceWindows {
     }
     const key = referenceKey(node.ref), existing = [...this.records.values()].find(record => record.key === key);
     if (existing) { if (existing.closing) this.reopen(existing); if (edit) this.enableEditing(existing); this.focus(existing); return existing; }
-    if (this.opening.has(key)) return this.opening.get(key);
+    const pending = this.opening.get(key);
+    if (pending) {
+      const record = await pending.operation;
+      if (record && edit) this.enableEditing(record);
+      return record;
+    }
     const operation = this.create(view, node, { edit, restoring }).finally(() => this.opening.delete(key));
-    this.opening.set(key, operation); return operation;
+    this.opening.set(key, { view, operation }); return operation;
   }
 
   async create(view, node, { edit, restoring }) {
@@ -34,14 +40,21 @@ export class WorkspaceWindows {
     element.className = 'knowledge-window workspace-pane'; element.setAttribute('role', 'region'); element.setAttribute('aria-label', resolved.title);
     Object.assign(element.style, { visibility: 'hidden', opacity: '0', transform: 'translateY(10px) scale(.98)' });
     element.dataset.kwWindow = record.id;
-    element.innerHTML = `<header class="kw-window-header"><span class="kw-window-kind"><i class="bx ${resolved.icon}"></i></span><strong>${esc(resolved.title)}</strong><small class="kw-document-status" role="status"></small><button class="btn-icon" data-kw-window-menu title="${esc(t('Действия материала'))}"><i class="bx bx-dots-horizontal-rounded"></i></button><button class="btn-icon" data-kw-window-maximize title="${esc(t('Развернуть окно'))}"><i class="bx bx-expand"></i></button><button class="btn-icon" data-kw-window-close title="${esc(t('Закрыть'))}"><i class="bx bx-x"></i></button></header><div class="kw-window-body"></div>${resizeHandles()}`;
+    element.innerHTML = `<header class="kw-window-header"><span class="kw-window-kind"><i class="bx ${resolved.icon}" aria-hidden="true"></i></span><strong>${esc(resolved.title)}</strong><small class="kw-document-status" role="status"></small><button type="button" class="btn-icon" data-kw-window-menu aria-label="${esc(t('Действия материала'))}" title="${esc(t('Действия материала'))}" aria-haspopup="menu"><i class="bx bx-dots-horizontal-rounded" aria-hidden="true"></i></button><button type="button" class="btn-icon" data-kw-window-maximize aria-label="${esc(t('Развернуть окно'))}" title="${esc(t('Развернуть окно'))}"><i class="bx bx-expand" aria-hidden="true"></i></button><button type="button" class="btn-icon" data-kw-window-close aria-label="${esc(t('Закрыть'))}" title="${esc(t('Закрыть'))}"><i class="bx bx-x" aria-hidden="true"></i></button></header><div class="kw-window-body"></div>${resizeHandles()}`;
     this.records.set(record.id, record); view.root.querySelector('.kw-window-layer').append(element);
     this.position(record);
     element.addEventListener('pointerdown', () => this.focus(record), { capture: true });
     element.querySelector('[data-kw-window-close]').onclick = event => { event.stopPropagation(); void this.close(record); };
     const maximize = element.querySelector('[data-kw-window-maximize]');
+    const updateMaximize = () => {
+      const label = t(record.maximized ? 'Восстановить размер окна' : 'Развернуть окно');
+      maximize.setAttribute('aria-label', label);
+      maximize.title = label;
+      maximize.firstElementChild.className = record.maximized ? 'bx bx-collapse' : 'bx bx-expand';
+    };
+    updateMaximize();
     maximize.addEventListener('pointerdown', event => event.preventDefault());
-    maximize.onclick = event => { event.stopPropagation(); record.maximized = !record.maximized; this.position(record, { animate: true }); this.persist(view); };
+    maximize.onclick = event => { event.stopPropagation(); record.maximized = !record.maximized; updateMaximize(); this.position(record, { animate: true }); this.persist(view); };
     element.querySelector('[data-kw-window-menu]').onclick = event => {
       event.stopPropagation(); const box = event.currentTarget.getBoundingClientRect();
       this.controller.menu(box.left, box.bottom, [
@@ -56,11 +69,13 @@ export class WorkspaceWindows {
     try {
       if (resolved.adapter.rich || resolved.adapter.richField) {
         const doc = resolved.adapter.richField ? await this.fieldDocument(record, resolved) : node.ref.type === 'notes' ? this.app.getNoteDoc(node.ref.id, node.ref.worldId) : resolved.item;
+        if (view.abort.signal.aborted || !element.isConnected) return null;
         const otherDoc = this.documentForId(doc.id);
         if (otherDoc && otherDoc !== doc) throw new Error(t('Материал с таким ID уже открыт. Закройте его окно перед открытием другого произведения.'));
         const sourcePaneId = this.app.paneIdForOpenDoc(doc.id);
         if (sourcePaneId) {
           if (!await this.app.saveDocById(doc.id, { silent: true })) throw new Error(t('Не удалось сохранить открытый документ.'));
+          if (view.abort.signal.aborted || !element.isConnected) return null;
           Object.assign(this.app.getPane(sourcePaneId), this.app.emptyPaneDescriptor(sourcePaneId)); this.app.renderWorkspacePane(sourcePaneId);
         }
         record.doc = doc;
@@ -82,7 +97,9 @@ export class WorkspaceWindows {
       } else if (resolved.adapter.children) this.renderCollection(record, resolved);
       else if (['characters', 'locations', 'timeline', 'subtimeline'].includes(node.ref.type)) this.renderLore(record, resolved);
       else this.renderPlain(record, resolved);
-      this.enforceReadOnly(record); this.focus(record); this.persist(view);
+      this.enforceReadOnly(record);
+      this.focus(record);
+      if (!restoring) this.persist(view);
       element.querySelectorAll('.editor-scroll-area, .kw-window-body, .kw-embedded-form').forEach(scroll => {
         scroll.addEventListener('wheel', event => { if (!event.defaultPrevented && event.target.closest('.editor-scroll-area, .kw-embedded-form') === scroll || !event.defaultPrevented && scroll.classList.contains('kw-window-body') && !event.target.closest('.editor-scroll-area, .kw-embedded-form')) smoothScroll(event, scroll, this.app); }, { passive: false });
         scroll.addEventListener('pointerdown', () => cancelSmoothScroll(scroll), { passive: true });
@@ -90,7 +107,7 @@ export class WorkspaceWindows {
       element.style.visibility = ''; this.visibility(record, true);
       return record;
     } catch (error) {
-      this.records.delete(record.id); this.panes.delete(record.id); element.remove(); this.app.toast(error.message); return null;
+      this.app.nocturneEditor.destroy(record.id); this.records.delete(record.id); this.panes.delete(record.id); element.remove(); if (!view.abort.signal.aborted) this.app.toast(error.message); return null;
     }
   }
 
@@ -348,8 +365,14 @@ export class WorkspaceWindows {
     return operation;
   }
 
-  async flushView(view) { for (const record of this.records.values()) if (record.view === view) await (record.closing ? record.closePromise : this.flush(record)); }
-  async flushAll() { for (const record of this.records.values()) await (record.closing ? record.closePromise : this.flush(record)); }
+  async flushView(view) {
+    await Promise.all([...this.opening.values()].filter(item => !view || item.view === view).map(item => item.operation));
+    for (const record of this.records.values()) if (!view || record.view === view) {
+      if (record.closing && await record.closePromise) continue;
+      await this.flush(record);
+    }
+  }
+  flushAll() { return this.flushView(); }
   restore(view) {
     const windows = structuredClone(view.board.windows || []);
     for (const saved of windows) {
@@ -363,6 +386,7 @@ export class WorkspaceWindows {
       if (save && record.doc) { this.app.nocturneEditor.syncDocFromEditor(record.id); this.app.writeLiveDraft(record.doc.id, record.doc.loreId); void this.app.saveDocById(record.doc.id, { silent: true, loreId: record.doc.loreId }); }
       else if (save && record.pending) { void this.flush(record).catch(error => this.app.toast(error.message)); }
       clearTimeout(record.saveTimer); this.app.nocturneEditor.destroy(record.id); this.panes.delete(record.id); this.records.delete(record.id);
+      record.element.remove();
     }
   }
 }

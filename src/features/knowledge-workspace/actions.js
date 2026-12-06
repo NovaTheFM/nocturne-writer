@@ -143,28 +143,52 @@ export class CanvasActions {
   }
 
   copy() {
-    const ids = new Set(); for (const node of selectionRoots(this.board, [...this.selection])) for (const child of [node, ...descendants(this.board, node.id)]) ids.add(child.id);
-    this.controller.clipboard = structuredClone(this.board.nodes.filter(node => ids.has(node.id)));
+    const roots = selectionRoots(this.board, [...this.selection]);
+    if (!roots.length) return;
+    const rootIds = new Set(roots.map(node => node.id)), ids = new Set();
+    for (const node of roots) for (const child of [node, ...descendants(this.board, node.id)]) ids.add(child.id);
+    this.controller.clipboard = structuredClone(this.board.nodes.filter(node => ids.has(node.id))).map(node => {
+      if (!rootIds.has(node.id)) return node;
+      const rect = this.rects.get(node.id);
+      const { freeRect, ...root } = node;
+      return { ...root, parentId: null, x: rect?.worldX ?? node.x, y: rect?.worldY ?? node.y };
+    });
   }
 
-  paste(point) {
-    if (!this.controller.clipboard?.length || this.board.folderId && isPinned(this.board, this.board.folderId)) return;
+  paste(point = this.insertionPoint()) {
+    const clipboard = this.controller.clipboard;
+    if (!clipboard?.length) return;
     this.transact(() => {
-      const temporary = { nodes: structuredClone(this.controller.clipboard) }, roots = selectionRoots(temporary, temporary.nodes.map(node => node.id));
-      const cloned = duplicateNodes(temporary, roots.map(node => node.id), { parentId: this.board.folderId });
-      const ids = new Set(temporary.nodes.filter(node => !this.controller.clipboard.some(original => original.id === node.id)).map(node => node.id));
-      const pasted = temporary.nodes.filter(node => ids.has(node.id)); this.board.nodes.push(...pasted);
-      if (point) { const box = bounds(pasted.filter(node => cloned.includes(node.id))); moveNodes(this.board, cloned, point.x - box.x, point.y - box.y); }
-      this.selection = new Set(cloned);
+      const temporary = { version: this.board.version, nodes: structuredClone(clipboard) };
+      const cloned = new Set(duplicateNodes(temporary, temporary.nodes.filter(node => !node.parentId).map(node => node.id), { offset: 0 }));
+      const pasted = temporary.nodes.slice(clipboard.length), roots = pasted.filter(node => cloned.has(node.id)), box = bounds(roots);
+      const z = this.board.nodes.reduce((highest, node) => Math.max(highest, node.z || 0), 0);
+      for (const node of roots) { node.x += point.x - box.x; node.y += point.y - box.y; node.z += z; }
+      this.board.nodes.push(...pasted);
+      this.selection = cloned;
     });
   }
 
   keydown(event) {
-    if (inputTarget(event.target)) { if (event.key === 'Escape' && event.target.closest('.kw-text-content')) { event.target.blur(); event.stopPropagation(); } return; }
+    if (inputTarget(event.target)) {
+      if (event.key === 'Escape' && event.target.closest('.kw-text-content')) {
+        event.target.blur();
+        this.root.focus({ preventScroll: true });
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      return;
+    }
+    if (event.isComposing || event.defaultPrevented || event.target.closest('button, a')) return;
+    const focusedId = event.target.dataset.kwNode;
     const modifier = event.ctrlKey || event.metaKey;
     let handled = true;
     if (event.code === 'Space') { this.space = true; this.root.classList.add('kw-hand'); }
     else if (event.key === 'Escape') { this.cancelGesture(); this.controller.closeMenu(); this.selection.clear(); this.render(); }
+    else if (focusedId && (event.key === 'ContextMenu' || event.shiftKey && event.key === 'F10')) {
+      const box = event.target.getBoundingClientRect();
+      this.contextMenuAt(box.left, box.top + Math.min(box.height, 36), [focusedId]);
+    }
     else if (modifier && event.code === 'KeyZ') this.action(event.shiftKey ? 'redo' : 'undo', event);
     else if (modifier && event.code === 'KeyY') this.action('redo', event);
     else if (modifier && event.code === 'KeyA') { this.selection = new Set(this.currentNodes().map(node => node.id)); this.render(); }
@@ -175,9 +199,13 @@ export class CanvasActions {
     else if (modifier && event.code === 'KeyF') this.controller.findObject(this);
     else if (event.key === 'Delete' || event.key === 'Backspace') void this.deleteSelection([...this.selection]);
     else if (event.key === 'Home') this.fit();
-    else if (event.key === 'Enter' && this.selection.size === 1) {
-      const node = this.board.nodes.find(item => item.id === [...this.selection][0]);
-      if (node?.kind === 'folder') this.openFolder(node.id); else if (node?.kind === 'reference') this.controller.windows.open(this, node); else if (node?.kind === 'text') this.editText(node);
+    else if (event.key === 'Enter' && (focusedId || this.selection.size === 1)) {
+      const node = this.board.nodes.find(item => item.id === (focusedId || [...this.selection][0]));
+      if (node) {
+        this.selection = new Set([node.id]);
+        this.render();
+        if (node.kind === 'folder') this.toggleFolder(node); else if (node.kind === 'reference') this.controller.windows.open(this, node); else if (node.kind === 'text') this.editText(node);
+      }
     } else if (event.key.startsWith('Arrow') && this.selection.size) {
       const step = event.shiftKey ? 24 : 1, nodes = selectionRoots(this.board, [...this.selection]);
       this.transact(() => {

@@ -191,7 +191,13 @@ try {
     await viewEval((v, id) => { Object.assign(v.board.nodes.find(n => n.id === id), { x: 750, y: 220, width: 560 }); v.render(); }, groupId);
     await node(c).click({ button: 'right' }); await menu('Извлечь из контейнера'); await settle(); await drop(c, groupId, { id: c, label: 'container-drop' }); await drop(b, groupId);
     assert.ok(await viewEval((v, ids) => ids.slice(1).every(id => v.board.nodes.find(n => n.id === id).parentId === ids[0]), [groupId, b, c]));
-    await groupControl('Свободное размещение'); await drag(node(c), 45.5, 51.25); await resize(c, 'e', 33.75);
+    await groupControl('Свободное размещение'); await drag(node(c), 45.5, 51.25);
+    const resizeStates = await viewEval((v, id) => Array.from({ length: 4 }, () => {
+      v.render();
+      return v.elements.get(id).hasAttribute('data-kw-resize-disabled');
+    }), c);
+    assert.deepEqual(resizeStates, [false, false, false, false]);
+    await resize(c, 'e', 33.75);
     assert.equal(await node(groupId).locator(':scope > .kw-presence > .kw-container-surface > .kw-container-scroll').evaluate(e => getComputedStyle(e).overflow), 'visible');
   });
   await step(9, async () => {
@@ -239,8 +245,11 @@ try {
     assert.equal(await viewEval((v, ids) => v.board.nodes.find(n => n.id === ids[0]).width === v.board.nodes.find(n => n.id === ids[1]).width, roots), true); await page.keyboard.press('Control+z'); await settle();
   });
   await step(12, async () => {
+    const initialCamera = await viewEval(v => ({ ...v.view }));
     await node(folderId).locator('[data-kw-action="collapse-folder"]').click(); await settle();
     await page.evaluate(() => { const app = window.nocturneApp; app.state.workspace.mode = 'split'; app.openInPane('secondary', { type: 'kb-tab', kbTab: 'notes' }); });
+    await viewEval((v, id) => v.fit(v.board.nodes.filter(node => node.id === id)), folderId);
+    await settle();
     const source = page.locator('.secondary-pane .note-card'); await source.hover(); const from = await source.boundingBox(), target = await node(folderId).boundingBox();
     await page.mouse.move(from.x + 55, from.y + 80); await page.mouse.down(); await page.mouse.move(from.x + 85, from.y + 105, { steps: 5 }); await page.mouse.move(target.x + 80, target.y + 120, { steps: 24 });
     assert.equal(await page.locator('.sortable-fallback-drag.note-card').count(), 1); await page.waitForTimeout(750); assert.equal(await viewEval((v, id) => v.board.nodes.find(n => n.id === id).expanded, folderId), false);
@@ -252,6 +261,11 @@ try {
     assert.equal(await viewEval((v, id) => v.board.nodes.find(n => n.id === id).parentId, linked), folderId);
     assert.equal(await page.evaluate(() => window.nocturneApp.state.lore.notes[0].id), 'journey-note');
     await page.locator('.secondary-pane [data-action="close-secondary-pane"]').click(); await page.waitForFunction(() => document.body.classList.contains('kw-immersive'));
+    await page.waitForFunction(() => {
+      const v = [...window.nocturneApp.knowledgeWorkspace.views.values()][0];
+      return v.viewportSize.width === v.viewport.clientWidth;
+    });
+    await viewEval((v, camera) => { v.view = camera; v.changed(); v.render(); }, initialCamera);
   });
   await step(13, async () => {
     const documentNode = await viewEval((v, id) => v.board.nodes.find(n => n.ref?.id === id).id, docId);
@@ -402,7 +416,26 @@ try {
   await step(19, async () => {
     await page.locator('[data-kw-action="exit"]').click(); await page.waitForFunction(() => !document.querySelector('.kw-mode-transition') && document.querySelector('#kb-modal.active')); await page.locator('#kb-modal [data-kw-new]').click(); await page.locator('.kw-prompt input').fill('Spatial alignment'); await page.locator('.kw-prompt [type="submit"]').click(); await page.locator('.knowledge-workspace').waitFor(); await settle();
     const [left, right] = await viewEval(v => [v.addNode('group', { width: 360, manualHeight: true, expandedHeight: 300 }, { x: 80, y: 150 }).id, v.addNode('group', { width: 360, manualHeight: true, expandedHeight: 300 }, { x: 760, y: 150 }).id]); await settle(); await toggle('magnet', true);
-    await drag(node(left).locator('.kw-container-head'), 306, 8, 200, async () => { const state = await viewEval((v, id) => ({ drag: v.overrides.get(id), preview: v.gesture.magnetPreview }), left); assert.equal(state.drag.x, 386); assert.equal(state.drag.y, 158); assert.equal(state.preview.x, 376); assert.equal(state.preview.y, 150); await page.screenshot({ path: join(output, 'group-magnet.png') }); });
+    await viewEval(async v => {
+      const animations = [];
+      for (let surface = v.root; surface; surface = surface.parentElement) {
+        animations.push(...surface.getAnimations().filter(animation => Number.isFinite(animation.effect.getComputedTiming().endTime)));
+      }
+      await Promise.allSettled(animations.map(animation => animation.finished));
+    });
+    await drag(node(left).locator('.kw-container-head'), 306, 8, 200, async () => {
+      const state = await viewEval((v, id) => ({
+        drag: v.overrides.get(id), preview: v.gesture.magnetPreview,
+        start: v.gesture.start, input: v.gesture.input, base: v.gesture.base.get(id),
+        camera: v.view, viewport: v.viewport.getBoundingClientRect().toJSON(),
+        scroll: { stage: v.root.closest('.workspace-stage').scrollLeft, document: window.scrollX },
+      }), left);
+      assert.equal(state.drag.x, 386, JSON.stringify(state));
+      assert.equal(state.drag.y, 158);
+      assert.equal(state.preview.x, 376);
+      assert.equal(state.preview.y, 150);
+      await page.screenshot({ path: join(output, 'group-magnet.png') });
+    });
     assert.deepEqual(await viewEval((v, id) => { const n = v.board.nodes.find(n => n.id === id); return [n.x, n.y, n.width, n.expandedHeight]; }, left), [376, 150, 360, 300]);
     await viewEval((v, id) => { v.board.nodes.find(n => n.id === id).width = 420; v.changed(); v.render(); }, right);
     const handle = await node(left).locator(':scope > [data-kw-resize="e"]').boundingBox(), x = handle.x + 3, y = handle.y + 35; await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 58, y, { steps: 12 }); await page.waitForFunction(() => [...window.nocturneApp.knowledgeWorkspace.views.values()][0].gesture?.sizeX.phase === 'held');

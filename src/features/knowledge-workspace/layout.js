@@ -1,4 +1,4 @@
-import { indexNodes, ancestors, canArrange, canTransform } from './model.js';
+import { indexNodes, nodeStates, ancestors, canArrange, canTransform } from './model.js';
 
 export const CONTAINER_PADDING = 20;
 export const CONTAINER_HEADER = 64;
@@ -19,7 +19,7 @@ export function sortSections(items, compare) {
   flush(); return result;
 }
 
-export function containerLayout(board, { textSize = node => node, overrides = new Map(), preview = null, moving = new Set(), scroll = new Map(), titleFor = node => node.title || node.text || '' } = {}) {
+export function containerLayout(board, { textSize = node => node, overrides = new Map(), preview = null, moving = new Set(), scroll = new Map(), titleFor = node => node.title || node.text || '', states = nodeStates(board) } = {}) {
   const byId = indexNodes(board), rects = new Map(), children = new Map();
   for (const node of board.nodes) {
     if (!children.has(node.parentId || null)) children.set(node.parentId || null, []);
@@ -27,7 +27,7 @@ export function containerLayout(board, { textSize = node => node, overrides = ne
   }
   for (const [parentId, list] of children) {
     list.sort((a, b) => (a.order || 0) - (b.order || 0));
-    const sorted = byId.get(parentId)?.autoSort && canTransform(board, parentId) ? sortSections(list, (a, b) => titleFor(a).localeCompare(titleFor(b))) : list;
+    const sorted = byId.get(parentId)?.autoSort && states.get(parentId)?.canTransform ? sortSections(list, (a, b) => titleFor(a).localeCompare(titleFor(b))) : list;
     children.set(parentId, sorted.filter(node => !moving.has(node.id)));
   }
   if (preview && !isFreeGroup(byId.get(preview.parentId)) && isExpanded(byId.get(preview.parentId))) {

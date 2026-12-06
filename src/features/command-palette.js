@@ -179,6 +179,7 @@ export class CommandPalette {
     const app = this.app;
     const doc = app.getFocusedDoc?.();
     const timeline = app.state.lore.timeline || [];
+    const workspace = app.knowledgeWorkspace;
     const base = [
       ...[
         ['export-book', t('Экспорт книги'), t('Выбранные главы в одном DOCX'), 'bx-book-open', () => app.openBookExport()],
@@ -270,6 +271,13 @@ export class CommandPalette {
         aliases: ['subtimeline', t('сабтаймлайн'), item.title],
         run: () => { if (app.isMobileLayout?.()) app.switchMobileTab?.('lore'); else app.openKb('timeline'); app.openSubtimeline(item.id); },
       }));
-    return [...base, ...docs, ...characters, ...locations, ...events, ...subtimelines];
+    const workspaces = workspace ? [
+      { id: 'workspace-library', title: t('Рабочие области'), icon: 'bx-shape-circle', run: () => workspace.showLibrary() },
+      { id: 'workspace-create', title: t('Создать область'), icon: 'bx-plus', run: () => workspace.create() },
+      ...workspace.repository.list().filter(board => !board.locked && !workspace.deletingBoards.has(board.id)).map(board => ({
+        id: board.id, title: board.title, subtitle: t('Рабочая область'), icon: 'bx-shape-circle', run: () => workspace.openBoard(board.id),
+      })),
+    ].map(command => ({ ...command, category: t('Рабочие области'), aliases: ['workspace', 'canvas', t('Холст')] })) : [];
+    return [...base, ...workspaces, ...docs, ...characters, ...locations, ...events, ...subtimelines];
   }
 }

@@ -1,6 +1,6 @@
 import { t } from '../../core/i18n.js';
 import { escapeHtml as esc } from '../../core/utils.js';
-import { camera, screenToWorld, zoomAt, fitCamera, createNode, ancestors, isPinned, canTransform, canArrange, selectionRoots, removeNodes } from './model.js';
+import { camera, screenToWorld, zoomAt, fitCamera, createNode, ancestors, indexNodes, nodeStates, isPinned, canTransform, canArrange, selectionRoots, removeNodes } from './model.js';
 import { WorkspaceCamera, MagneticAxis, ResizeMagnetAxis, PositionMagnet, geometryTargets } from './camera.js';
 import { containerLayout, orderedChildren, isContainer, isExpanded, isFreeGroup, insertionIndex, placeInContainer, CONTAINER_PADDING, CONTAINER_HEADER, CONTAINER_GAP, CONTAINER_BORDER } from './layout.js';
 import { WorkspaceMotion, WORKSPACE_MOTION, resizeHandles, smoothScroll, cancelSmoothScroll } from './motion.js';
@@ -12,41 +12,92 @@ const inputTarget = target => target.closest('input, textarea, select, [contente
 export class KnowledgeCanvas extends CanvasActions {
   constructor(controller, root, board) {
     super(); Object.assign(this, { controller, app: controller.app, root, board });
-    this.selection = new Set(); this.history = controller.historyFor(board.id); this.elements = new Map(); this.overrides = new Map(); this.scrollOffsets = new Map(); this.measureCache = new Map(); this.deleting = new Set();
+    this.selection = new Set(); this.history = controller.historyFor(board.id); this.elements = new Map(); this.overrides = new Map(); this.restoreScrollOffsets(); this.scrollTargets = new WeakMap(); this.measureCache = new Map(); this.deleting = new Set();
     this.abort = new AbortController(); this.pointers = new Map(); this.motion = new WorkspaceMotion(this.app);
     root.tabIndex = 0; root.setAttribute('aria-label', t('Рабочая область'));
     root.innerHTML = `<div class="kw-viewport" tabindex="0" aria-label="${esc(t('Холст'))}"><div class="kw-world"></div><div class="kw-marquee" hidden></div><div class="kw-empty"><i class="bx bx-shape-circle"></i><h2>${esc(t('Место для ваших идей'))}</h2><p>${esc(t('Добавляйте материалы, собирайте их в группы и находите новые связи.'))}</p>${button('add', 'bx-plus', 'Добавить материал', 'Добавить материал')}</div></div>
-      <div class="kw-topbar"><div class="kw-navigation">${button('exit', 'bx-arrow-back', 'Вернуться в базу знаний')}<button class="kw-board-switch" data-kw-action="manager"><span></span><i class="bx bx-chevron-down"></i></button></div><div class="kw-top-actions">${button('add', 'bx-plus', 'Добавить материал', 'Добавить')}${button('create', 'bx-shape-square', 'Создать на холсте')}${button('area-menu', 'bx-dots-horizontal-rounded', 'Действия рабочей области')}</div></div>
-      <div class="kw-bottom"><div class="kw-status" role="status" aria-live="polite"></div><div class="kw-camera-tools">${button('undo', 'bx-undo', 'Отменить действие')}${button('redo', 'bx-redo', 'Повторить действие')}<span class="kw-tool-divider"></span>${button('grid', 'bx-dots-horizontal', 'Точечная сетка')}${button('align', 'bx-grid', 'Выравнивание')}${button('magnet', 'bx-magnet', 'Магнит')}<span class="kw-tool-divider"></span>${button('zoom-out', 'bx-minus', 'Уменьшить масштаб')}<button class="kw-zoom" data-kw-action="reset-zoom">100%</button>${button('zoom-in', 'bx-plus', 'Увеличить масштаб')}${button('fit', 'bx-focus', 'Показать всё')}${button('search', 'bx-search', 'Найти объект')}</div></div><div class="kw-window-layer"></div>`;
+      <div class="kw-topbar"><div class="kw-navigation">${button('exit', 'bx-arrow-back', 'Вернуться в базу знаний')}<button type="button" class="kw-board-switch" data-kw-action="manager" aria-haspopup="dialog"><span></span><i class="bx bx-chevron-down" aria-hidden="true"></i></button></div><div class="kw-top-actions" role="group" aria-label="${esc(t('Действия рабочей области'))}">${button('add', 'bx-plus', 'Добавить материал', 'Добавить')}${button('create', 'bx-shape-square', 'Создать на холсте')}${button('search', 'bx-search', 'Найти объект')}${button('area-menu', 'bx-dots-horizontal-rounded', 'Действия рабочей области')}</div></div>
+      <div class="kw-bottom"><div class="kw-status" role="status" aria-live="polite"></div><div class="kw-camera-tools" role="group" aria-label="${esc(t('Управление холстом'))}">${button('undo', 'bx-undo', 'Отменить действие')}${button('redo', 'bx-redo', 'Повторить действие')}<span class="kw-tool-divider" aria-hidden="true"></span>${button('grid', 'bx-dots-horizontal', 'Точечная сетка')}${button('align', 'bx-grid', 'Выравнивание')}${button('magnet', 'bx-magnet', 'Магнит')}<span class="kw-tool-divider" aria-hidden="true"></span>${button('zoom-out', 'bx-minus', 'Уменьшить масштаб')}<button type="button" class="kw-zoom" data-kw-action="reset-zoom" title="${esc(t('Сбросить масштаб'))}">100%</button>${button('zoom-in', 'bx-plus', 'Увеличить масштаб')}${button('fit', 'bx-target-lock', 'Показать всё')}</div></div><div class="kw-window-layer"></div>`;
     this.viewport = root.querySelector('.kw-viewport'); this.world = root.querySelector('.kw-world'); this.marquee = root.querySelector('.kw-marquee');
-    this.camera = new WorkspaceCamera(board.camera, { settings: () => this.app.state.settings, reduced: () => this.app.shouldReduceSurfaceMotion(), frame: value => this.applyCamera(value), settled: value => { this.board.camera = { ...value }; this.changed(); } });
+    this.camera = new WorkspaceCamera(board.camera, {
+      settings: () => this.app.state.settings, reduced: () => this.app.shouldReduceSurfaceMotion(),
+      frame: value => this.applyCamera(value),
+      settled: value => {
+        if (Object.keys(value).some(key => value[key] !== this.board.camera[key])) {
+          this.board.camera = { ...value };
+          this.controller.repository.changed(this.board.id);
+        }
+        this.interaction(false, this.camera);
+        this.scheduleCull();
+      },
+    });
     this.measurer = document.createElement('div'); this.measurer.className = 'kw-text-measure'; document.body.append(this.measurer);
     const options = { signal: this.abort.signal };
     for (const [event, method] of [['click', 'click'], ['contextmenu', 'contextMenu'], ['keydown', 'keydown']]) root.addEventListener(event, value => this[method](value), options);
-    root.addEventListener('keyup', event => { if (event.code === 'Space') { this.space = false; root.classList.remove('kw-hand'); } }, options);
+    root.addEventListener('focusin', event => {
+      const id = event.target.dataset.kwNode;
+      if (id && !this.selection.has(id)) {
+        this.selection = new Set([id]);
+        this.render();
+      }
+    }, options);
+    const releaseHand = () => { this.space = false; root.classList.remove('kw-hand'); };
+    document.addEventListener('keyup', event => { if (event.code === 'Space') releaseHand(); }, options);
+    window.addEventListener('blur', () => { releaseHand(); this.cancelGesture(); }, options);
     for (const [event, method] of [['pointerdown', 'pointerDown'], ['pointermove', 'pointerMove'], ['pointerup', 'pointerUp']]) this.viewport.addEventListener(event, value => this[method](value), options);
-    this.viewport.addEventListener('pointercancel', () => this.cancelGesture(), options);
+    this.viewport.addEventListener('pointercancel', event => { if (this.pointers.has(event.pointerId)) this.cancelGesture(); }, options);
     this.viewport.addEventListener('lostpointercapture', event => { if (this.gesture?.pointerId === event.pointerId) this.cancelGesture(); }, options);
     this.viewport.addEventListener('auxclick', event => { if (event.button === 1) event.preventDefault(); }, options);
     this.viewport.addEventListener('wheel', event => this.wheel(event), { ...options, passive: false });
-    this.resize = new ResizeObserver(() => { this.schedule(); controller.windows.reflow(this); }); this.resize.observe(this.viewport);
+    this.viewportSize = { width: this.viewport.clientWidth, height: this.viewport.clientHeight };
+    this.resize = new ResizeObserver(() => {
+      const width = this.viewport.clientWidth, height = this.viewport.clientHeight;
+      if (width && height) {
+        const previous = this.viewportSize;
+        this.viewportSize = { width, height };
+        if (!this.gesture && previous.width && previous.height && (width !== previous.width || height !== previous.height)) {
+          this.camera.reframe((width - previous.width) / 2, (height - previous.height) / 2);
+        }
+      }
+      this.schedule();
+      controller.windows.reflow(this);
+    });
+    this.resize.observe(this.viewport);
     document.fonts.addEventListener('loadingdone', () => { this.measureCache.clear(); this.schedule(); }, options);
-    document.fonts.ready.then(() => { if (root.isConnected) { this.measureCache.clear(); this.render(); } });
+    document.fonts.ready.then(() => { if (!this.abort.signal.aborted && root.isConnected) { this.measureCache.clear(); this.render(); } });
     this.render(); controller.windows.restore(this);
   }
   get view() { return this.camera.current; }
   set view(value) { this.camera.set(value); this.board.camera = camera(value); }
   point(event) { const rect = this.viewport.getBoundingClientRect(); return { x: event.clientX - rect.left, y: event.clientY - rect.top }; }
   worldPoint(event) { return screenToWorld(this.point(event), this.view); }
-  currentNodes() { return this.board.nodes.filter(node => this.rects?.has(node.id)); }
+  insertionPoint() { return screenToWorld({ x: this.viewport.clientWidth / 2 - 100, y: this.viewport.clientHeight / 2 - 60 }, this.view); }
+  currentNodes() { return this.board.nodes.filter(node => this.rects?.has(node.id) && !this.rects.get(node.id).miniature); }
+  interaction(active, owner = this) {
+    if (this.controller.repository.setInteracting(this.board.id, owner, active)) void this.controller.reload().catch(error => this.app.toast(error.message));
+  }
+  restoreScrollOffsets() {
+    this.scrollOffsets = new Map(this.board.nodes.flatMap(node => {
+      const offset = this.board.folderViews?.[node.id];
+      return node.kind === 'folder' && Number.isFinite(offset?.y) ? [[node.id, { x: 0, y: Math.max(0, offset.y) }]] : [];
+    }));
+  }
   changed() { this.controller.repository.changed(this.board.id); this.controller.refresh(this.board.id, this); }
   transact(operation, { containerId = null, origins = new Map() } = {}) {
     const before = this.motion.capture(this.elements), snapshot = this.history.snapshot(this.board); operation();
     if (this.history.record(snapshot, this.board)) this.changed();
     this.render(); this.motion.layout(before, this.elements, { containerId, origins });
-    for (const node of this.board.nodes) if (!snapshot.some(previous => previous.id === node.id)) { const element = this.elements.get(node.id); if (element && !origins.has(node.id)) this.motion.enter(element); }
+    const previousIds = new Set(snapshot.map(node => node.id));
+    for (const node of this.board.nodes) if (!previousIds.has(node.id)) { const element = this.elements.get(node.id); if (element && !origins.has(node.id)) this.motion.enter(element); }
   }
-  schedule() { if (!this.raf) this.raf = requestAnimationFrame(() => { this.raf = null; this.render(); }); }
+  schedule() { this.layoutPending = true; this.scheduleCull(); }
+  scheduleCull() {
+    if (!this.raf && !this.abort.signal.aborted) this.raf = requestAnimationFrame(() => {
+      this.raf = null;
+      if (this.layoutPending) this.render();
+      else if (!this.exiting) this.renderVisible({ reuse: true });
+    });
+  }
   textSize(node, available = null) {
     const style = ['heading', 'caption'].includes(node.textStyle) ? node.textStyle : 'body', fixed = Number.isFinite(node.wrapWidth) && node.wrapWidth > 0, width = Math.max(24, Math.min(available || Infinity, fixed ? node.wrapWidth : 420)), fontSize = Number.isFinite(node.fontSize) ? Math.max(8, Math.min(128, node.fontSize)) : null, key = `${style}\0${width}\0${fixed}\0${fontSize}\0${node.textHeight || 0}\0${node.text}\0${this.app.state.settings.uiFontFamily}`;
     if (this.measureCache.has(key)) return this.measureCache.get(key);
@@ -56,11 +107,15 @@ export class KnowledgeCanvas extends CanvasActions {
   }
   applyCamera(view) {
     this.freezeHover(!!this.camera.moving || ['pan', 'pinch'].includes(this.gesture?.type));
+    const key = `${view.x},${view.y},${view.zoom},${this.board.gridSize}`;
+    if (this.cameraStyle === key) return;
+    this.cameraStyle = key;
+    if (this.camera.moving) this.interaction(true, this.camera);
     this.root.dataset.zoom = String(view.zoom); this.world.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.zoom})`;
     let size = this.board.gridSize * view.zoom; while (size < 12) size *= 4;
     for (const [key, value] of [['size', size], ['x', view.x], ['y', view.y]]) this.viewport.style.setProperty(`--kw-grid-${key}`, `${value}px`);
     this.root.querySelector('.kw-zoom').textContent = `${Math.round(view.zoom * 100)}%`;
-    if (!this.gesture && performance.now() - (this.lastCull || 0) > 70) this.schedule();
+    if ((!this.gesture || ['pan', 'pinch'].includes(this.gesture.type)) && performance.now() - (this.lastCull || 0) > 35) this.scheduleCull();
   }
   freezeHover(moving) {
     if (moving === !!this.frozenHover) return;
@@ -72,34 +127,52 @@ export class KnowledgeCanvas extends CanvasActions {
   }
   render() {
     if (this.exiting) return;
-    this.lastCull = performance.now();
-    this.rects = this.layout();
+    this.layoutPending = false;
+    this.byId = indexNodes(this.board);
+    this.nodeStates = nodeStates(this.board);
+    this.rects = this.layout({ states: this.nodeStates });
     this.applyCamera(this.view); this.viewport.classList.toggle('kw-grid-visible', this.board.grid);
-    const byId = new Map(this.board.nodes.map(node => [node.id, node])), visible = new Set(), zoom = this.view.zoom;
-    this.selection = new Set([...this.selection].filter(id => byId.has(id)));
+    this.selection = new Set([...this.selection].filter(id => this.byId.has(id)));
+    this.renderVisible();
+    this.root.querySelector('.kw-empty').hidden = this.board.nodes.length > 0; this.root.querySelector('.kw-board-switch span').textContent = this.board.title;
+    for (const key of ['grid', 'align', 'magnet']) this.root.querySelector(`[data-kw-action="${key}"]`).setAttribute('aria-pressed', String(this.board[key]));
+    this.root.querySelector('[data-kw-action="undo"]').disabled = !this.history.undoStack.length; this.root.querySelector('[data-kw-action="redo"]').disabled = !this.history.redoStack.length; this.status();
+  }
+  renderVisible({ reuse = false } = {}) {
+    this.lastCull = performance.now();
+    const visible = new Set(), folders = [], zoom = this.view.zoom, width = this.viewport.clientWidth, height = this.viewport.clientHeight;
     for (const [id, geometry] of this.rects) {
-      if (id.startsWith('__slot')) continue;
-      const node = byId.get(id); if (!node) continue;
+      const node = this.byId.get(id); if (!node) continue;
+      if (geometry.miniHidden && !this.elements.has(id)) continue;
       const x = geometry.worldX * zoom + this.view.x, y = geometry.worldY * zoom + this.view.y;
-      if (x > this.viewport.clientWidth + 260 || y > this.viewport.clientHeight + 260 || x + geometry.width * zoom < -260 || y + geometry.height * zoom < -260 || geometry.parentId && !visible.has(geometry.parentId)) continue;
+      if (x > width + 260 || y > height + 260 || x + geometry.width * zoom < -260 || y + geometry.height * zoom < -260 || geometry.parentId && !visible.has(geometry.parentId)) continue;
       visible.add(id); let element = this.elements.get(id);
+      if (reuse && element && !element.hidden) continue;
       if (!element) { element = this.createElement(node); this.elements.set(id, element); }
       element.hidden = false;
       const parent = geometry.parentId ? this.elements.get(geometry.parentId)?.querySelector('.kw-container-content') : this.world;
       if (parent && element.parentElement !== parent) parent.append(element);
       this.updateElement(element, node, geometry);
+      if (geometry.scrollable) folders.push([id, element.querySelector('.kw-container-scroll')]);
     }
     for (const [id, element] of this.elements) if (!visible.has(id) && !element.contains(document.activeElement)) {
-      const folded = ancestors(this.board, id).some(parent => parent.kind === 'folder' && !isExpanded(parent));
-      if (folded && element.isConnected) { element.hidden = true; continue; }
+      if (this.nodeStates.get(id)?.folded && element.isConnected) { element.hidden = true; continue; }
       this.motion.cancel(element); element.remove(); this.elements.delete(id);
     }
-    this.root.querySelector('.kw-empty').hidden = this.board.nodes.length > 0; this.root.querySelector('.kw-board-switch span').textContent = this.board.title;
-    for (const key of ['grid', 'align', 'magnet']) this.root.querySelector(`[data-kw-action="${key}"]`).setAttribute('aria-pressed', String(this.board[key]));
-    this.root.querySelector('[data-kw-action="undo"]').disabled = !this.history.undoStack.length; this.root.querySelector('[data-kw-action="redo"]').disabled = !this.history.redoStack.length; this.status();
+    for (const [id, scroll] of folders) {
+      const offset = this.scrollOffsets.get(id)?.y || 0;
+      if (Math.abs(scroll.scrollTop - offset) > 1) {
+        this.scrollTargets.set(scroll, offset);
+        scroll.scrollTo({ top: offset, behavior: 'instant' });
+      }
+    }
+    if (this.pendingFocus && !this.camera.moving) {
+      const target = this.elements.get(this.pendingFocus);
+      if (target && !target.inert) { this.pendingFocus = null; target.focus({ preventScroll: true }); }
+    }
   }
-  layout({ preview = this.gesture?.preview || this.externalPreview, overrides = this.overrides } = {}) {
-    const rects = containerLayout(this.board, { textSize: (node, width) => this.textSize(node, width), overrides, preview, moving: new Set(this.gesture?.moving || []), scroll: this.scrollOffsets, titleFor: node => this.controller.entities.resolve(node.ref)?.title || node.title || node.text || '' });
+  layout({ preview = this.gesture?.preview || this.externalPreview, overrides = this.overrides, states } = {}) {
+    const rects = containerLayout(this.board, { textSize: (node, width) => this.textSize(node, width), overrides, preview, moving: new Set(this.gesture?.moving || []), scroll: this.scrollOffsets, titleFor: node => this.controller.entities.resolve(node.ref)?.title || node.title || node.text || '', states });
     if (this.gesture?.type === 'move') for (const id of this.gesture.moving) {
       const source = this.gesture.targets.get(id), position = rects.get(id); if (!source?.children.length || !position) continue;
       const dx = position.worldX - source.worldX, dy = position.worldY - source.worldY;
@@ -112,9 +185,26 @@ export class KnowledgeCanvas extends CanvasActions {
     const element = document.createElement('article'); element.dataset.kwNode = node.id; element.tabIndex = 0;
     if (isContainer(node)) {
       element.innerHTML = `<div class="kw-presence"><div class="kw-object-surface kw-container-surface"><header class="kw-container-head"><i class="bx ${node.kind === 'folder' ? 'bx-folder' : 'bx-collection'}"></i><div><strong></strong><small></small></div><span class="kw-container-pin"></span>${node.kind === 'folder' ? button('collapse-folder', 'bx-collapse-alt', 'Свернуть папку') : ''}${button('node-menu', 'bx-dots-horizontal-rounded', 'Действия объекта')}</header><div class="kw-folder-preview"></div><div class="kw-container-scroll"><div class="kw-container-content"></div></div></div></div>${resizeHandles()}`;
-      const scroll = element.querySelector('.kw-container-scroll'); scroll.addEventListener('scroll', () => { this.scrollOffsets.set(node.id, { x: scroll.scrollLeft, y: scroll.scrollTop }); this.schedule(); }, { passive: true });
-      scroll.addEventListener('wheel', event => { if (element.hasAttribute('data-kw-scrollable')) { if (event.ctrlKey || event.metaKey) event.preventDefault(); else smoothScroll(event, scroll, this.app); } }, { passive: false });
-      scroll.addEventListener('pointerdown', () => cancelSmoothScroll(scroll), { passive: true });
+      const scroll = element.querySelector('.kw-container-scroll');
+      scroll.addEventListener('scroll', () => {
+        if (!element.hasAttribute('data-kw-scrollable')) return;
+        if (this.scrollTargets.has(scroll)) {
+          const target = this.scrollTargets.get(scroll);
+          if (Math.abs(scroll.scrollTop - target) <= 1) this.scrollTargets.delete(scroll);
+          return;
+        }
+        this.setFolderScroll(node.id, scroll.scrollTop);
+      }, { passive: true });
+      scroll.addEventListener('wheel', event => {
+        if (element.hasAttribute('data-kw-scrollable') && !event.ctrlKey && !event.metaKey) {
+          this.scrollTargets.delete(scroll);
+          smoothScroll(event, scroll, this.app);
+        }
+      }, { passive: false });
+      scroll.addEventListener('pointerdown', () => {
+        this.scrollTargets.delete(scroll);
+        cancelSmoothScroll(scroll);
+      }, { passive: true });
     } else if (node.kind === 'text') {
       element.innerHTML = `<div class="kw-presence"><i class="bx bx-text kw-text-symbol" aria-hidden="true"></i><div class="kw-text-content" contenteditable="false" role="textbox" aria-label="${esc(t('Текст на холсте'))}"></div></div>${resizeHandles()}`;
       element.addEventListener('input', event => this.textInput(node.id, event)); element.addEventListener('paste', event => { if (event.target.isContentEditable) { event.preventDefault(); document.execCommand('insertText', false, event.clipboardData.getData('text/plain')); } });
@@ -122,29 +212,32 @@ export class KnowledgeCanvas extends CanvasActions {
     return element;
   }
   updateElement(element, node, geometry) {
-    const pinned = isPinned(this.board, node.id), moving = this.gesture?.moving?.includes(node.id), selected = this.selection.has(node.id);
-    const pressed = this.gesture?.type === 'move' && this.selection.has(node.id) && canTransform(this.board, node.id);
+    const { pinned, canTransform: transformable } = this.nodeStates.get(node.id);
+    const moving = this.gesture?.moving?.includes(node.id), selected = this.selection.has(node.id);
+    const pressed = this.gesture?.type === 'move' && selected && transformable;
     element.className = `kw-node kw-${node.kind}${selected ? ' kw-selected' : ''}${pinned ? ' kw-pinned' : ''}${pressed ? ' kw-pressed' : ''}${moving ? ' kw-dragging' : ''}${this.deleting.has(node.id) ? ' kw-deleting' : ''}${geometry.expanded ? ' kw-expanded' : ''}${(this.gesture?.preview || this.externalPreview)?.parentId === node.id ? ' kw-drop-target' : ''}`;
     element.style.transform = `translate(${geometry.x}px,${geometry.y}px) scale(${geometry.displayScale || 1})`; element.style.width = `${geometry.width}px`; element.style.height = `${geometry.height}px`; element.style.setProperty('--kw-radius', `${Math.min(20, geometry.width / 5, geometry.height / 5)}px`);
     element.style.setProperty('--kw-content-width', `${geometry.sourceWidth || geometry.width}px`);
     element.toggleAttribute('data-kw-miniature', !!geometry.miniature); if (geometry.miniature) element.dataset.kwMini = node.id; else delete element.dataset.kwMini;
+    element.inert = !!geometry.miniature;
     if (geometry.miniature) {
       const sourceRadius = node.kind === 'text' ? 3 : node.kind === 'reference' ? parseFloat(getComputedStyle(this.root).getPropertyValue(node.ref?.type === 'locations' || node.ref?.type === 'timeline' ? '--radius-md' : '--radius-lg')) || 20 : 20;
       element.style.setProperty('--kw-compact-radius', `${sourceRadius * geometry.width / geometry.sourceWidth}px`);
     }
     element.style.opacity = geometry.miniHidden ? '0' : '1';
-    element.style.zIndex = String(moving || pressed ? 10000 : 100 + (node.z || 1)); element.setAttribute('aria-selected', String(selected));
+    element.style.zIndex = String(moving || pressed ? 10000 : 100 + (node.z || 1));
     element.toggleAttribute('data-kw-contained', !!geometry.parentId);
-    element.toggleAttribute('data-kw-transform-locked', !canTransform(this.board, node.id));
-    const parent = this.board.nodes.find(item => item.id === node.parentId);
-    element.toggleAttribute('data-kw-resize-disabled', !!parent && (parent.kind === 'folder' || parent.allowChildResize === false || geometry.separator));
+    element.toggleAttribute('data-kw-transform-locked', !transformable);
+    const parent = this.byId.get(node.parentId);
+    element.toggleAttribute('data-kw-resize-disabled', !!parent && (parent.kind === 'folder' || parent.allowChildResize === false || !!geometry.separator));
     element.toggleAttribute('data-kw-ordered-child', !!parent && !isFreeGroup(parent));
     element.toggleAttribute('data-kw-separator', !!geometry.separator);
     if (isContainer(node)) {
-      const children = orderedChildren(this.board, node.id);
       element.querySelector('.kw-container-head strong').textContent = node.title; element.querySelector('.kw-container-head small').textContent = node.text || '';
-      element.querySelector('.kw-container-pin').innerHTML = pinned || !canTransform(this.board, node.id) ? '<i class="bx bx-pin"></i>' : '';
-      const preview = element.querySelector('.kw-folder-preview'), html = children.some(child => child.kind !== 'text') ? '' : '<i class="bx bx-folder-open kw-folder-empty-icon"></i>';
+      element.setAttribute('aria-label', node.title);
+      const pin = element.querySelector('.kw-container-pin'); pin.hidden = transformable;
+      if (!pin.firstChild) pin.innerHTML = '<i class="bx bx-pin" aria-hidden="true"></i>';
+      const preview = element.querySelector('.kw-folder-preview'), html = geometry.children.some(child => this.byId.get(child.id)?.kind !== 'text') ? '' : '<i class="bx bx-folder-open kw-folder-empty-icon" aria-hidden="true"></i>';
       if (preview.__html !== html) { preview.innerHTML = html; preview.__html = html; }
       element.querySelector('.kw-container-content').style.height = `${geometry.contentHeight}px`;
       element.querySelector('.kw-container-content').style.width = `${geometry.contentWidth}px`;
@@ -179,8 +272,14 @@ export class KnowledgeCanvas extends CanvasActions {
     }
   }
   status() {
-    const status = this.controller.statuses.get(this.board.id), element = this.root.querySelector('.kw-status'), label = status?.state === 'error' ? t('Не сохранено — повторить') : this.controller.repository.dirty(this.board.id) || this.camera.raf || this.deleting.size ? t('Сохраняем…') : t('Сохранено');
-    const html = `<button data-kw-action="retry" class="kw-save ${status?.state === 'error' ? 'kw-save-error' : ''}" title="${esc(status?.error?.message || label)}"><i class="bx ${status?.state === 'error' ? 'bx-error-circle' : 'bx-check-circle'}"></i>${esc(label)}</button>${this.selection.size ? `<span>${this.selection.size} · ${esc(t('Выбрано'))}</span>` : ''}`; if (element.innerHTML !== html) element.innerHTML = html;
+    const status = this.controller.statuses.get(this.board.id), element = this.root.querySelector('.kw-status');
+    const saving = this.controller.repository.dirty(this.board.id) || this.camera.moving || this.deleting.size;
+    const label = saving ? t('Сохраняем…') : t('Сохранено');
+    const state = status?.state === 'error'
+      ? `<button type="button" data-kw-action="retry" class="kw-save kw-save-error" title="${esc(status.error?.message || '')}"><i class="bx bx-error-circle" aria-hidden="true"></i>${esc(t('Не сохранено — повторить'))}</button>`
+      : `<span class="kw-save"><i class="bx ${saving ? 'bx-time-five' : 'bx-check-circle'}" aria-hidden="true"></i>${esc(label)}</span>`;
+    const html = state + (this.selection.size ? `<span>${esc(t('Выбрано'))} ${this.selection.size}</span>` : '');
+    if (element.innerHTML !== html) element.innerHTML = html;
   }
   click(event) { if (event.target.closest('.knowledge-window')) return; const anchor = event.target.closest('[data-kw-action]'); if (anchor) { event.stopPropagation(); void this.action(anchor.dataset.kwAction, event, anchor).catch(error => this.app.toast(error.message)); } else if (event.target.closest('[data-kw-node]') || Date.now() < (this.suppressClick || 0)) event.stopPropagation(); }
   async action(action, event, anchor) {
@@ -203,6 +302,55 @@ export class KnowledgeCanvas extends CanvasActions {
     else if (action === 'retry') { try { await this.controller.retrySave(this); } catch (error) { this.app.toast(error.message); } }
   }
   fit(nodes = this.board.nodes.filter(node => !node.parentId)) { this.camera.to(fitCamera(nodes.map(node => { const rect = this.rects.get(node.id); return rect ? { x: rect.worldX, y: rect.worldY, width: rect.width, height: rect.height } : node; }), this.viewport.clientWidth, this.viewport.clientHeight)); }
+  setFolderScroll(id, y) {
+    if (Math.abs((this.scrollOffsets.get(id)?.y || 0) - y) <= .5) return false;
+    const offset = { x: 0, y };
+    this.scrollOffsets.set(id, offset);
+    this.board.folderViews[id] = offset;
+    this.controller.repository.changed(this.board.id);
+    this.schedule();
+    return true;
+  }
+
+  async focusObject(id, { expand = false } = {}) {
+    const node = this.board.nodes.find(item => item.id === id);
+    if (!node || !this.root.isConnected) return;
+    this.cancelGesture();
+    const reveal = this.revealRequest = {};
+    this.root.focus({ preventScroll: true });
+    this.selection = new Set([id]);
+    const parents = ancestors(this.board, id).filter(parent => parent.kind === 'folder');
+    if (expand && parents.some(parent => !parent.expanded)) {
+      const before = this.motion.capture(this.elements);
+      for (const parent of parents) parent.expanded = true;
+      this.changed();
+      this.render();
+      this.motion.layout(before, this.elements);
+      const animations = parents.map(parent => this.motion.active.get(this.elements.get(parent.id))).filter(Boolean);
+      await Promise.allSettled(animations.map(animation => animation.finished));
+    }
+    if (this.revealRequest !== reveal || this.abort.signal.aborted || this.board.nodes.find(item => item.id === id) !== node) return;
+    for (const parent of parents) {
+      const folder = this.rects.get(parent.id), target = this.rects.get(id);
+      if (!folder?.scrollable || !target) continue;
+      const contentTop = folder.worldY + CONTAINER_HEADER + CONTAINER_BORDER;
+      const windowHeight = folder.height - CONTAINER_HEADER - 2 * CONTAINER_BORDER;
+      const current = this.scrollOffsets.get(parent.id)?.y || 0;
+      const position = target.worldY - contentTop;
+      if (position >= CONTAINER_GAP && position + target.height <= windowHeight - CONTAINER_PADDING) continue;
+      const max = Math.max(0, folder.contentHeight + CONTAINER_GAP + CONTAINER_PADDING - windowHeight);
+      const offset = Math.max(0, Math.min(max, current + position - Math.max(CONTAINER_GAP, (windowHeight - target.height) / 2)));
+      if (this.setFolderScroll(parent.id, offset)) this.render();
+    }
+    const rect = this.rects.get(id);
+    if (!rect) return;
+    const width = this.viewport.clientWidth, height = this.viewport.clientHeight;
+    const box = { x: rect.worldX, y: rect.worldY, width: rect.width, height: rect.height };
+    const zoom = Math.min(this.view.zoom, fitCamera([box], width, height).zoom);
+    this.pendingFocus = id;
+    this.camera.to({ x: width / 2 - (box.x + box.width / 2) * zoom, y: height / 2 - (box.y + box.height / 2) * zoom, zoom });
+    this.render();
+  }
   revealNode(id) {
     const rect = this.rects.get(id); if (!rect) return;
     const x = rect.worldX * this.view.zoom + this.view.x, y = rect.worldY * this.view.zoom + this.view.y, right = x + rect.width * this.view.zoom, bottom = y + rect.height * this.view.zoom;
@@ -230,7 +378,7 @@ export class KnowledgeCanvas extends CanvasActions {
     return this.screenRect({ worldX: geometry.worldX + 21 + index % 2 * (width + 12), worldY: geometry.worldY + 1 + CONTAINER_HEADER + CONTAINER_GAP + Math.floor(index / 2) * (height + 12), width, height });
   }
   addNode(kind, values = {}, point, container = null) {
-    const position = point || screenToWorld({ x: this.viewport.clientWidth / 2 - 100, y: this.viewport.clientHeight / 2 - 60 }, this.view), node = createNode(kind, { ...position, parentId: null, ...(kind === 'reference' ? this.controller.entities.cardSize(values.ref) : {}), ...(isContainer({ kind }) ? { title: t(kind === 'folder' ? 'Новая папка' : 'Новая группа'), layoutMode: 'ordered', allowChildResize: true, snapInside: false } : {}), ...(kind === 'folder' ? { width: 208, height: 240, expanded: false } : {}), z: Math.max(0, ...this.board.nodes.map(item => item.z || 0)) + 1, ...values });
+    const position = point || this.insertionPoint(), node = createNode(kind, { ...position, parentId: null, ...(kind === 'reference' ? this.controller.entities.cardSize(values.ref) : {}), ...(isContainer({ kind }) ? { title: t(kind === 'folder' ? 'Новая папка' : 'Новая группа'), layoutMode: 'ordered', allowChildResize: true, snapInside: false } : {}), ...(kind === 'folder' ? { width: 208, height: 240, expanded: false } : {}), z: Math.max(0, ...this.board.nodes.map(item => item.z || 0)) + 1, ...values });
     this.transact(() => { this.board.nodes.push(node); if (container) placeInContainer(this.board, [node.id], container.parentId, container.index); this.selection = new Set([node.id]); }); return node;
   }
   async deleteSelection(ids, explicit = false) {
@@ -244,23 +392,37 @@ export class KnowledgeCanvas extends CanvasActions {
       else if (element.__nocturneMotions?.has('workspace-presence')) this.app.runMotion(element, [{ opacity: 1, transform: 'scale(1)' }, { opacity: 1, transform: 'scale(1)' }], { channel: 'workspace-presence', duration: 100 }).finished.then(() => this.app.animateShatter(element, resolve));
       else this.app.animateShatter(element, resolve);
     }))).then(() => {
-      this.transact(() => { removeNodes(this.board, nodes.map(node => node.id), { explicit }); this.selection.clear(); });
+      if (!this.abort.signal.aborted) this.transact(() => { removeNodes(this.board, nodes.map(node => node.id), { explicit }); this.selection.clear(); });
       this.deleting.clear(); this.deletion = null;
       if (this.pendingUndo) { this.pendingUndo = false; this.action('undo'); }
     });
     return this.deletion;
   }
   editText(node, explicit = false) {
-    if (!explicit && (isPinned(this.board, node.id) || ancestors(this.board, node.id).some(parent => !canTransform(this.board, parent.id)))) return; const content = this.elements.get(node.id)?.querySelector('.kw-text-content'); if (!content) return;
-    this.textBefore = this.history.snapshot(this.board); content.textContent = node.text; content.contentEditable = 'true'; content.focus();
+    if (!explicit && (isPinned(this.board, node.id) || ancestors(this.board, node.id).some(parent => !canTransform(this.board, parent.id)))) return; const content = this.elements.get(node.id)?.querySelector('.kw-text-content'); if (!content || content.isContentEditable) return;
+    const initialText = node.text;
+    content.textContent = node.text; content.contentEditable = 'true'; content.focus();
     const range = document.createRange(); range.selectNodeContents(content); range.collapse(false); const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range);
-    content.addEventListener('blur', () => { content.contentEditable = 'false'; if (this.textBefore) this.history.record(this.textBefore, this.board); this.textBefore = null; this.changed(); this.render(); }, { once: true });
+    content.addEventListener('blur', () => {
+      content.contentEditable = 'false';
+      const before = this.history.snapshot(this.board), previous = before.find(item => item.id === node.id);
+      if (previous) {
+        previous.text = initialText;
+        this.history.record(before, this.board);
+      }
+      this.render();
+    }, { once: true, signal: this.abort.signal });
   }
   textInput(id, event) { const node = this.board.nodes.find(node => node.id === id), content = event.target.closest('.kw-text-content'); if (!node || !content?.isContentEditable) return; node.text = content.innerText; this.changed(); this.schedule(); event.stopPropagation(); }
   wheel(event) {
-    if (event.target.closest('.kw-container-scroll')?.closest('[data-kw-scrollable]') || inputTarget(event.target)) return; event.preventDefault(); if (this.gesture) return;
+    const zoomModifier = event.ctrlKey || event.metaKey;
+    const scrollsFolder = event.target.closest('.kw-container-scroll')?.closest('[data-kw-scrollable]');
+    if ((!zoomModifier && scrollsFolder) || inputTarget(event.target)) return;
+    event.preventDefault();
+    if (this.gesture) return;
+    this.pendingFocus = null; this.revealRequest = null;
     const settings = this.app.state.settings, unit = event.deltaMode === 1 ? 20 : event.deltaMode === 2 ? this.viewport.clientHeight : 1;
-    if (settings.workspaceControlProfile !== 'classic' || event.ctrlKey || event.metaKey) this.camera.zoom(this.point(event), Math.exp(-event.deltaY * unit * .0018 * (settings.workspaceZoomSpeed || 100) / 100));
+    if (settings.workspaceControlProfile !== 'classic' || zoomModifier) this.camera.zoom(this.point(event), Math.exp(-event.deltaY * unit * .0018 * (settings.workspaceZoomSpeed || 100) / 100));
     else { const speed = (settings.workspacePanSpeed || 100) / 100; this.camera.pan(-(event.shiftKey && !event.deltaX ? event.deltaY : event.deltaX) * unit * speed, -(event.shiftKey && !event.deltaX ? 0 : event.deltaY) * unit * speed); }
   }
   pointerDown(event) {
@@ -268,9 +430,9 @@ export class KnowledgeCanvas extends CanvasActions {
     if (event.target.closest('.kw-deleting')) return;
     const insideScroll = event.target.closest('.kw-container-scroll'), closestNode = event.target.closest('[data-kw-node]');
     if (event.button !== 1 && insideScroll && closestNode === insideScroll.closest('[data-kw-node]')) return;
-    this.controller.closeMenu(); this.root.focus({ preventScroll: true }); if (this.camera.raf) this.camera.flush(); else this.camera.stop(); this.pointers.set(event.pointerId, this.point(event));
+    this.controller.closeMenu(); this.pendingFocus = null; this.revealRequest = null; this.root.focus({ preventScroll: true }); if (this.camera.raf) this.camera.flush(); else this.camera.stop(); this.pointers.set(event.pointerId, this.point(event));
     const paneId = this.root.closest('.workspace-pane')?.dataset.paneId; if (paneId && this.app.state.workspace.focusedPaneId !== paneId) this.app.setFocusedPane(paneId);
-    const entry = this.controller.repository.entries.get(this.board.id); if (entry) entry.interacting = true;
+    this.interaction(true);
     if (event.pointerType === 'touch' && this.pointers.size === 2) { this.cancelGesture(false); const [a, b] = [...this.pointers.values()]; this.gesture = { type: 'pinch', camera: { ...this.view }, distance: Math.hypot(a.x - b.x, a.y - b.y), center: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } }; this.viewport.setPointerCapture(event.pointerId); event.preventDefault(); return; }
     if (this.pointers.size > 1) return;
     const node = this.board.nodes.find(node => node.id === event.target.closest('[data-kw-node]')?.dataset.kwNode), type = event.button === 1 || this.space || !node && event.pointerType === 'touch' ? 'pan' : !node ? 'select' : event.target.closest('[data-kw-resize]') ? 'resize' : 'move', modified = event.ctrlKey || event.metaKey || event.shiftKey;
@@ -293,7 +455,9 @@ export class KnowledgeCanvas extends CanvasActions {
     if (event.pointerType === 'touch' && node) this.longPress = setTimeout(() => { if (!this.gesture?.moved) { this.cancelGesture(); this.contextMenuAt(event.clientX, event.clientY, [node.id]); } }, 520);
   }
   pointerMove(event) {
-    if (this.pointers.has(event.pointerId)) this.pointers.set(event.pointerId, this.point(event)); const gesture = this.gesture; if (!gesture) return; gesture.input = { clientX: event.clientX, clientY: event.clientY, altKey: event.altKey };
+    if (!this.pointers.has(event.pointerId)) return;
+    this.pointers.set(event.pointerId, this.point(event));
+    const gesture = this.gesture; if (!gesture || gesture.type !== 'pinch' && gesture.pointerId !== event.pointerId) return; gesture.input = { clientX: event.clientX, clientY: event.clientY, altKey: event.altKey };
     if (gesture.type === 'pinch') { if (this.pointers.size < 2) return; const [a, b] = [...this.pointers.values()], center = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, next = zoomAt(gesture.camera, gesture.center, gesture.camera.zoom * Math.hypot(a.x - b.x, a.y - b.y) / Math.max(1, gesture.distance)); this.camera.set({ ...next, x: next.x + center.x - gesture.center.x, y: next.y + center.y - gesture.center.y }); gesture.moved = true; return; }
     const point = this.point(event); if (!gesture.moved && Math.hypot(point.x - gesture.start.x, point.y - gesture.start.y) < 4) return; clearTimeout(this.longPress);
     if (gesture.touchScroll && performance.now() - gesture.started < 190) return;
@@ -322,7 +486,7 @@ export class KnowledgeCanvas extends CanvasActions {
       const box = { x: Math.min(point.x, gesture.start.x), y: Math.min(point.y, gesture.start.y), width: Math.abs(dx), height: Math.abs(dy) };
       Object.assign(this.marquee.style, { left: `${box.x}px`, top: `${box.y}px`, width: `${box.width}px`, height: `${box.height}px` }); this.marquee.hidden = false;
       this.selection = new Set(gesture.selectionBefore);
-      for (const [id, rect] of this.rects) if (!id.startsWith('__slot')) {
+      for (const [id, rect] of this.rects) if (!id.startsWith('__slot') && !rect.miniature) {
         const x = rect.worldX * this.view.zoom + this.view.x, y = rect.worldY * this.view.zoom + this.view.y;
         if (x < box.x + box.width && x + rect.width * this.view.zoom > box.x && y < box.y + box.height && y + rect.height * this.view.zoom > box.y) this.selection.add(id);
       }
@@ -410,7 +574,14 @@ export class KnowledgeCanvas extends CanvasActions {
   clearPlacementPreview(options) { this.motion.clearProposals(options); }
   dropTarget(event, excluded = [], { rects = this.rects, previousId = null, retainedBounds = null } = {}) {
     const skip = new Set(excluded), point = this.worldPoint(event);
-    const eligible = node => isContainer(node) && rects.has(node.id) && !skip.has(node.id) && !ancestors(this.board, node.id).some(parent => skip.has(parent.id)) && canTransform(this.board, node.id);
+    const eligible = node => {
+      const rect = rects.get(node.id);
+      if (!isContainer(node) || !rect || rect.miniature || skip.has(node.id) || !this.nodeStates.get(node.id)?.canTransform) return false;
+      return !ancestors(this.board, node.id).some(parent => {
+        const frame = rects.get(parent.id);
+        return skip.has(parent.id) || frame?.scrollable && (point.y < frame.worldY + CONTAINER_HEADER || point.y > frame.worldY + frame.height);
+      });
+    };
     const inside = (node, padding = 0, rect = rects.get(node.id)) => point.x >= rect.worldX - padding && point.x <= rect.worldX + rect.width + padding && point.y >= rect.worldY - padding && point.y <= rect.worldY + rect.height + padding;
     const candidates = this.board.nodes.filter(node => eligible(node) && inside(node)).sort((a, b) => rects.get(b.id).depth - rects.get(a.id).depth || (b.z || 0) - (a.z || 0)), previous = this.board.nodes.find(node => node.id === previousId);
     const candidate = candidates[0], enteredOther = candidate && candidate.id !== previousId && !ancestors(this.board, previousId).some(node => node.id === candidate.id) && inside(candidate, -4 / this.view.zoom);
@@ -437,9 +608,11 @@ export class KnowledgeCanvas extends CanvasActions {
     return { x: geometry.x - parent.worldX - CONTAINER_BORDER - CONTAINER_PADDING + (offset?.x || 0), y: geometry.y - parent.worldY - CONTAINER_BORDER - CONTAINER_HEADER - CONTAINER_GAP + (offset?.y || 0) };
   }
   pointerUp(event) {
+    if (!this.pointers.delete(event.pointerId)) return;
+    const gesture = this.gesture;
+    if (!gesture || gesture.type !== 'pinch' && gesture.pointerId !== event.pointerId) return;
     clearTimeout(this.longPress); cancelAnimationFrame(this.autoPanRaf); this.autoPanRaf = null;
-    const gesture = this.gesture; this.pointers.delete(event.pointerId); if (!gesture) return;
-    if (gesture.type === 'pinch') { this.gesture = null; const entry = this.controller.repository.entries.get(this.board.id); if (entry) entry.interacting = false; this.camera.flush(); this.suppressClick = Date.now() + 300; return; }
+    if (gesture.type === 'pinch') { this.gesture = null; this.camera.flush(); this.interaction(false); this.suppressClick = Date.now() + 300; return; }
     if (this.interactionRaf) { cancelAnimationFrame(this.interactionRaf); this.interactionRaf = null; this.updateInteraction(performance.now()); cancelAnimationFrame(this.interactionRaf); this.interactionRaf = null; cancelAnimationFrame(this.autoPanRaf); this.autoPanRaf = null; }
     cancelAnimationFrame(this.magnetRaf); this.magnetRaf = null;
     const before = this.motion.capture(this.elements), receiving = gesture.preview && this.board.nodes.find(node => node.id === gesture.preview.parentId);
@@ -473,8 +646,8 @@ export class KnowledgeCanvas extends CanvasActions {
       }
     }
     this.gesture = null; this.overrides.clear(); this.marquee.hidden = true;
-    const entry = this.controller.repository.entries.get(this.board.id); if (entry) entry.interacting = false;
     if (gesture.moved) { if (['move', 'resize'].includes(gesture.type) && this.history.record(gesture.before, this.board)) this.changed(); this.camera.flush(); this.suppressClick = Date.now() + 250; }
+    this.interaction(false);
     if (this.viewport.hasPointerCapture(event.pointerId)) this.viewport.releasePointerCapture(event.pointerId);
     this.render();
     if (gesture.moved) {
@@ -514,14 +687,23 @@ export class KnowledgeCanvas extends CanvasActions {
     }
   }
   cancelGesture(clearPointers = true) {
+    this.revealRequest = null;
+    this.pendingFocus = null;
     cancelAnimationFrame(this.magnetRaf); this.magnetRaf = null;
     clearTimeout(this.longPress); cancelAnimationFrame(this.interactionRaf); cancelAnimationFrame(this.autoPanRaf); this.interactionRaf = null; this.autoPanRaf = null;
-    const before = this.motion.capture(this.elements), gesture = this.gesture; this.gesture = null; this.overrides.clear(); this.marquee.hidden = true;
+    const gesture = this.gesture, before = gesture && this.motion.capture(this.elements); this.gesture = null; this.overrides.clear(); this.marquee.hidden = true;
     this.clearPlacementPreview();
-    const entry = this.controller.repository.entries.get(this.board.id); if (entry && clearPointers) entry.interacting = false;
-    if (clearPointers) this.pointers.clear(); this.suppressClick = Date.now() + 200;
-    if (gesture) { this.render(); this.motion.layout(before, this.elements); }
+    if (clearPointers) {
+      for (const pointerId of this.pointers.keys()) if (this.viewport.hasPointerCapture(pointerId)) this.viewport.releasePointerCapture(pointerId);
+      this.pointers.clear();
+      this.interaction(false);
+    }
+    if (!gesture) return;
+    if (gesture.type === 'pan' || gesture.type === 'pinch') this.camera.set(gesture.camera);
+    this.suppressClick = Date.now() + 200;
+    this.render();
+    this.motion.layout(before, this.elements);
   }
   contextMenu(event) { if (event.target.closest('.knowledge-window')) return; event.preventDefault(); event.stopPropagation(); const id = event.target.closest('[data-kw-node]')?.dataset.kwNode; this.contextMenuAt(event.clientX, event.clientY, id && !this.selection.has(id) ? [id] : [...this.selection]); }
-  destroy({ save = true } = {}) { this.cancelGesture(); this.clearPlacementPreview({ immediate: true }); this.camera.stop(); this.abort.abort(); this.resize.disconnect(); cancelAnimationFrame(this.raf); this.motion.destroy(); this.measurer.remove(); this.controller.windows.detach(this, { save }); }
+  destroy({ save = true } = {}) { this.cancelGesture(); this.clearPlacementPreview({ immediate: true }); this.camera.stop(); this.interaction(false, this.camera); this.abort.abort(); this.resize.disconnect(); cancelAnimationFrame(this.raf); this.motion.destroy(); this.measurer.remove(); this.controller.windows.detach(this, { save }); }
 }

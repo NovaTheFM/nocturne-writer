@@ -1035,7 +1035,7 @@ class NocturneWriter {
   }
 
   emptyPaneDescriptor(id) {
-    return { id, type: null, docId: null, isNoteDoc: false, loreId: null, entityType: null, entityId: null, kbTab: null, subtimelineParentId: null };
+    return { id, type: null, docId: null, isNoteDoc: false, loreId: null, entityType: null, entityId: null, kbTab: null, subtimelineParentId: null, boardId: null };
   }
 
   normalizePaneDescriptor(raw = {}, id = 'primary', fallbackDocId = null) {
@@ -1055,11 +1055,13 @@ class NocturneWriter {
   }
 
   ensureUniqueDocumentPanes() {
-    const seen = new Map();
+    const seen = new Set();
     Object.values(this.state.workspace?.panes || {}).forEach((pane) => {
-      if (pane.type !== 'document' || !pane.docId) return;
-      if (seen.has(pane.docId)) Object.assign(pane, this.emptyPaneDescriptor(pane.id));
-      else seen.set(pane.docId, pane.id);
+      const id = pane.type === 'document' ? pane.docId : pane.type === 'knowledge-workspace' ? pane.boardId : null;
+      if (!id) return;
+      const key = `${pane.type}:${id}`;
+      if (seen.has(key)) Object.assign(pane, this.emptyPaneDescriptor(pane.id));
+      else seen.add(key);
     });
   }
 
@@ -1151,8 +1153,10 @@ class NocturneWriter {
     const project = this.state.kbProjects?.find(p => p.id === activeId);
     const projectTitle = project ? this.workDisplayTitle(project) : (activeId === 'world' ? t('Основное') : `${t('Произведение')} ${activeId}`);
 
-    const activeDoc = this.state.docs?.find(d => d.id === this.state.activeDocId);
-    const docTitle = activeDoc ? activeDoc.title : '';
+    const pane = this.getFocusedPane();
+    const showsBoard = pane?.type === 'knowledge-workspace';
+    const activeDoc = showsBoard ? null : this.state.docs?.find(d => d.id === this.state.activeDocId);
+    const title = showsBoard ? this.knowledgeWorkspace?.repository.get(pane.boardId)?.title : activeDoc?.title;
 
     const kbBadge = titlebar.querySelector('.titlebar-kb-project-badge');
     if (kbBadge) {
@@ -1160,7 +1164,7 @@ class NocturneWriter {
       kbBadge.style.display = 'flex';
     }
 
-    let displayProjectTitle = t('Документ');
+    let displayProjectTitle = t(showsBoard ? 'Рабочая область' : 'Документ');
     if (activeDoc) {
       if (activeDoc.docType === 'book-chapter') {
         displayProjectTitle = activeDoc.workTitle || t('Книга');
@@ -1178,12 +1182,12 @@ class NocturneWriter {
     }
 
     if (docSpan) {
-      docSpan.textContent = docTitle;
-      docSpan.style.display = docTitle ? 'inline' : 'none';
+      docSpan.textContent = title || '';
+      docSpan.style.display = title ? 'inline' : 'none';
     }
 
     if (separator) {
-      separator.style.display = docTitle ? 'inline' : 'none';
+      separator.style.display = title ? 'inline' : 'none';
     }
   }
 
@@ -1566,6 +1570,7 @@ class NocturneWriter {
       this.state.activeDocId = nextDocId;
     }
     if (previousPaneId !== paneId || previousDocId !== nextDocId) {
+      this.updateElectronTitlebarTitle();
       this.clearSuggestionIfStale();
       this.updateActiveDocHighlight();
       this.renderNotes();
@@ -1580,7 +1585,7 @@ class NocturneWriter {
 
   openInPane(paneId, descriptor = {}, { workspaceFlushed = false } = {}) {
     if (!workspaceFlushed && this.getPane(paneId)?.type === 'knowledge-workspace' && (descriptor.type !== 'knowledge-workspace' || descriptor.boardId !== this.getPane(paneId).boardId)) {
-      this.knowledgeWorkspace.leavePane(paneId).then(() => this.openInPane(paneId, descriptor, { workspaceFlushed: true })).catch(error => this.toast(error.message)); return;
+      this.knowledgeWorkspace.navigatePane(paneId, () => this.openInPane(paneId, descriptor, { workspaceFlushed: true })).catch(error => this.toast(error.message)); return;
     }
     if (descriptor.type === 'document') {
       const floating = [...(this.knowledgeWorkspace?.windows.records.values() || [])].find(record => record.doc?.id === descriptor.docId);
@@ -1619,7 +1624,7 @@ class NocturneWriter {
 
   closeSecondaryPane({ workspaceFlushed = false } = {}) {
     if (!workspaceFlushed && this.getPane('secondary')?.type === 'knowledge-workspace') {
-      this.knowledgeWorkspace.leavePane('secondary').then(() => this.closeSecondaryPane({ workspaceFlushed: true })).catch(error => this.toast(error.message)); return;
+      this.knowledgeWorkspace.navigatePane('secondary', () => this.closeSecondaryPane({ workspaceFlushed: true })).catch(error => this.toast(error.message)); return;
     }
     this.docPaneDropState = null;
     document.body.classList.remove('doc-pane-drop-active');
@@ -1633,8 +1638,14 @@ class NocturneWriter {
     this.clearSuggestionIfStale();
   }
 
-  swapPanes() {
+  swapPanes({ workspaceFlushed = false } = {}) {
     if (this.state.workspace?.mode !== 'split') return;
+    if (!workspaceFlushed && Object.values(this.state.workspace.panes).some(pane => pane.type === 'knowledge-workspace')) {
+      Promise.all(['primary', 'secondary'].map(id => this.knowledgeWorkspace.leavePane(id)))
+        .then(() => this.swapPanes({ workspaceFlushed: true }))
+        .catch(error => this.toast(error.message));
+      return;
+    }
     const primarySnapshot = this.clonePaneDescriptor(this.state.workspace.panes.primary);
     const secondarySnapshot = this.clonePaneDescriptor(this.state.workspace.panes.secondary);
     this.state.workspace.panes.primary = Object.assign(secondarySnapshot, { id: 'primary' });
@@ -19137,7 +19148,12 @@ class NocturneWriter {
   }
 
   async persistKbDomOrder(type, zone) {
-    if (type === 'workspaces') { await this.knowledgeWorkspace.repository.reorder([...zone.querySelectorAll('[data-kw-board]')].map(card => card.dataset.kwBoard)); this.knowledgeWorkspace.refreshManagers(); return; }
+    if (type === 'workspaces') {
+      try { await this.knowledgeWorkspace.repository.reorder([...zone.querySelectorAll('[data-kw-board]')].map(card => card.dataset.kwBoard)); }
+      catch (error) { this.toast(error.message); }
+      finally { this.knowledgeWorkspace.refreshManagers(); }
+      return;
+    }
     const order = [...zone.querySelectorAll('[data-lore-id]')].map((el) => el.dataset.loreId);
     const list = type === 'subtimeline' ? this.timelineEvent(zone.dataset.parentId)?.subEvents : this.state.lore[type];
     if (!list) return;

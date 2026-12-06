@@ -96,11 +96,23 @@ export function normalizeWorkspace(raw) {
 export const indexNodes = board => new Map(board.nodes.map(node => [node.id, node]));
 
 export function nodeStates(board) {
-  const byId = indexNodes(board), states = new Map();
+  const byId = indexNodes(board), states = new Map(), pinnedBelow = new Set();
+  for (const node of board.nodes) if (node.pinned) {
+    let parent = byId.get(node.parentId);
+    while (parent && !pinnedBelow.has(parent.id)) {
+      pinnedBelow.add(parent.id);
+      parent = byId.get(parent.parentId);
+    }
+  }
   const visit = node => {
     if (states.has(node.id)) return states.get(node.id);
-    const parent = byId.get(node.parentId), inherited = parent ? visit(parent) : { folderId: null, pinned: false, depth: -1 };
-    const state = { folderId: parent?.kind === 'folder' ? parent.id : inherited.folderId, pinned: !!node.pinned || inherited.pinned, depth: inherited.depth + 1 };
+    const parent = byId.get(node.parentId), inherited = parent ? visit(parent) : { folderId: null, pinned: false, depth: -1, canArrange: true };
+    const pinned = !!node.pinned || inherited.pinned, canTransform = !pinned && !pinnedBelow.has(node.id);
+    const state = {
+      folderId: parent?.kind === 'folder' ? parent.id : inherited.folderId,
+      folded: inherited.folded || parent?.kind === 'folder' && !parent.expanded,
+      pinned, canTransform, canArrange: canTransform && inherited.canArrange, depth: inherited.depth + 1,
+    };
     states.set(node.id, state); return state;
   };
   board.nodes.forEach(visit); return states;
@@ -231,7 +243,12 @@ export function duplicateNodes(board, ids, { offset = 32, parentId } = {}) {
   const clones = [...originals.values()].map(node => {
     const clone = copy(node), root = !idMap.has(node.parentId);
     clone.id = idMap.get(node.id); clone.parentId = idMap.get(node.parentId) || (root && parentId !== undefined ? parentId : node.parentId);
-    if (root || !ancestors(board, node.id).some(parent => originals.has(parent.id) && parent.kind === 'folder')) { clone.x += offset; clone.y += offset; }
+    if (root) { clone.x += offset; clone.y += offset; }
+    if (clone.freeRect) {
+      if (idMap.has(clone.freeRect.parentId)) clone.freeRect.parentId = idMap.get(clone.freeRect.parentId);
+      else if (clone.freeRect.parentId !== clone.parentId) delete clone.freeRect;
+      else if (root) { clone.freeRect.x += offset; clone.freeRect.y += offset; }
+    }
     return clone;
   });
   board.nodes.push(...clones); expandGroups(board);
@@ -240,6 +257,7 @@ export function duplicateNodes(board, ids, { offset = 32, parentId } = {}) {
 
 export class CanvasHistory {
   constructor(limit = 80) { this.limit = limit; this.undoStack = []; this.redoStack = []; }
+  clear() { this.undoStack = []; this.redoStack = []; }
   snapshot(board) { return copy(board.nodes); }
   record(before, board) {
     if (JSON.stringify(before) === JSON.stringify(board.nodes)) return false;

@@ -103,3 +103,94 @@ test('concurrent compositions are preserved and deletion cannot resurrect throug
   const other = await repository.create('Delete'); repository.changed(other.id); await repository.delete(other.id);
   await new Promise(resolve => setTimeout(resolve, 180)); assert.equal(db.records.has(other.id), false);
 });
+
+test('reload preserves the live board if an edit starts during asynchronous decryption', async () => {
+  const db = new MemoryDatabase(), repository = new WorkspaceRepository(db);
+  const board = await repository.create('Original');
+  let decode, release;
+  const entered = new Promise(resolve => { decode = resolve; });
+  const gate = new Promise(resolve => { release = resolve; });
+  db.decodeRecord = async (_, raw) => { decode(); await gate; return raw; };
+  const loading = repository.load();
+  await entered;
+  board.title = 'Typed while loading';
+  repository.changed(board.id);
+  release();
+  await loading;
+  await repository.flushAll();
+  assert.strictEqual(repository.get(board.id), board);
+  assert.equal(db.records.get(board.id).title, 'Typed while loading');
+});
+
+test('an incoming deletion waits for every active interaction', async () => {
+  const db = new MemoryDatabase(), repository = new WorkspaceRepository(db);
+  const board = await repository.create('Local'), first = {}, second = {};
+  repository.setInteracting(board.id, first, true);
+  repository.setInteracting(board.id, second, true);
+  db.records.delete(board.id);
+  await repository.load();
+  assert.strictEqual(repository.get(board.id), board);
+  assert.equal(repository.setInteracting(board.id, first, false), false);
+  assert.equal(repository.setInteracting(board.id, second, false), true);
+  await repository.load();
+  assert.equal(repository.get(board.id), null);
+});
+
+test('simultaneous creation and atomic reorder preserve the last valid order on failure', async () => {
+  const db = new MemoryDatabase(), repository = new WorkspaceRepository(db);
+  const [a, b, c] = await Promise.all(['A', 'B', 'C'].map(title => repository.create(title)));
+  assert.deepEqual(repository.list().map(board => board.id), [c.id, b.id, a.id]);
+  await repository.reorder([b.id, a.id, c.id]);
+  assert.deepEqual(repository.list().map(board => board.id), [b.id, a.id, c.id]);
+  db.records.get(a.id).title = 'Other device';
+  await assert.rejects(repository.reorder([c.id, a.id, b.id]), { code: 'SYNC_RETRY' });
+  assert.deepEqual(repository.list().map(board => board.id), [b.id, a.id, c.id]);
+  assert.deepEqual([b, a, c].map(board => db.records.get(board.id).managerOrder), [0, 1, 2]);
+  await repository.load();
+  assert.equal(repository.get(a.id).title, 'Other device');
+});
+
+test('a reorder keeps edits made while its transaction was in flight', async () => {
+  const db = new MemoryDatabase(), repository = new WorkspaceRepository(db);
+  const [a, b] = await Promise.all(['A', 'B'].map(title => repository.create(title)));
+  let release, started;
+  const gate = new Promise(resolve => { release = resolve; });
+  const entered = new Promise(resolve => { started = resolve; });
+  const atomic = db.atomicWrite.bind(db);
+  db.atomicWrite = async (...args) => { started(); await gate; return atomic(...args); };
+  const reorder = repository.reorder([a.id, b.id]);
+  await entered;
+  a.nodes.push(createNode('text', { text: 'New composition' }));
+  repository.changed(a.id);
+  release();
+  await reorder;
+  await repository.flushAll();
+  assert.equal(db.records.get(a.id).managerOrder, 0);
+  assert.equal(db.records.get(a.id).nodes[0].text, 'New composition');
+});
+
+test('explicit conflict recovery preserves both compositions and the source links', async () => {
+  const db = new MemoryDatabase(), repository = new WorkspaceRepository(db);
+  const board = await repository.create('Local');
+  db.records.get(board.id).title = 'Remote';
+  board.nodes.push(createNode('reference', { ref: { type: 'docs', id: 'source' } }));
+  repository.changed(board.id);
+  await assert.rejects(repository.flush(board.id), { code: 'SYNC_RETRY' });
+  const recovered = await repository.recover(board.id, 'Recovered');
+  assert.equal(repository.get(board.id).title, 'Remote');
+  assert.equal(db.records.get(recovered.id).nodes[0].ref.id, 'source');
+  assert.equal(repository.hasPending(), false);
+});
+
+test('duplicating nested groups preserves local coordinates and remaps saved free geometry', () => {
+  const board = createWorkspace();
+  board.nodes = [
+    createNode('group', { id: 'outer', x: 20, y: 40, layoutMode: 'free' }),
+    createNode('group', { id: 'inner', parentId: 'outer', x: 50, y: 60, layoutMode: 'free' }),
+    createNode('text', { id: 'label', parentId: 'inner', x: 10, y: 20, freeRect: { parentId: 'inner', x: 30, y: 40 } }),
+  ];
+  const [root] = duplicateNodes(board, ['outer']);
+  const inner = board.nodes.find(node => node.parentId === root), child = board.nodes.find(node => node.parentId === inner.id);
+  assert.deepEqual([inner.x, inner.y, child.x, child.y], [50, 60, 10, 20]);
+  assert.deepEqual(child.freeRect, { parentId: inner.id, x: 30, y: 40 });
+});

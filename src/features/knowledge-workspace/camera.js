@@ -13,6 +13,11 @@ export class WorkspaceCamera {
   }
   pan(dx, dy) { this.anchor = null; this.target.x += dx; this.target.y += dy; this.mode = 'pan'; this.start(); }
   to(value) { this.anchor = null; this.target = camera(value); this.mode = 'zoom'; this.start(); }
+  reframe(dx, dy) {
+    for (const view of [this.current, this.target]) { view.x += dx; view.y += dy; }
+    if (this.anchor) { this.anchor.point.x += dx; this.anchor.point.y += dy; }
+    this.frame(this.current);
+  }
   start() {
     this.moving = true;
     if (this.raf) return;

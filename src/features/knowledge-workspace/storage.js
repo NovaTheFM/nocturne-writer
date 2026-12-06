@@ -1,100 +1,215 @@
 import { WORKSPACE_PREFIX, normalizeWorkspace, createWorkspace } from './model.js';
 
+function entryFor(record, raw) {
+  return { record, raw, locked: !!record.locked, revision: 0, saved: 0, interactions: new Set() };
+}
+
 export class WorkspaceRepository {
   constructor(db, { onStatus = () => {}, onConflict = async () => {} } = {}) {
-    this.db = db; this.onStatus = onStatus; this.onConflict = onConflict; this.entries = new Map();
+    this.db = db;
+    this.onStatus = onStatus;
+    this.onConflict = onConflict;
+    this.entries = new Map();
+    this.tail = Promise.resolve();
   }
 
-  async load({ reset = false } = {}) {
-    const records = (await this.db.getAllRaw('settings')).filter(record => record.id.startsWith(WORKSPACE_PREFIX));
-    if (reset) this.entries.clear();
-    const ids = new Set(records.map(record => record.id));
-    for (const [id, entry] of this.entries) if (!ids.has(id) && !this.dirty(id) && !entry.interacting) this.entries.delete(id);
-    for (const raw of records) {
-      if (this.dirty(raw.id) || this.entries.get(raw.id)?.interacting) continue;
-      const decoded = await this.db.decodeRecord('settings', raw);
-      if (decoded.locked) { this.entries.set(raw.id, { record: decoded, raw, locked: true, revision: 0, saved: 0, tail: Promise.resolve() }); continue; }
-      this.entries.set(raw.id, { record: normalizeWorkspace(decoded), raw, revision: 0, saved: 0, tail: Promise.resolve() });
-      this.onStatus(raw.id, 'saved');
-    }
-    return this.list();
+  enqueue(operation) {
+    const pending = this.tail.then(operation);
+    this.tail = pending.catch(() => {});
+    return pending;
   }
 
-  list() { return [...this.entries.values()].filter(entry => !entry.deleted).map(entry => entry.record).sort((a, b) => (a.managerOrder ?? 0) - (b.managerOrder ?? 0) || b.updatedAt - a.updatedAt); }
-  get(id) { const entry = this.entries.get(id); return entry && !entry.deleted && !entry.locked ? entry.record : null; }
-  dirty(id) { const entry = this.entries.get(id); return !!entry && !entry.deleted && entry.revision !== entry.saved; }
+  load({ reset = false } = {}) {
+    return this.enqueue(async () => {
+      const records = (await this.db.getAllRaw('settings')).filter(record => record.id?.startsWith(WORKSPACE_PREFIX));
+      if (reset) {
+        for (const entry of this.entries.values()) clearTimeout(entry.timer);
+        this.entries.clear();
+      }
+      const ids = new Set(records.map(record => record.id));
+      const canReload = id => {
+        const entry = this.entries.get(id);
+        if (entry?.interactions.size) entry.reloadPending = true;
+        return !this.dirty(id) && !(entry?.interactions.size);
+      };
+
+      for (const id of this.entries.keys()) {
+        if (!ids.has(id) && canReload(id)) this.entries.delete(id);
+      }
+      for (const raw of records) {
+        if (!canReload(raw.id)) continue;
+        const decoded = await this.db.decodeRecord('settings', raw);
+        if (!canReload(raw.id)) continue;
+        const entry = this.entries.get(raw.id);
+        if (entry && entry.locked === !!decoded.locked && JSON.stringify(entry.raw) === JSON.stringify(raw)) continue;
+        this.entries.set(raw.id, entryFor(decoded.locked ? decoded : normalizeWorkspace(decoded), raw));
+        this.onStatus(raw.id, 'saved');
+      }
+      return this.list();
+    });
+  }
+
+  list() {
+    return [...this.entries.values()].map(entry => entry.record)
+      .sort((a, b) => (a.managerOrder ?? 0) - (b.managerOrder ?? 0) || b.updatedAt - a.updatedAt);
+  }
+
+  get(id) {
+    const entry = this.entries.get(id);
+    return entry && !entry.locked ? entry.record : null;
+  }
+
+  dirty(id) {
+    const entry = this.entries.get(id);
+    return !!entry && entry.revision !== entry.saved;
+  }
+
   hasPending() { return [...this.entries.keys()].some(id => this.dirty(id)); }
 
-  async create(title, source) {
-    const record = source ? { ...structuredClone(source), ...createWorkspace(title), nodes: structuredClone(source.nodes), camera: structuredClone(source.camera), grid: source.grid, align: !!source.align, magnet: !!source.magnet, gridSize: source.gridSize, folderViews: structuredClone(source.folderViews), windows: [] } : createWorkspace(title);
-    record.managerOrder = Math.min(0, ...this.list().map(board => board.managerOrder || 0)) - 1;
-    const raw = structuredClone(await this.db.encodeRecord('settings', record));
-    await this.db.atomicWrite({ settings: [raw] }, { raw: true, expect: { settings: [{ id: record.id, value: undefined }] } });
-    this.entries.set(record.id, { record, raw, revision: 0, saved: 0, tail: Promise.resolve() });
-    this.onStatus(record.id, 'saved'); return record;
+  setInteracting(id, owner, active) {
+    const entry = this.entries.get(id);
+    if (!entry) return false;
+    if (active) entry.interactions.add(owner);
+    else entry.interactions.delete(owner);
+    if (entry.interactions.size || !entry.reloadPending) return false;
+    entry.reloadPending = false;
+    return true;
+  }
+
+  create(title, source) {
+    return this.enqueue(async () => {
+      const record = this.newRecord(title, source);
+      await this.insert(record);
+      return record;
+    });
+  }
+
+  newRecord(title, source) {
+    const fresh = createWorkspace(title);
+    const record = source ? {
+      ...structuredClone(source), id: fresh.id, title, createdAt: fresh.createdAt, updatedAt: fresh.updatedAt, windows: [],
+    } : fresh;
+    record.managerOrder = this.list().reduce((lowest, board) => Math.min(lowest, board.managerOrder || 0), 0) - 1;
+    return record;
+  }
+
+  async insert(record, guards = []) {
+    const raw = await this.db.encodeRecord('settings', structuredClone(record));
+    await this.db.atomicWrite({ settings: [raw] }, { raw: true, expect: { settings: [...guards, { id: record.id, value: undefined }] } });
+    this.entries.set(record.id, entryFor(record, raw));
+    this.onStatus(record.id, 'saved');
   }
 
   changed(id, { immediate = false } = {}) {
     const entry = this.entries.get(id);
-    if (!entry || entry.deleted || entry.locked) return;
-    entry.revision++; entry.record.updatedAt = Date.now(); entry.error = null;
+    if (!entry || entry.locked) return;
+    entry.revision++;
+    entry.record.updatedAt = Date.now();
+    if (entry.error?.code === 'SYNC_RETRY' && !immediate) return;
     this.onStatus(id, 'saving');
-    if (immediate) { void this.flush(id).catch(() => {}); return; }
-    if (!entry.timer) entry.timer = setTimeout(() => { entry.timer = null; void this.flush(id).catch(() => {}); }, 160);
+    if (immediate) void this.flush(id).catch(() => {});
+    else if (!entry.timer) {
+      entry.timer = setTimeout(() => {
+        entry.timer = null;
+        void this.flush(id).catch(() => {});
+      }, 160);
+    }
   }
 
-  flush(id) {
+  flush(id) { return this.enqueue(() => this.writePending(id)); }
+
+  async writePending(id) {
     const entry = this.entries.get(id);
-    if (!entry || entry.deleted || entry.locked) return Promise.resolve();
-    clearTimeout(entry.timer); entry.timer = null;
-    const operation = entry.tail.catch(() => {}).then(async () => {
-      while (!entry.deleted && entry.saved !== entry.revision) {
-        const revision = entry.revision, submitted = structuredClone(entry.record);
-        try {
-          const raw = await this.db.encodeRecord('settings', submitted);
-          await this.db.atomicWrite({ settings: [raw] }, { raw: true, expect: { settings: [{ id, value: entry.raw }] } });
-          entry.raw = raw; entry.saved = revision; entry.error = null;
-        } catch (error) {
-          entry.error = error;
-          if (error.code === 'SYNC_RETRY' && entry.conflictRevision !== revision) {
-            await this.onConflict(submitted); entry.conflictRevision = revision;
+    if (!entry || entry.locked || !this.dirty(id)) return;
+    clearTimeout(entry.timer);
+    entry.timer = null;
+    while (entry.saved !== entry.revision) {
+      const revision = entry.revision;
+      const submitted = structuredClone(entry.record);
+      try {
+        const raw = await this.db.encodeRecord('settings', submitted);
+        await this.db.atomicWrite({ settings: [raw] }, { raw: true, expect: { settings: [{ id, value: entry.raw }] } });
+        entry.raw = raw;
+        entry.saved = revision;
+        entry.error = null;
+      } catch (error) {
+        entry.error = error;
+        this.onStatus(id, 'error', error);
+        if (error.code === 'SYNC_RETRY' && entry.conflictRevision !== revision) {
+          try {
+            await this.onConflict(submitted);
+            entry.conflictRevision = revision;
+          } catch (captureError) {
+            console.error('Failed to record workspace conflict', captureError);
           }
-          this.onStatus(id, 'error', error); throw error;
         }
+        throw error;
       }
-      if (!entry.deleted) this.onStatus(id, 'saved');
-    });
-    entry.tail = operation;
-    return operation;
-  }
-
-  async flushAll() { await Promise.all([...this.entries.keys()].map(id => this.flush(id))); }
-
-  async reorder(ids) {
-    const records = [...new Set(ids)].map(id => this.get(id)).filter(Boolean);
-    records.forEach((record, index) => { if (record.managerOrder !== index) { record.managerOrder = index; this.changed(record.id); } });
-    await Promise.all(records.map(record => this.flush(record.id)));
-  }
-
-  async delete(id) {
-    const entry = this.entries.get(id);
-    if (!entry) return;
-    await this.flush(id);
-    clearTimeout(entry.timer); entry.deleted = true;
-    try {
-      await this.db.atomicWrite({}, { deletes: { settings: [id] }, expect: { settings: [{ id, value: entry.raw }] } });
-      this.entries.delete(id);
-    } catch (error) { entry.deleted = false; throw error; }
-  }
-
-  async reloadRecord(id) {
-    const entry = this.entries.get(id); if (entry) { clearTimeout(entry.timer); await entry.tail.catch(() => {}); }
-    const raw = await this.db.getRaw('settings', id);
-    if (!raw) { this.entries.delete(id); return null; }
-    const decoded = await this.db.decodeRecord('settings', raw);
-    const record = decoded.locked ? decoded : normalizeWorkspace(decoded);
-    this.entries.set(id, { record, raw, locked: !!decoded.locked, revision: 0, saved: 0, tail: Promise.resolve() });
+    }
     this.onStatus(id, 'saved');
-    return record;
+  }
+
+  flushAll() {
+    return this.enqueue(async () => {
+      let failure;
+      for (const id of this.entries.keys()) {
+        try { await this.writePending(id); }
+        catch (error) { failure ??= error; }
+      }
+      if (failure) throw failure;
+    });
+  }
+
+  reorder(ids) {
+    return this.enqueue(async () => {
+      const records = [...new Set(ids)].map(id => this.get(id)).filter(Boolean);
+      const changes = records.flatMap((record, order) => record.managerOrder === order ? [] : [{ record, order }]);
+      if (!changes.length) return;
+
+      const guards = records.map(({ id }) => ({ id, value: this.entries.get(id).raw }));
+      const writes = await Promise.all(changes.map(async ({ record, order }) => {
+        const entry = this.entries.get(record.id), revision = entry.revision;
+        const raw = await this.db.encodeRecord('settings', { ...structuredClone(record), managerOrder: order });
+        return { entry, order, revision, raw };
+      }));
+      await this.db.atomicWrite({ settings: writes.map(write => write.raw) }, { raw: true, expect: { settings: guards } });
+      for (const { entry, order, revision, raw } of writes) {
+        entry.record.managerOrder = order;
+        entry.raw = raw;
+        entry.saved = revision;
+        entry.error = null;
+        if (entry.revision === revision) this.onStatus(entry.record.id, 'saved');
+      }
+    });
+  }
+
+  delete(id) {
+    return this.enqueue(async () => {
+      const entry = this.entries.get(id);
+      if (!entry || entry.locked) return;
+      await this.writePending(id);
+      await this.db.atomicWrite({}, { deletes: { settings: [id] }, expect: { settings: [{ id, value: entry.raw }] } });
+      clearTimeout(entry.timer);
+      this.entries.delete(id);
+    });
+  }
+
+  recover(id, title) {
+    return this.enqueue(async () => {
+      const entry = this.entries.get(id);
+      if (!entry || entry.locked) return null;
+      const raw = await this.db.getRaw('settings', id);
+      const decoded = raw && await this.db.decodeRecord('settings', raw);
+      const revision = entry.revision;
+      const copy = this.newRecord(title, entry.record);
+      await this.insert(copy, [{ id, value: raw }]);
+      if (entry.revision === revision) {
+        clearTimeout(entry.timer);
+        if (decoded) this.entries.set(id, entryFor(decoded.locked ? decoded : normalizeWorkspace(decoded), raw));
+        else this.entries.delete(id);
+        this.onStatus(id, 'saved');
+      }
+      return copy;
+    });
   }
 }
