@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Рабочая область · Nocturne Writer</title>
+  <meta name="description" content="Семь интерактивных сравнений рабочей области Nocturne Writer.">
+  <link rel="stylesheet" href="review.css">
+  <link rel="stylesheet" href="canvas.css">
+  <script defer src="scenes.js"></script>
+  <script defer src="review.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="page-width site-header-inner">
+      <a class="wordmark" href="index.html"><span class="brand-mark"><i class="icon i-moon" aria-hidden="true"></i></span>Nocturne <span>Writer</span></a>
+      <button id="theme" class="button header-button" type="button" title="Переключить тему" aria-label="Включить светлую тему"><i class="icon i-sun" aria-hidden="true"></i></button>
+    </div>
+  </header>
+  <main class="page-width">
+    <section class="intro" aria-labelledby="page-title">
+      <h1 id="page-title">Рабочая <em>область</em></h1>
+      <p>Семь изменений холста. Попробуйте текущий и предложенный варианты рядом и отметьте, что хочется оставить.</p>
+    </section>
+    <div class="review-layout">
+      <aside class="sidebar">
+        <div class="sidebar-head"><h2 id="scenario-label">Сценарии</h2><span id="progress" aria-live="polite">0 / 7 оценено</span></div>
+        <nav id="scenario-list" aria-labelledby="scenario-label"></nav>
+        <button id="copy" type="button" class="button copy-button" disabled><i class="icon i-copy" aria-hidden="true"></i> Скопировать решения</button>
+        <span id="copy-status" role="status"></span>
+      </aside>
+      <section class="scenario" aria-labelledby="scenario-title">
+        <header class="scenario-head">
+          <div>
+            <h2 id="scenario-title" tabindex="-1"></h2>
+            <p id="scenario-description"></p>
+          </div>
+        </header>
+        <div class="scenario-tools">
+          <button id="run-both" type="button" class="button primary"><i class="icon i-play" aria-hidden="true"></i><span></span></button>
+          <button id="reset" type="button" class="button"><i class="icon i-reset" aria-hidden="true"></i><span>Сбросить</span></button>
+        </div>
+        <div id="comparison" class="comparison"></div>
+        <div class="decision">
+          <div><strong>Что делать с улучшением?</strong><p>Решение сохраняется в этом браузере.</p></div>
+          <div class="decision-actions" role="group" aria-label="Решение по улучшению">
+            <button type="button" class="button vote" data-vote="keep" aria-pressed="false"><i class="icon i-check" aria-hidden="true"></i>Оставить</button>
+            <button type="button" class="button vote" data-vote="skip" aria-pressed="false"><i class="icon i-x" aria-hidden="true"></i>Пропустить</button>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
