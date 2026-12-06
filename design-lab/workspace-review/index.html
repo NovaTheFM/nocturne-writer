@@ -5,9 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Рабочая область · Nocturne Writer</title>
   <meta name="description" content="Семь интерактивных сравнений рабочей области Nocturne Writer.">
+  <link rel="icon" href="data:,">
   <link rel="stylesheet" href="review.css">
-  <link rel="stylesheet" href="canvas.css">
-  <script defer src="scenes.js"></script>
   <script defer src="review.js"></script>
 </head>
 <body>
@@ -20,7 +19,7 @@
   <main class="page-width">
     <section class="intro" aria-labelledby="page-title">
       <h1 id="page-title">Рабочая <em>область</em></h1>
-      <p>Семь изменений холста. Попробуйте текущий и предложенный варианты рядом и отметьте, что хочется оставить.</p>
+      <p>Семь сравнений в интерфейсе Nocturne Writer. Обе версии открыты на одинаковых тестовых данных.</p>
     </section>
     <div class="review-layout">
       <aside class="sidebar">
@@ -38,8 +37,10 @@
         </header>
         <div class="scenario-tools">
           <button id="run-both" type="button" class="button primary"><i class="icon i-play" aria-hidden="true"></i><span></span></button>
+          <button id="select-both" type="button" class="button" hidden><i class="icon i-expand" aria-hidden="true"></i>Выделить карточку</button>
           <button id="reset" type="button" class="button"><i class="icon i-reset" aria-hidden="true"></i><span>Сбросить</span></button>
         </div>
+        <p id="connection" class="connection" role="status" hidden></p>
         <div id="comparison" class="comparison"></div>
         <div class="decision">
           <div><strong>Что делать с улучшением?</strong><p>Решение сохраняется в этом браузере.</p></div>

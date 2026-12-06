@@ -1,5 +1,6 @@
 "use strict";
 
+const icon = name => `<i class="icon i-${name}" aria-hidden="true"></i>`;
 const scenarios = [
   {
     id: "search",
@@ -10,7 +11,6 @@ const scenarios = [
     before: "Папка раскрывается, происходит прокрутка, затем камера доводит до результата.",
     after: "Камера и папка движутся вместе. Рамка и путь помогают быстро найти нужную запись.",
     action: "Найти в обеих версиях",
-    build: searchDemo,
   },
   {
     id: "hierarchy",
@@ -20,38 +20,27 @@ const scenarios = [
     description: "Посмотрите на группу «Дозорные» внутри залива и раскройте папку «Дело маяка».",
     before: "Карточки и контейнеры используют почти одинаковый фон. В закрытой папке видны миниатюры.",
     after: "Фон и заголовки показывают уровни вложенности. Счётчик рядом с миниатюрами показывает размер папки.",
-    action: demo => demo.every(view => view.state()) ? "Свернуть обе папки" : "Раскрыть обе папки",
-    both: demo => {
-      const open = !demo.every(view => view.state());
-      demo.filter(view => view.state() !== open).forEach(view => view.run());
-    },
-    build: hierarchyDemo,
+    action: "Раскрыть или свернуть обе папки",
   },
   {
     id: "drag",
     icon: "move",
     name: "Перенос и размер",
     title: "Перенос и изменение размера",
-    description: "Перетащите «След на воде» в папку. Чтобы изменить размер, выберите карточку и потяните за нижний правый угол.",
+    description: "Перетащите «Главу 4» в папку на настоящем холсте. Чтобы проверить ручки, сначала выделите карточку, затем потяните за угол.",
     before: "Цель переноса показана слабым контуром. Зона изменения размера обнаруживается по курсору.",
     after: "Линия показывает место вставки, заголовок выделяет папку, а ручка показывает, за что тянуть.",
     action: "Перенести в обеих версиях",
-    build: dragDemo,
   },
   {
     id: "zoom",
     icon: "expand",
     name: "Обзорный масштаб",
     title: "Обзорный масштаб",
-    description: "Уменьшите масштаб или двигайте ползунки вручную. Обратите внимание на сетку и подписи карточек около 50%.",
+    description: "Уменьшите масштаб общей кнопкой, колёсиком мыши или кнопками холста. Сравните сетку и подписи около 50%.",
     before: "Карточки уменьшаются целиком. Шаг точек меняется при пересечении порога.",
     after: "Второстепенные подписи затухают, названия групп читаются дольше, слои сетки сменяются плавно.",
     action: "Сменить масштаб в обеих версиях",
-    both: demo => {
-      const overview = !demo.every(view => view.state());
-      demo.forEach(view => view.setOverview(overview));
-    },
-    build: zoomDemo,
   },
   {
     id: "split",
@@ -61,12 +50,7 @@ const scenarios = [
     description: "Сравните кнопки в узкой панели и откройте «Настройки холста» справа от рукописи в варианте «Стало».",
     before: "Сетка, привязки и масштаб стоят в одном ряду. В узкой панели кнопки сжимаются.",
     after: "Масштаб и «Показать всё» остаются на виду. Сетка, выравнивание и магнит собраны в одном меню.",
-    action: demo => demo.every(view => !view.state()) ? "Сузить обе панели" : "Изменить ширину обеих панелей",
-    both: demo => {
-      const narrow = demo.every(view => !view.state());
-      demo.forEach(view => view.setNarrow(narrow));
-    },
-    build: splitDemo,
+    action: "Изменить ширину обеих панелей",
   },
   {
     id: "minimap",
@@ -77,27 +61,21 @@ const scenarios = [
     before: "«Показать всё» уменьшает весь холст до размеров окна.",
     after: "Мини-карта показывает группы и границы кадра. Нажатие переносит камеру к выбранному месту.",
     action: "Показать обзор в обеих версиях",
-    build: mapDemo,
   },
   {
     id: "transition",
     icon: "window",
     name: "Открытие и закрытие",
     title: "Открытие и закрытие области",
-    description: "Откройте «Ночной архив», затем вернитесь в Базу знаний. Повторное нажатие общей кнопки разворачивает переход на ходу.",
+    description: "Откройте «Ночной архив», затем вернитесь кнопкой в левом углу. Можно запустить тот же переход на двух холстах сразу.",
     before: "При открытии холст появляется с затуханием. При закрытии он уменьшается до миниатюры.",
     after: "Холст разворачивается из миниатюры и возвращается в неё. Панель управления появляется по мере раскрытия.",
-    action: demo => demo.every(view => view.state()) ? "Закрыть обе области" : "Открыть обе области",
-    both: demo => {
-      const open = !demo.every(view => view.state());
-      demo.forEach(view => view.set(open));
-    },
-    build: transitionDemo,
+    action: "Открыть или закрыть обе области",
   },
 ];
 
 const nodes = Object.fromEntries(
-  ["theme", "scenario-list", "scenario-title", "scenario-description", "run-both", "reset", "comparison", "progress", "copy", "copy-status"]
+  ["theme", "scenario-list", "scenario-title", "scenario-description", "run-both", "select-both", "reset", "comparison", "progress", "copy", "copy-status", "connection"]
     .map(id => [id, document.getElementById(id)]),
 );
 const voteKey = "nocturne-workspace-review:votes";
@@ -105,7 +83,9 @@ const themeKey = "nocturne-workspace-review:theme";
 const voteLabels = { keep: "Оставить", skip: "Пропустить" };
 let current;
 let controller;
-let demos = [];
+let previews = [];
+let origins;
+const viewport = { width: 1180, height: 780 };
 const votes = {};
 try {
   const saved = JSON.parse(localStorage.getItem(voteKey) || "{}");
@@ -120,6 +100,8 @@ function setTheme(theme) {
   nodes.theme.setAttribute("aria-label", light ? "Включить тёмную тему" : "Включить светлую тему");
   nodes.theme.innerHTML = icon(light ? "moon" : "sun");
   try { localStorage.setItem(themeKey, theme); } catch {}
+  send("review-theme", { theme: light ? "paper" : "dark" });
+  for (const preview of previews) preview.link.href = previewUrl(preview.kind, true);
 }
 let theme;
 try { theme = localStorage.getItem(themeKey); } catch {}
@@ -142,39 +124,72 @@ function updateVotes() {
   for (const vote of document.querySelectorAll(".vote")) vote.setAttribute("aria-pressed", String(votes[current.id] === vote.dataset.vote));
 }
 
-function updateAction() {
-  if (demos.length !== 2) return;
-  const value = typeof current.action === "function" ? current.action(demos) : current.action;
-  nodes["run-both"].querySelector("span").textContent = value;
+function setControls() {
+  const ready = previews.length === 2 && previews.every(preview => preview.ready);
+  nodes["run-both"].disabled = !ready;
+  nodes["select-both"].disabled = !ready;
+  nodes["select-both"].hidden = current.id !== "drag";
 }
 
-function render(id, focus = false) {
+function send(type, extra = {}) {
+  for (const preview of previews) {
+    if (preview.ready) preview.frame.contentWindow.postMessage({ type, ...extra }, origins[preview.kind]);
+  }
+}
+
+function previewUrl(kind, standalone = false) {
+  const url = new URL(origins[kind]);
+  url.searchParams.set("edition", kind);
+  url.searchParams.set("scene", current.id);
+  url.searchParams.set("theme", document.documentElement.dataset.theme === "light" ? "paper" : "dark");
+  url.searchParams.set("review", location.origin);
+  if (standalone) url.searchParams.set("standalone", "1");
+  return url.href;
+}
+
+function render(id, focus = false, reset = false) {
   const next = scenarios.find(item => item.id === id) || scenarios[0];
-  if (current === next) return;
+  if (current === next && !reset) return;
   controller?.abort();
   controller = new AbortController();
   current = next;
-  demos = [];
+  previews = [];
   nodes["scenario-title"].textContent = current.title;
   nodes["scenario-description"].textContent = current.description;
+  nodes["run-both"].querySelector("span").textContent = current.action;
+  nodes.connection.hidden = !!origins;
   const variants = [
     { kind: "before", name: "Было", description: current.before },
     { kind: "after", name: "Стало", description: current.after },
   ];
-  nodes.comparison.innerHTML = variants.map(({ kind, name, description }) => `
+  nodes.comparison.innerHTML = origins ? variants.map(({ kind, name, description }) => `
     <article class="variant ${kind}" aria-labelledby="variant-${kind}">
-      <h3 class="variant-head" id="variant-${kind}">${name}</h3>
-      <div class="scene"></div>
+      <div class="variant-top"><h3 class="variant-head" id="variant-${kind}">${name}</h3>
+        <a class="full-preview" target="_blank" rel="noopener" href="${previewUrl(kind, true)}">${icon("expand")} В полный размер</a></div>
+      <div class="app-preview" data-preview="${kind}">
+        <div class="preview-wait" role="status">Загружается Nocturne Writer…</div>
+        <iframe title="${name} — Nocturne Writer" src="${previewUrl(kind)}" allow="fullscreen"></iframe>
+      </div>
       <p class="variant-caption">${description}</p>
-      <div class="variant-controls"></div>
-    </article>`).join("");
-  for (const variant of nodes.comparison.children) demos.push(current.build({ ...makeScene(variant, controller), changed: updateAction }));
+    </article>`).join("") : "";
+  const observer = new ResizeObserver(entries => {
+    for (const { target, contentRect } of entries) {
+      target.style.setProperty("--preview-scale", contentRect.width / viewport.width);
+    }
+  });
+  for (const stage of nodes.comparison.querySelectorAll(".app-preview")) {
+    const frame = stage.querySelector("iframe");
+    frame.width = viewport.width;
+    frame.height = viewport.height;
+    previews.push({ kind: stage.dataset.preview, stage, frame, link: stage.parentElement.querySelector(".full-preview"), ready: false });
+    observer.observe(stage);
+  }
+  controller.signal.addEventListener("abort", () => observer.disconnect(), { once: true });
   for (const link of nodes["scenario-list"].querySelectorAll("a")) {
     if (link.dataset.scenario === current.id) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
-  nodes.comparison.addEventListener("click", updateAction, { signal: controller.signal });
-  updateAction();
+  setControls();
   updateVotes();
   if (focus) nodes["scenario-title"].focus({ preventScroll: true });
 }
@@ -191,14 +206,21 @@ nodes["scenario-list"].addEventListener("click", event => {
 });
 window.addEventListener("hashchange", () => render(location.hash.slice(1)));
 
-nodes["run-both"].addEventListener("click", () => {
-  if (current.both) current.both(demos);
-  else demos.forEach(demo => demo.run());
-  updateAction();
-});
-nodes.reset.addEventListener("click", () => {
-  demos.forEach(demo => demo.reset());
-  updateAction();
+nodes["run-both"].addEventListener("click", () => send("review-run"));
+nodes["select-both"].addEventListener("click", () => send("review-select"));
+nodes.reset.addEventListener("click", () => render(current.id, false, true));
+addEventListener("message", event => {
+  const preview = previews.find(item => item.frame.contentWindow === event.source && origins[item.kind] === event.origin);
+  if (!preview) return;
+  if (event.data?.type === "review-ready") {
+    preview.ready = true;
+    preview.stage.dataset.ready = "";
+    preview.frame.contentWindow.postMessage({ type: "review-theme", theme: document.documentElement.dataset.theme === "light" ? "paper" : "dark" }, origins[preview.kind]);
+    setControls();
+  }
+  if (event.data?.type === "review-error") {
+    preview.stage.querySelector(".preview-wait").textContent = event.data.message;
+  }
 });
 
 document.querySelectorAll(".vote").forEach(button => {
@@ -230,4 +252,18 @@ nodes.copy.addEventListener("click", async () => {
   }
 });
 
-render(location.hash.slice(1));
+async function boot() {
+  try {
+    const response = await fetch("/__review/origins.json");
+    if (!response.ok) throw new Error("Локальный сервер не запущен.");
+    origins = await response.json();
+  } catch {
+    const link = document.createElement("a");
+    link.href = "http://127.0.0.1:5187/";
+    link.textContent = "Открыть локальный стенд";
+    nodes.connection.append(link);
+  }
+  render(location.hash.slice(1));
+}
+
+void boot();
