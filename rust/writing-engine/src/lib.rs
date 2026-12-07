@@ -1,4 +1,9 @@
+mod commands;
 mod inline;
+mod input;
+mod layout;
+#[path = "../../page-layout.rs"]
+mod page_layout;
 
 use prosemirror::{
     binding::{model::BNode, transform::BStep},
@@ -26,6 +31,12 @@ impl Engine {
         } else {
             self.doc.as_ref()?
         };
+        if let Some(command) = request.get("transform") {
+            let planned = commands::plan(before, command)?;
+            self.output.clear();
+            serde_json::to_writer(&mut self.output, &planned).ok()?;
+            return Some(());
+        }
         let step = BStep::from_json(&before.schema, request["step"].clone()).ok()?;
         let after = step.apply(before).ok()?;
         let patch = before
@@ -95,6 +106,7 @@ extern "C" fn result() -> *const u8 {
 extern "C" fn reset() {
     ENGINE.with_borrow_mut(|engine| *engine = Engine::default());
     inline::reset();
+    layout::reset();
 }
 
 #[cfg(test)]

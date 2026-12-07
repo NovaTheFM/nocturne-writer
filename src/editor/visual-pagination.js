@@ -1,4 +1,5 @@
 import { planPageBreaks } from './page-break-compute.js';
+import { writingLayout } from './rust-writing-engine.js';
 import { Decoration, DecorationSet } from '../vendor/tiptap/nocturne-tiptap.bundle.js';
 import { paginationPluginKey, PAGE_GAP, PAGE_RATIO } from './pagination-state.js';
 import { beginViewportPagination, calculateViewportPagination, clearViewportPagination, normalizePaginationCopy, viewportPaginationActive } from './viewport-pagination.js';
@@ -64,12 +65,13 @@ export function updateActivePageHighlight(editor, pageShell) {
 }
 
 function blockLines(element, node, pos, origin) {
-  const lines = [], range = document.createRange();
+  let lines = [];
+  const layout = writingLayout(), range = document.createRange();
   let offset = 0;
   const add = (from, rect) => {
     if (!rect.height) return;
     const last = lines.at(-1), top = rect.top - origin, bottom = rect.bottom - origin;
-    if (last && top < last.bottom - 2 && bottom > last.top + 2) { last.top = Math.min(last.top, top); last.bottom = Math.max(last.bottom, bottom); }
+    if (!layout && last && top < last.bottom - 2 && bottom > last.top + 2) { last.top = Math.min(last.top, top); last.bottom = Math.max(last.bottom, bottom); }
     else lines.push({ pos: from, top, bottom, type: 'inline' });
   };
   function scan(dom) {
@@ -79,9 +81,7 @@ function blockLines(element, node, pos, origin) {
       let measuredBottoms;
       for (const rect of range.getClientRects()) {
         add(() => {
-          let left = 0, right = length;
-          while (left < right) {
-            const middle = Math.floor((left + right) / 2);
+          const bottomAt = middle => {
             measuredBottoms ??= new Map();
             let bottom = measuredBottoms.get(middle);
             if (bottom === undefined) {
@@ -89,6 +89,13 @@ function blockLines(element, node, pos, origin) {
               bottom = range.getBoundingClientRect().bottom;
               measuredBottoms.set(middle, bottom);
             }
+            return bottom;
+          };
+          if (layout) return startPos + layout.lineStart(length, rect.top, bottomAt);
+          let left = 0, right = length;
+          while (left < right) {
+            const middle = Math.floor((left + right) / 2);
+            const bottom = bottomAt(middle);
             if (bottom <= rect.top + 2) left = middle + 1;
             else right = middle;
           }
@@ -103,6 +110,7 @@ function blockLines(element, node, pos, origin) {
     } else for (const child of dom.childNodes) scan(child);
   }
   scan(element);
+  if (layout && lines.length) lines = layout.merge(lines);
   if (!lines.length) {
     const rect = element.getBoundingClientRect();
     const height = Math.min(rect.height, parseFloat(getComputedStyle(element).lineHeight) || rect.height);

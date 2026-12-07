@@ -40,15 +40,32 @@ const docContent = {
   ],
 };
 
+async function waitForCaretAtEnd() {
+  await page.waitForFunction(() => {
+    const { view, state } = window.nocturneApp.nocturneEditor.get('primary');
+    const selection = view.dom.ownerDocument.getSelection();
+    const end = state.doc.content.size - 1;
+    return view.hasFocus() && state.selection.from === end && view.dom.contains(selection?.anchorNode)
+      && view.posAtDOM(selection.anchorNode, selection.anchorOffset) === end;
+  }, null, { timeout: 5000 });
+}
+
 async function operations() {
   await page.evaluate(content => {
     const editor = window.nocturneApp.nocturneEditor.get('primary');
     editor.commands.setContent(content);
-    editor.commands.focus('end');
+    editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+    editor.view.focus();
   }, docContent);
-  await page.locator('.page-content-prosemirror[data-pane-id="primary"]').focus();
+  await waitForCaretAtEnd();
   await page.keyboard.insertText(' Élan.');
+  await waitForCaretAtEnd();
+  await page.keyboard.press('Shift+Enter');
+  await waitForCaretAtEnd();
+  await page.keyboard.insertText('Мягкий перенос.');
+  await waitForCaretAtEnd();
   await page.keyboard.press('Enter');
+  await waitForCaretAtEnd();
   await page.keyboard.insertText('Новый абзац 🧩');
   await page.waitForFunction(() => window.nocturneApp.nocturneEditor.get('primary').getText().includes('Новый абзац 🧩'));
   const state = await page.evaluate(async () => {
@@ -79,8 +96,40 @@ async function operations() {
     };
   });
   assert.match(state.formatted, /<strong>Новый абзац 🧩<\/strong>/u);
+  assert.match(state.html, /<br>Мягкий перенос\./u);
   assert.doesNotMatch(state.undone, /<strong>/);
   return state;
+}
+
+async function layoutState() {
+  return page.evaluate(async () => {
+    const app = window.nocturneApp;
+    const bridge = app.nocturneEditor;
+    const { editor, pageShell } = bridge.instances.get('primary');
+    const { paginationPluginKey } = await import('./src/editor/pagination-state.js');
+    const paragraph = 'Рукопись 🌙 continues. Український рядок із переносами. '.repeat(38);
+    const content = `<h2>Глава</h2>${Array.from({ length: 15 }, () => `<p><strong>Луна</strong><em> світить</em><br>${paragraph}</p>`).join('')}`;
+    const snapshot = () => {
+      const state = paginationPluginKey.getState(editor.state);
+      return { breaks: state.pageBreaks, viewport: state.viewport, height: pageShell.style.minHeight };
+    };
+    editor.commands.setContent(content);
+    app.state.settings.autoPaginate = true;
+    app.applySettings();
+    await document.fonts.ready;
+    bridge.flushVisualPages('primary');
+    const full = snapshot();
+    document.body.classList.add('resizing-workspace');
+    bridge.beginWorkspaceResize();
+    bridge.flushVisualPages('primary');
+    const viewport = snapshot();
+    document.body.classList.remove('resizing-workspace');
+    bridge.endWorkspaceResize();
+    app.state.settings.autoPaginate = false;
+    app.applySettings();
+    bridge.flushVisualPages('primary');
+    return { full, viewport };
+  });
 }
 
 try {
@@ -119,11 +168,20 @@ try {
     return app.getFocusedDoc().id;
   });
 
+  const baselineLayout = await layoutState();
+  assert.ok(baselineLayout.full.breaks.length >= 10);
+  assert.ok(baselineLayout.viewport.viewport);
   const baseline = await operations();
   const manuscript = page.locator('.page-content-prosemirror[data-pane-id="primary"]');
   const baselineImage = await manuscript.screenshot({ animations: 'disabled', caret: 'hide', path: resolve(output, 'standard.png') });
   await mode(true);
+  const rustLayout = await layoutState();
+  assert.deepEqual(rustLayout, baselineLayout);
+  const layout = await page.evaluate(async () => (await import('./src/editor/rust-writing-engine.js')).writingLayout().status());
+  assert.ok(layout.pagePlans >= 2 && layout.lineGroups && layout.lineStarts && layout.viewportPlans);
   const candidate = await operations();
+  const inputCommands = await page.evaluate(async () => (await import('./src/editor/rust-writing-engine.js')).writingCommandStatus());
+  assert.ok(inputCommands.split && inputCommands.addMark, JSON.stringify(inputCommands));
   const rustImage = await manuscript.screenshot({ animations: 'disabled', caret: 'hide', path: resolve(output, 'rust.png') });
   assert.deepEqual(candidate, baseline);
   assert.ok(rustImage.equals(baselineImage), 'Manuscript screenshots differ');
@@ -172,7 +230,7 @@ try {
   assert.deepEqual(reopened, saved);
   await mode(false);
   assert.equal((await status(page)).enabled, false);
-  results.push({ status: 'PASS', name: 'Opt-in, live editing, bookmarks, matching pixels, restart and rollback', rustSteps: after.applied });
+  results.push({ status: 'PASS', name: 'Opt-in, editing, pagination, resize windows, bookmarks and matching pixels', rustSteps: after.applied, layout, inputCommands });
   console.log(`PASS ${native ? 'Electron' : 'browser'}: ${after.applied} Rust edits, identical manuscript screenshots, bookmarks and persisted documents`);
 } catch (error) {
   results.push({ status: 'FAIL', name: 'Writing engine parity', error: error.stack });

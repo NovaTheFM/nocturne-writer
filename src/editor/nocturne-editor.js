@@ -6,6 +6,7 @@ import { ensureTiptapBlockIds, legacyAstToHtml, tiptapJsonToLegacyAst } from './
 import { beginVisualResize, calculateVisualPages, disposeVisualPagination, updateActivePageHighlight } from './visual-pagination.js';
 import { NocturneWriterAnalysis, writerAnalysisKey } from './writer-analysis.js';
 import { paginationPluginKey } from './pagination-state.js';
+import { writingSmartInput } from './rust-writing-engine.js';
 import { revealViewportSelection, viewportPaginationActive } from './viewport-pagination.js';
 import { normalizeTypoToken } from '../core/typos.js';
 import { uid, buildSummary } from '../core/utils.js';
@@ -377,8 +378,10 @@ const NocturneAutoformat = Extension.create({
             if ($from.depth === 0 || view.composing || from !== to || $from.parent.type.name === 'codeBlock' || state.storedMarks?.some(mark => mark.type.name === 'code') || $from.marks().some(mark => mark.type.name === 'code')) return false;
             const parent = $from.parent;
             const textBefore = parent.textBetween(0, $from.parentOffset, null, '\0');
+            const action = writingSmartInput(text, textBefore, settings);
+            const legacy = action === undefined;
 
-            if ((settings.autoReplaceDoubleDash || settings.smartPunctuation) && text === '-' && textBefore.endsWith('-')) {
+            if (action === 1 || (legacy && (settings.autoReplaceDoubleDash || settings.smartPunctuation) && text === '-' && textBefore.endsWith('-'))) {
               const start = $from.pos - 1;
               const tr = state.tr.insertText('—', start, $from.pos);
               view.dispatch(tr);
@@ -390,17 +393,17 @@ const NocturneAutoformat = Extension.create({
               return true; // handled
             }
 
-            if (settings.smartPunctuation && text === '.' && textBefore.endsWith('..')) {
+            if (action === 2 || (legacy && settings.smartPunctuation && text === '.' && textBefore.endsWith('..'))) {
               view.dispatch(state.tr.insertText('…', from - 2, to));
               return true;
             }
-            if (settings.smartPunctuation && text === '"') {
-              const opening = !textBefore || /[\s([{—–-]$/u.test(textBefore);
+            if (action === 3 || action === 4 || (legacy && settings.smartPunctuation && text === '"')) {
+              const opening = legacy ? !textBefore || /[\s([{—–-]$/u.test(textBefore) : action === 3;
               view.dispatch(state.tr.insertText(opening ? '«' : '»', from, to));
               return true;
             }
 
-            if (settings.autoReplaceEnDash && text === ' ' && textBefore.endsWith(' -')) {
+            if (action === 5 || (legacy && settings.autoReplaceEnDash && text === ' ' && textBefore.endsWith(' -'))) {
               const start = $from.pos - 1; // position of '-'
               const tr = state.tr.insertText('–', start, $from.pos);
               view.dispatch(tr);

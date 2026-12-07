@@ -82,7 +82,7 @@ pub extern "C" fn search_batch(rows: usize, all_terms: bool) -> usize {
 #[unsafe(no_mangle)]
 pub extern "C" fn calculate_breaks(
     origin: f64,
-    mut page: u32,
+    page: u32,
     stride: f64,
     page_height: f64,
     padding_top: f64,
@@ -90,24 +90,19 @@ pub extern "C" fn calculate_breaks(
     check_top: bool,
 ) -> u32 {
     FLOATS.with_borrow_mut(|lines| {
-        let mut shift = 0.0;
-        for line in lines.as_chunks_mut::<2>().0 {
-            let [top, bottom] = *line;
-            let page_top = f64::from(page) * stride;
-            let spill = origin + bottom + shift > page_top + page_height - padding_bottom + 0.5;
-            let mut height = 0.0;
-            if spill || check_top && origin + top + shift < page_top + padding_top - 0.5 {
-                if spill {
-                    page += 1;
-                }
-                height = f64::from(page) * stride + padding_top - origin - top - shift;
-                if height > 0.5 {
-                    shift += height;
-                }
-            }
-            line[0] = height;
-        }
-        page
+        crate::page_layout::page_breaks(
+            lines,
+            origin,
+            page,
+            crate::page_layout::PageDimensions {
+                stride,
+                height: page_height,
+                padding_top,
+                padding_bottom,
+            },
+            check_top,
+        )
+        .0
     })
 }
 

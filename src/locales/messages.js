@@ -4456,13 +4456,13 @@ export const messages = {
     "Мікротипографіка",
     "Microtypography"
   ],
-  "Правки на Rust · эксперимент": [
-    "Правки на Rust · експеримент",
-    "Rust edits · experimental"
+  "Rust в редакторе · эксперимент": [
+    "Rust у редакторі · експеримент",
+    "Rust in the editor · experimental"
   ],
-  "Включает модель правок на WebAssembly. Можно отключить прямо во время работы.": [
-    "Вмикає модель правок на WebAssembly. Можна вимкнути під час роботи.",
-    "Runs document edits through WebAssembly. You can turn it off while editing."
+  "Набор, операции с абзацами и пагинация на Rust. Можно отключить во время работы.": [
+    "Набір, операції з абзацами та пагінація на Rust. Можна вимкнути під час роботи.",
+    "Typing, paragraph operations, and pagination in Rust. You can turn it off while editing."
   ],
   "Модуль правок на Rust не загрузился.": [
     "Не вдалося завантажити модуль правок на Rust.",

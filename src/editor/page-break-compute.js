@@ -1,6 +1,9 @@
 import { pageBreakHeights } from '../core/compute.js';
+import { writingLayout } from './rust-writing-engine.js';
 
 export function planPageBreaks(lines, origin, initialPage, options, { checkTop = false, includeMargin = false } = {}) {
+  const layout = writingLayout();
+  if (layout) return layout.pages(lines, origin, initialPage, options, checkTop, includeMargin);
   const { stride, pageHeight, paddingTop, paddingBottom } = options;
   const prepared = pageBreakHeights(lines, origin, initialPage, options, checkTop);
   const breaks = [];

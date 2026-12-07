@@ -1,4 +1,5 @@
-import { Fragment, StepResult, Transform } from '../vendor/tiptap/nocturne-tiptap.bundle.js';
+import { Fragment, ReplaceStep, Slice, Step, StepResult, Transform } from '../vendor/tiptap/nocturne-tiptap.bundle.js';
+import { createWritingLayout } from './rust-writing-layout.js';
 
 const stepTypes = new Set([
   'replace', 'replaceAround', 'addMark', 'removeMark', 'addNodeMark', 'removeNodeMark', 'attr', 'docAttr',
@@ -7,6 +8,21 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const utf16Decoder = new TextDecoder('utf-16le', { fatal: true, ignoreBOM: true });
 const standardMaybeStep = Transform.prototype.maybeStep;
+const inputs = {
+  split: (from, depth = 1, types) => ({ from, args: { depth, types: types?.map(item => item && { type: item.type.name, attrs: item.attrs }) } }),
+  join: (from, depth = 1) => ({ from, args: { depth } }),
+  replace: (from, to = from, slice = Slice.empty) => ({ from, to, slice }),
+  replaceRange: (from, to, slice) => ({ from, to, slice }),
+  replaceRangeWith: (from, to, node) => ({ from, to, slice: new Slice(Fragment.from(node), 0, 0), node }),
+  deleteRange: (from, to) => ({ from, to }),
+  addMark: (from, to, mark) => ({ from, to, args: mark.toJSON() }),
+  removeMark: (from, to, mark) => ({ from, to, args: mark?.toJSON?.() ?? mark?.name ?? null }),
+  setBlockType: (from, to = from, type, attrs) => typeof attrs !== 'function' && ({ from, to, args: { type: type.name, attrs } }),
+  setNodeMarkup: (from, type, attrs, marks) => ({ from, args: { type: type?.name, attrs, marks: marks?.map(mark => mark.toJSON()) } }),
+  lift: (range, target) => ({ from: range.$from.pos, to: range.$to.pos, args: { depth: range.depth, target } }),
+  wrap: (range, wrappers) => ({ from: range.$from.pos, to: range.$to.pos, args: { depth: range.depth, wrappers: wrappers.map(({ type, attrs }) => ({ type: type.name, attrs })) } }),
+};
+const defaults = Object.fromEntries(Object.keys(inputs).map(name => [name, Transform.prototype[name]]));
 const compatibilityError = new Error('Rust text projection conflicts with a private-use character');
 let enginePromise, activeEngine = null;
 
@@ -59,11 +75,35 @@ function localTextBlock(doc, step, change) {
   return { index: from.index(0), start, block: from.parent };
 }
 
+function patchDocument(doc, [from, to, content, markup], offset = 0) {
+  const schema = doc.type.schema, children = doc.content.content;
+  const fragment = Fragment.fromArray([
+    ...children.slice(0, offset + from), ...content.map(node => schema.nodeFromJSON(node)), ...children.slice(offset + to),
+  ]);
+  return markup ? doc.type.create(markup[0], fragment, markup[1]?.map(mark => schema.markFromJSON(mark))) : doc.copy(fragment);
+}
+
+function commandScope(doc, name, { from, to = from, args }) {
+  const nodeCommands = ['split', 'setNodeMarkup', 'setBlockType', 'addMark', 'removeMark'];
+  if (doc.type.spec.content !== 'block+' || from < 0 || to > doc.content.size
+    || (name !== 'join' && !nodeCommands.includes(name))) return null;
+  const pos = doc.resolve(from), index = pos.index(0);
+  if (name === 'join') {
+    if (args.depth !== 1 || pos.depth || !pos.nodeBefore || !pos.nodeAfter) return null;
+    return { index: index - 1, start: from - pos.nodeBefore.nodeSize, nodes: [pos.nodeBefore, pos.nodeAfter] };
+  }
+  if (name === 'split' && !pos.depth) return null;
+  const node = doc.maybeChild(index), start = pos.depth ? pos.before(1) : from;
+  return node && to <= start + node.nodeSize ? { index, start, nodes: [node] } : null;
+}
+
 export async function createWritingEngine() {
   const { default: encoded } = await import('./writing-engine.wasm.mjs');
   const binary = Uint8Array.from(atob(encoded), char => char.charCodeAt(0));
-  const { instance, module } = await WebAssembly.instantiate(binary);
-  let wasm = instance.exports;
+  let wasm;
+  const layout = createWritingLayout(() => wasm);
+  const { instance, module } = await WebAssembly.instantiate(binary, layout.imports);
+  wasm = instance.exports;
   const schemas = new WeakMap();
   let cachedDoc = null;
   let cachedBlock = null;
@@ -75,6 +115,7 @@ export async function createWritingEngine() {
   let inlineSuffix = '';
   let applied = 0;
   let fallbacks = 0;
+  const commands = new Map();
 
   function reset() {
     cachedDoc = null;
@@ -84,6 +125,32 @@ export async function createWritingEngine() {
     inlinePrefix = '';
     inlineSuffix = '';
     wasm.reset();
+  }
+
+  function getSchema(schema) {
+    if (!schemas.has(schema)) {
+      const nodes = Object.entries(schema.nodes).map(([name, type]) => [name, type.spec]);
+      const marks = Object.entries(schema.marks).map(([name, type]) => [name, type.spec]);
+      schemas.set(schema, JSON.stringify({
+        nodes: Object.fromEntries(nodes), marks: Object.fromEntries(marks), topNode: schema.topNodeType.name,
+      }));
+    }
+    return schemas.get(schema);
+  }
+
+  function execute(request) {
+    const input = encoder.encode(JSON.stringify(request, projection));
+    const address = wasm.prepare(input.length);
+    new Uint8Array(wasm.memory.buffer, address, input.length).set(input);
+    const length = wasm.apply_step();
+    if (length < 0) return null;
+    const bytes = new Uint8Array(wasm.memory.buffer, wasm.result(), length);
+    return JSON.parse(decoder.decode(bytes), restoreText);
+  }
+
+  function recover(error) {
+    if (error instanceof WebAssembly.RuntimeError) wasm = new WebAssembly.Instance(module, layout.imports).exports;
+    reset();
   }
 
   function replaceInlineText(doc, step) {
@@ -187,6 +254,53 @@ export async function createWritingEngine() {
   }
 
   return {
+    layout,
+    smartInput(text, before, settings) {
+      if (text.length !== 1) return 0;
+      const flags = Number(!!settings.smartPunctuation)
+        | Number(!!settings.autoReplaceDoubleDash) * 2
+        | Number(!!settings.autoReplaceEnDash) * 4;
+      return wasm.smart_input(text.charCodeAt(0), before.length ? before.charCodeAt(before.length - 1) : -1,
+        before.length >= 2 ? before.charCodeAt(before.length - 2) : -1, flags);
+    },
+    commandStatus: () => Object.fromEntries(commands),
+    plan(doc, name, input) {
+      try {
+        const schema = doc.type.schema;
+        const request = { transform: { ...input, name } };
+        const scope = commandScope(doc, name, input);
+        if (scope) {
+          request.schema = getSchema(schema);
+          request.doc = doc.copy(Fragment.fromArray(scope.nodes)).toJSON();
+          request.transform.from -= scope.start;
+          if (input.to !== undefined) request.transform.to -= scope.start;
+        } else if (cachedDoc !== doc || cachedBlock !== null) {
+          request.schema = getSchema(schema);
+          request.doc = doc.toJSON();
+        }
+        const result = execute(request);
+        if (!result?.length) return null;
+        let current = doc;
+        const planned = [];
+        for (const [json, patch] of result) {
+          if (name === 'setBlockType' && patch[0] === patch[1] && !patch[2].length) continue;
+          if (scope?.start) {
+            for (const key of ['from', 'to', 'gapFrom', 'gapTo', 'pos']) {
+              if (typeof json[key] === 'number') json[key] += scope.start;
+            }
+          }
+          const step = Step.fromJSON(schema, json);
+          current = patchDocument(current, patch, scope?.index);
+          planned.push([step, current]);
+        }
+        applied += planned.length;
+        commands.set(name, (commands.get(name) || 0) + 1);
+        return planned;
+      } catch (error) {
+        recover(error);
+        return null;
+      }
+    },
     get applied() { return applied; },
     get fallbacks() { return fallbacks; },
     reset,
@@ -212,45 +326,27 @@ export async function createWritingEngine() {
         }
         let request = { step: change };
         if (cachedDoc !== doc || cachedBlock !== blockIndex) {
-          if (!schemas.has(schema)) {
-            const nodes = Object.entries(schema.nodes).map(([name, type]) => [name, type.spec]);
-            const marks = Object.entries(schema.marks).map(([name, type]) => [name, type.spec]);
-            schemas.set(schema, JSON.stringify({
-              nodes: Object.fromEntries(nodes), marks: Object.fromEntries(marks), topNode: schema.topNodeType.name,
-            }));
-          }
           const source = scope ? doc.copy(Fragment.from(scope.block)) : doc;
-          request = { schema: schemas.get(schema), doc: source.toJSON(), step: change };
+          request = { schema: getSchema(schema), doc: source.toJSON(), step: change };
         }
-        const input = encoder.encode(JSON.stringify(request, projection));
-        const address = wasm.prepare(input.length);
-        new Uint8Array(wasm.memory.buffer, address, input.length).set(input);
-        const length = wasm.apply_step();
-        if (length < 0) {
+        const patch = execute(request);
+        if (!patch) {
           fallbacks++;
           return null;
         }
-        const bytes = new Uint8Array(wasm.memory.buffer, wasm.result(), length);
-        const [from, to, content, markup] = JSON.parse(decoder.decode(bytes), restoreText);
         if (scope) {
+          const [from, to, content] = patch;
           if (from !== to && (from !== 0 || to !== 1 || content.length !== 1)) throw compatibilityError;
           cachedDoc = content.length ? doc.copy(doc.content.replaceChild(scope.index, schema.nodeFromJSON(content[0]))) : doc;
         } else {
-          const children = doc.content.content;
-          const fragment = Fragment.fromArray([
-            ...children.slice(0, from), ...content.map(node => schema.nodeFromJSON(node)), ...children.slice(to),
-          ]);
-          cachedDoc = markup
-            ? doc.type.create(markup[0], fragment, markup[1]?.map(mark => schema.markFromJSON(mark)))
-            : doc.copy(fragment);
+          cachedDoc = patchDocument(doc, patch);
         }
         cachedBlock = blockIndex;
         applied++;
         return cachedDoc;
       } catch (error) {
         fallbacks++;
-        if (error instanceof WebAssembly.RuntimeError) wasm = new WebAssembly.Instance(module).exports;
-        reset();
+        recover(error);
         return null;
       }
     },
@@ -264,10 +360,34 @@ function rustMaybeStep(step) {
   return StepResult.ok(doc);
 }
 
+function inlineReplacement(doc, from, to, slice) {
+  if (slice.openStart || slice.openEnd || (slice.content.firstChild && !slice.content.firstChild.isInline)) return false;
+  const start = doc.resolve(from), end = doc.resolve(to);
+  return start.parent.isTextblock && start.sameParent(end)
+    && start.parent.canReplace(start.index(), end.index(), slice.content);
+}
+
+const rustTransforms = Object.fromEntries(Object.entries(inputs).map(([name, describe]) => [name, function (...args) {
+  const input = describe(...args);
+  if (!input) return defaults[name].apply(this, args);
+  const { slice, from, to } = input;
+  if (slice && inlineReplacement(this.doc, from, to, slice)) {
+    return from === to && !slice.size ? this : this.step(new ReplaceStep(from, to, slice));
+  }
+  if (slice) input.args ??= input.node?.toJSON() ?? slice.toJSON();
+  delete input.slice;
+  delete input.node;
+  const planned = activeEngine?.plan(this.doc, name, input);
+  if (!planned) return defaults[name].apply(this, args);
+  for (const [step, doc] of planned) this.addStep(step, doc);
+  return this;
+}]));
+
 export async function configureWritingEngine(enabled) {
   if (!enabled) {
     if (activeEngine) {
       Transform.prototype.maybeStep = standardMaybeStep;
+      Object.assign(Transform.prototype, defaults);
       activeEngine.reset();
     }
     activeEngine = null;
@@ -281,6 +401,7 @@ export async function configureWritingEngine(enabled) {
     if (enginePromise === loading) {
       activeEngine = engine;
       Transform.prototype.maybeStep = rustMaybeStep;
+      Object.assign(Transform.prototype, rustTransforms);
     }
     return true;
   } catch {
@@ -292,4 +413,16 @@ export async function configureWritingEngine(enabled) {
 
 export function writingEngineStatus() {
   return { enabled: !!activeEngine, applied: activeEngine?.applied ?? 0, fallbacks: activeEngine?.fallbacks ?? 0 };
+}
+
+export function writingLayout() {
+  return activeEngine?.layout;
+}
+
+export function writingCommandStatus() {
+  return activeEngine?.commandStatus() ?? {};
+}
+
+export function writingSmartInput(text, before, settings) {
+  return activeEngine?.smartInput(text, before, settings);
 }

@@ -1,4 +1,5 @@
 import { planPageBreaks } from './page-break-compute.js';
+import { writingLayout } from './rust-writing-engine.js';
 import { Decoration } from '../vendor/tiptap/nocturne-tiptap.bundle.js';
 import { paginationPluginKey, PAGE_GAP } from './pagination-state.js';
 
@@ -94,21 +95,27 @@ export function calculateViewportPagination(view, shell, dimensions, scan) {
   const origin = view.dom.getBoundingClientRect().top - shellTop;
   const { pageHeight, paddingTop, paddingBottom } = dimensions, stride = pageHeight + PAGE_GAP;
   const viewportTop = viewport.top - shellTop;
-  const firstPage = Math.max(0, Math.floor(viewportTop / stride) - 2), lastPage = Math.ceil((viewportTop + viewport.height) / stride) + 2;
+  const rustWindow = writingLayout()?.viewport(session, viewportTop, viewport.height, origin, stride);
   const extra = [];
   let from, to, blocks, base, first, last;
   if (session.mode === 'paragraph') {
-    first = Math.min(session.chunks.length - 2, firstPage); last = Math.min(session.chunks.length - 1, Math.max(first + 1, lastPage));
+    const firstPage = Math.max(0, Math.floor(viewportTop / stride) - 2), lastPage = Math.ceil((viewportTop + viewport.height) / stride) + 2;
+    first = rustWindow?.first ?? Math.min(session.chunks.length - 2, firstPage);
+    last = rustWindow?.last ?? Math.min(session.chunks.length - 1, Math.max(first + 1, lastPage));
     from = session.chunks[first]; to = session.chunks[last]; blocks = session.blocks; base = origin + first * stride;
     if (from > 1) { extra.push(hide(1, from), placeholder(1, first * stride, 'prefix')); extra.push(Decoration.node(0, view.state.doc.content.size, { style: 'text-indent:0px;' })); }
   } else {
     const scale = stride / session.stride;
-    first = session.blocks.findIndex(block => block.top * scale + block.height * scale >= viewportTop - origin - 2 * stride);
-    if (first < 0) first = session.blocks.length - 1;
-    last = first + 1;
-    while (last < session.blocks.length && session.blocks[last].top * scale < viewportTop - origin + viewport.height + 2 * stride) last++;
+    if (rustWindow) {
+      ({ first, last } = rustWindow);
+    } else {
+      first = session.blocks.findIndex(block => block.top * scale + block.height * scale >= viewportTop - origin - 2 * stride);
+      if (first < 0) first = session.blocks.length - 1;
+      last = first + 1;
+      while (last < session.blocks.length && session.blocks[last].top * scale < viewportTop - origin + viewport.height + 2 * stride) last++;
+    }
     blocks = session.blocks.slice(first, last); from = blocks[0].pos; to = blocks.at(-1).pos + blocks.at(-1).node.nodeSize;
-    const prefix = blocks[0].top * scale;
+    const prefix = rustWindow?.prefix ?? blocks[0].top * scale;
     base = origin + prefix;
     for (const block of session.blocks.slice(0, first)) extra.push(hide(block.pos, block.pos + block.node.nodeSize, true));
     for (const block of session.blocks.slice(last)) extra.push(hide(block.pos, block.pos + block.node.nodeSize, true));

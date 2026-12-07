@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Editor, Extension, StarterKit, Step, Transform } from '../src/vendor/tiptap/nocturne-tiptap.bundle.js';
-import { configureWritingEngine, createWritingEngine, writingEngineStatus } from '../src/editor/rust-writing-engine.js';
+import { configureWritingEngine, createWritingEngine, writingCommandStatus, writingEngineStatus, writingLayout } from '../src/editor/rust-writing-engine.js';
+import { planPageBreaks } from '../src/editor/page-break-compute.js';
 
 const attributes = Extension.create({
   name: 'testWritingAttributes',
@@ -103,4 +104,70 @@ test('matches a seeded sequence of edits at UTF-16 positions across multiple par
   }
   assert.ok(rust.applied > 500);
   assert.equal(rust.fallbacks, 0);
+});
+
+test('plans paragraph split, join, style changes and a rich-text wrap in Rust', async () => {
+  const operations = [
+    tr => tr.split(3, 1, [{ type: schema.nodes.paragraph, attrs: { blockId: 'new-block', textAlign: 'right' } }]),
+    tr => tr.join(tr.doc.firstChild.nodeSize),
+    tr => tr.setBlockType(1, 2, schema.nodes.heading, { level: 2 }),
+    tr => tr.wrap(tr.doc.resolve(1).blockRange(), [{ type: schema.nodes.blockquote }]),
+    tr => tr.addMark(2, 4, schema.marks.italic.create()),
+    tr => tr.removeMark(2, 4, schema.marks.italic),
+    tr => tr.setNodeMarkup(tr.doc.firstChild.nodeSize, undefined, { blockId: 'second-renamed' }),
+  ];
+  function record() {
+    let doc = initial;
+    return operations.map(operation => {
+      const tr = operation(new Transform(doc));
+      doc = tr.doc;
+      return {
+        doc: doc.toJSON(), steps: tr.steps.map(step => step.toJSON()),
+        maps: tr.mapping.maps.map(map => map.toString()),
+      };
+    });
+  }
+
+  const baseline = record();
+  assert.equal(await configureWritingEngine(true), true);
+  try {
+    assert.deepEqual(record(), baseline);
+    const commands = writingCommandStatus();
+    for (const name of ['split', 'join', 'setBlockType', 'wrap', 'addMark', 'removeMark', 'setNodeMarkup']) {
+      assert.equal(commands[name], 1, name);
+    }
+  } finally {
+    await configureWritingEngine(false);
+  }
+});
+
+test('uses native layout for short and long manuscripts, visual line positions and resize windows', async () => {
+  const dimensions = { stride: 350, pageHeight: 290, paddingTop: 20, paddingBottom: 30 };
+  const lines = Array.from({ length: 90 }, (_, pos) => ({
+    top: pos * 19.75, bottom: pos * 19.75 + 16, pos: () => pos + 1,
+    type: pos % 10 === 0 ? 'block' : 'inline', marginTop: 6,
+  }));
+  const options = { includeMargin: true, checkTop: true };
+  const cases = [lines.slice(0, 12), lines, lines.slice(0, 0)];
+  const baseline = cases.map(items => planPageBreaks(items, 19.5, 0, dimensions, options));
+  assert.equal(await configureWritingEngine(true), true);
+  try {
+    const layout = writingLayout();
+    assert.deepEqual(cases.map(items => planPageBreaks(items, 19.5, 0, dimensions, options)), baseline);
+    const runs = [
+      { pos: 1, type: 'inline', top: 3, bottom: 15 },
+      { pos: 2, type: 'inline', top: 2, bottom: 16 },
+      { pos: 3, type: 'inline', top: 20, bottom: 36 },
+    ];
+    assert.deepEqual(layout.merge(runs), [{ ...runs[0], top: 2, bottom: 16 }, runs[2]]);
+    assert.equal(layout.lineStart(8, 15, index => index < 5 ? 12 : 29), 5);
+    assert.deepEqual(layout.viewport({ mode: 'paragraph', chunks: Array(14).fill(1), stride: 300 }, 1200, 700, 0, 350),
+      { first: 1, last: 8, prefix: 350 });
+    const blocks = Array.from({ length: 65 }, (_, index) => ({ top: index * 25, height: 19 }));
+    assert.deepEqual(layout.viewport({ mode: 'blocks', blocks, stride: 300 }, 800, 500, 20, 350),
+      { first: 2, last: 65, prefix: 50 * (350 / 300) });
+    assert.deepEqual(layout.status(), { pagePlans: 3, lineGroups: 1, lineStarts: 1, viewportPlans: 2 });
+  } finally {
+    await configureWritingEngine(false);
+  }
 });

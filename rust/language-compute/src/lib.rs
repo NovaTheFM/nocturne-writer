@@ -5,6 +5,8 @@ mod diff;
 mod docx;
 mod io;
 mod manuscript;
+#[path = "../../page-layout.rs"]
+mod page_layout;
 mod spelling;
 
 use std::cell::RefCell;

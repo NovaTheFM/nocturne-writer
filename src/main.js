@@ -20610,7 +20610,7 @@ class NocturneWriter {
         </div>`,
       editor: ui`
         <div class="tab-content active">
-          ${row(t('Правки на Rust · эксперимент'), t('Включает модель правок на WebAssembly. Можно отключить прямо во время работы.'), ui`<button type="button" class="toggle ${s.experimentalRustWritingEngine ? 'on' : ''}" data-setting="experimentalRustWritingEngine" data-kind="toggle" role="switch" aria-label="${t('Правки на Rust · эксперимент')}" aria-checked="${s.experimentalRustWritingEngine}"></button>`)}
+          ${row(t('Rust в редакторе · эксперимент'), t('Набор, операции с абзацами и пагинация на Rust. Можно отключить во время работы.'), ui`<button type="button" class="toggle ${s.experimentalRustWritingEngine ? 'on' : ''}" data-setting="experimentalRustWritingEngine" data-kind="toggle" role="switch" aria-label="${t('Rust в редакторе · эксперимент')}" aria-checked="${s.experimentalRustWritingEngine}"></button>`)}
           ${row(t('Шрифт интерфейса'), t('Меняет шрифт меню, панелей и заметок. Рукопись использует свой шрифт.'), select('uiFontFamily', this.fontOptions(true)))}
           ${row(t('Шрифт рукописи'), t('Меняет семейство шрифта только в рабочей рукописи, не в интерфейсе.'), select('fontFamily', this.fontOptions()))}
           <div class="setting-row">
@@ -21985,7 +21985,10 @@ class NocturneWriter {
     const enabled = this.state.settings.experimentalRustWritingEngine;
     if ((this.rustWritingEnginePreference ?? false) === enabled) return;
     this.rustWritingEnginePreference = enabled;
-    if (await configureWritingEngine(enabled)) return;
+    if (await configureWritingEngine(enabled)) {
+      for (const paneId of this.nocturneEditor.instances.keys()) this.nocturneEditor.scheduleVisualPages(paneId);
+      return;
+    }
     if (!this.state.settings.experimentalRustWritingEngine) return;
     this.rustWritingEnginePreference = false;
     this.state.settings.experimentalRustWritingEngine = false;
