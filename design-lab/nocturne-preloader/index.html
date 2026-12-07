@@ -25,6 +25,22 @@
       background: radial-gradient(ellipse at 48% 68%, #8b5cf61c, transparent 64%), #08080a;
     }
 
+    main.ink-atmosphere {
+      background:
+        radial-gradient(ellipse at 24% 22%, #31234377, transparent 60%),
+        radial-gradient(ellipse at 78% 73%, #2d1b4166, transparent 55%),
+        linear-gradient(153deg, #100c19 0%, #0f0b18 51%, #08070e 100%);
+    }
+
+    main.ink-atmosphere::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background-image: var(--surface-grain, none);
+      opacity: .32;
+      pointer-events: none;
+    }
+
     canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
     [hidden] { display: none !important; }
 
@@ -77,7 +93,7 @@
   <script src="scene.js" defer></script>
 </head>
 <body>
-  <main aria-label="Nocturne">
+  <main class="ink-atmosphere" aria-label="Nocturne">
     <h1 class="fallback">Nocturne</h1>
     <canvas aria-hidden="true" hidden></canvas>
     <p class="loading-status" role="status">Готовим ваше рабочее место…</p>

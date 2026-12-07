@@ -353,9 +353,10 @@
     return trackPose(transfers[nextIndex - 1], time);
   }
 
-  function pool(x, y, width, height, color) {
+  function pool(x, y, width, height, color, angle = 0) {
     context.save();
     context.translate(x, y);
+    context.rotate(angle);
     context.scale(width, height);
     const gradient = context.createRadialGradient(0, 0, 0, 0, 0, 1);
     gradient.addColorStop(0, color);
@@ -563,8 +564,9 @@
       const dot = particles[index];
       const progress = (dot.offset + clock / dot.period) % 1;
       const light = Math.sin(Math.PI * progress) ** 1.5 * fadeIn * dot.brightness;
-      const x = dot.x * viewWidth + Math.sin(progress * 5 + index) * dot.drift;
-      const y = viewHeight * (1.03 - progress * 1.03);
+      const depth = 3 + dot.size * 4.3;
+      const x = dot.x * viewWidth + Math.sin(progress * 5 + index) * dot.drift + backdrop.x * depth;
+      const y = viewHeight * (1.03 - progress * 1.03) + backdrop.y * depth * .65;
       const radius = dot.size * (1 - progress * .48);
       context.globalAlpha = light;
       context.beginPath();
@@ -718,7 +720,7 @@
     const font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
     const color = style.getPropertyValue('--status-ink').trim();
     const layout = { label, font, color, x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 };
-    if (new URLSearchParams(location.search).get('status') === 'wave') {
+    if (archiveMode) {
       layout.wave = waveStatus(sampleStatusText(mask, sketch, label, font, bounds.height));
     } else {
       layout.letters = statusLetters(mask, sketch, label, font, bounds.height);
@@ -800,7 +802,7 @@
     context.restore();
   }
 
-  function paintAtmosphere({ width, wordY }) {
+  function paintArchiveAtmosphere({ width, wordY }) {
     const middleX = width * .50;
     const middleY = wordY - 49;
     pool(middleX, middleY, 347, 190, '#8b5cf611');
@@ -814,6 +816,56 @@
     context.beginPath();
     context.arc(middleX, middleY, 175, 0, Math.PI * 2);
     context.stroke();
+  }
+
+  function paintAtmosphere(stage, pen, time) {
+    if (archiveMode) {
+      paintArchiveAtmosphere(stage);
+      return;
+    }
+
+    const middleX = stage.width * .50;
+    const middleY = stage.wordY - 49;
+    const dx = backdrop.x * 27;
+    const dy = backdrop.y * 20;
+    const writing = smooth(phase(time, timings.liftStart, timings.writingStart))
+      * (1 - smooth(phase(time, lastStroke.end - .45, returnStart)));
+    const lunar = smooth(phase(time, moonStart, moonReady));
+    const glint = Math.sin(Math.PI * phase(time, sheenStart, sheenEnd)) ** 2;
+
+    pool(middleX - stage.width * .17 + dx * .63, middleY - 105 + dy * .68,
+      stage.width * .57, stage.height * .39, '#5039652b', -.33);
+    pool(middleX + stage.width * .16 - dx * .38, middleY + 79 + dy * .47,
+      stage.width * .53, stage.height * .37, '#38254c2d', -.23);
+
+    const nibY = pen.y - (pen.lift ?? 0);
+    const focusX = lerp(middleX - 42, pen.x, .28 * writing) + dx;
+    const focusY = lerp(middleY - 13, nibY, .20 * writing) + dy;
+    const focus = .052 + .067 * writing;
+    pool(focusX, focusY, stage.width * .40, stage.height * .29, `rgba(161, 122, 200, ${focus})`, -.30);
+    if (lunar > 0) {
+      pool(middleX + dx * .52, middleY - 18 + dy * .52, stage.width * .36, stage.height * .31,
+        `rgba(147, 107, 193, ${.053 * lunar + .019 * glint})`, -.28);
+    }
+  }
+
+  function addBackdropGrain(scene) {
+    const tile = document.createElement('canvas');
+    tile.width = tile.height = 144;
+    const texture = tile.getContext('2d');
+    if (!texture) return;
+    const pixels = texture.createImageData(tile.width, tile.height);
+    let seed = 284131;
+    for (let index = 0; index < pixels.data.length; index += 4) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      const pale = seed >>> 31;
+      pixels.data[index] = pale * 201;
+      pixels.data[index + 1] = pale * 182;
+      pixels.data[index + 2] = pale * 221;
+      pixels.data[index + 3] = (seed >>> 24) & 31;
+    }
+    texture.putImageData(pixels, 0, 0);
+    scene.style.setProperty('--surface-grain', `url("${tile.toDataURL()}")`);
   }
 
   function paintSurface({ inkX, inkY, propScale, scale }) {
@@ -1086,9 +1138,47 @@
   let statusLayout;
   let started = null;
   let frameId = 0;
+  let backdropFrame = 0;
   let playhead = 0;
+  let archiveMode = false;
+  const backdrop = { x: 0, y: 0, toX: 0, toY: 0, timestamp: null };
 
-  function paint(time) {
+  function moveBackdrop(event) {
+    if (event.pointerType !== 'mouse' || reducedMotion.matches) return;
+    backdrop.toX = clamp(event.clientX / viewWidth * 2 - 1, -1, 1);
+    backdrop.toY = clamp(event.clientY / viewHeight * 2 - 1, -1, 1);
+    queueBackdrop();
+  }
+
+  function resetBackdrop() {
+    backdrop.toX = 0;
+    backdrop.toY = 0;
+    queueBackdrop();
+  }
+
+  function updateBackdrop(now) {
+    if (archiveMode || reducedMotion.matches) return;
+    const step = backdrop.timestamp === null ? 0 : clamp((now - backdrop.timestamp) / 1000, 0, .056);
+    backdrop.timestamp = now;
+    const move = 1 - Math.exp(-5.2 * step);
+    const { x, y, toX, toY } = backdrop;
+    backdrop.x = Math.abs(x - toX) < .002 ? toX : lerp(x, toX, move);
+    backdrop.y = Math.abs(y - toY) < .002 ? toY : lerp(y, toY, move);
+  }
+
+  function queueBackdrop() {
+    if (frameId || backdropFrame || reducedMotion.matches ||
+        backdrop.x === backdrop.toX && backdrop.y === backdrop.toY) return;
+    backdropFrame = requestAnimationFrame(now => {
+      backdropFrame = 0;
+      if (frameId) return;
+      paint(playhead, now);
+      queueBackdrop();
+    });
+  }
+
+  function paint(time, now = performance.now()) {
+    updateBackdrop(now);
     context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
     context.clearRect(0, 0, viewWidth, viewHeight);
     paintParticles(stage, time);
@@ -1096,7 +1186,7 @@
     context.scale(stage.scale, stage.scale);
     const ink = currentInk(time);
     const pen = quillPosition(time, stage, ink.active);
-    paintAtmosphere(stage);
+    paintAtmosphere(stage, pen, time);
     if (pen.lift !== undefined) {
       const { x, y, lift } = pen;
       pool(x + 2 + lift * .19, y + 1.5, 5 + lift * .22, 2.5 + lift * .10, `rgba(8, 6, 13, ${.68 - lift / 105})`);
@@ -1123,31 +1213,36 @@
     paint(playhead);
   }
 
-  function finish() {
+  function finish(now) {
     frameId = 0;
     playhead = duration;
-    paint(playhead);
+    paint(playhead, now);
     if (reducedMotion.matches) return;
     replay.hidden = false;
     requestAnimationFrame(() => replay.classList.add('ready'));
+    queueBackdrop();
   }
 
   function advance(now) {
     started ??= now;
     playhead = Math.min((now - started) / 1000, duration);
     if (playhead >= duration) {
-      finish();
+      finish(now);
       return;
     }
-    paint(playhead);
+    paint(playhead, now);
     frameId = requestAnimationFrame(advance);
   }
 
   function play() {
     cancelAnimationFrame(frameId);
+    cancelAnimationFrame(backdropFrame);
+    backdropFrame = 0;
     replay.hidden = true;
     replay.classList.remove('ready');
     if (reducedMotion.matches) {
+      backdrop.x = backdrop.y = backdrop.toX = backdrop.toY = 0;
+      backdrop.timestamp = null;
       finish();
       return;
     }
@@ -1158,6 +1253,15 @@
   }
 
   canvas.hidden = false;
+  archiveMode = new URLSearchParams(location.search).get('status') === 'wave';
+  const scene = canvas.closest('main');
+  scene.classList.toggle('ink-atmosphere', !archiveMode);
+  if (!archiveMode) {
+    addBackdropGrain(scene);
+    addEventListener('pointermove', moveBackdrop, { passive: true });
+    addEventListener('blur', resetBackdrop);
+    document.documentElement.addEventListener('pointerleave', resetBackdrop);
+  }
   resize();
   fallback.classList.add('sr-only');
   addEventListener('resize', resize);
