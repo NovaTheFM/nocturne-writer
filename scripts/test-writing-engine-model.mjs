@@ -52,16 +52,19 @@ test('matches all standard document step types using the original ProseMirror mo
   assert.equal(rust.fallbacks, 0);
 });
 
-test('keeps writing lossless on a private-use character and recovers on the next compatible edit', async () => {
+test('handles private-use characters in Rust text edits and recovers from a structural fallback', async () => {
   assert.equal(await configureWritingEngine(true), true);
   try {
     const source = schema.node('doc', null, schema.node('paragraph', null, schema.text('A\uE000🌙')));
     const first = new Transform(source).insert(2, schema.text('B')).doc;
     assert.equal(first.textContent, 'AB\uE000🌙');
-    assert.deepEqual(writingEngineStatus(), { enabled: true, applied: 0, fallbacks: 1 });
+    assert.deepEqual(writingEngineStatus(), { enabled: true, applied: 1, fallbacks: 0 });
+    const marked = new Transform(first).addMark(1, 2, schema.marks.bold.create()).doc;
+    assert.equal(marked.firstChild.firstChild.marks[0].type.name, 'bold');
+    assert.deepEqual(writingEngineStatus(), { enabled: true, applied: 1, fallbacks: 1 });
     const restored = new Transform(initial).insert(2, schema.text('B')).doc;
     assert.equal(restored.firstChild.textContent, 'AB🌙Б');
-    assert.deepEqual(writingEngineStatus(), { enabled: true, applied: 1, fallbacks: 1 });
+    assert.deepEqual(writingEngineStatus(), { enabled: true, applied: 2, fallbacks: 1 });
   } finally {
     await configureWritingEngine(false);
   }

@@ -1,3 +1,5 @@
+mod inline;
+
 use prosemirror::{
     binding::{model::BNode, transform::BStep},
     dynamic::{DynamicNode, types::Dyn},
@@ -92,6 +94,7 @@ extern "C" fn result() -> *const u8 {
 #[unsafe(no_mangle)]
 extern "C" fn reset() {
     ENGINE.with_borrow_mut(|engine| *engine = Engine::default());
+    inline::reset();
 }
 
 #[cfg(test)]
