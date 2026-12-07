@@ -1,6 +1,8 @@
 .knowledge-workspace,.kw-retained-workspace { --kw-dot: color-mix(in srgb,var(--text-muted) 25%,transparent); position:relative; isolation:isolate; width:100%; height:100%; min-height:240px; overflow:clip; background:var(--bg-deep); color:var(--text-main); font-family:var(--font-ui); outline:none; }
 .kw-mode-transition { position:fixed; z-index:6100; overflow:clip; pointer-events:auto; }
-.kw-mode-surface { width:100%; height:100%; background:var(--bg-deep); overflow:clip; transform-origin:0 0; }
+.kw-mode-surface { width:100%; height:100%; background:var(--bg-deep); overflow:clip; }
+#kb-modal.kw-library-fade { transform:none; transition:opacity 300ms var(--menu-enter-easing); }
+#kb-modal.kw-library-underlay { transform:none; transition:none; }
 html:has(body.kw-active), body.kw-active { overflow:clip !important; overscroll-behavior:none; }
 body.kw-active .app-shell { overflow:clip; }
 .workspace-stage:has(> .workspace-pane > .workspace-pane-body > .knowledge-workspace) { overflow:clip; }
@@ -13,7 +15,7 @@ body.kw-immersive.is-electron .main-workspace { top:var(--electron-titlebar-heig
 body.kw-immersive #workspace-stage { padding:0 !important; margin:0 !important; flex:1; min-height:0; width:100%; height:100%; border:0; }
 body.kw-immersive #workspace-stage > .primary-pane { border:0; border-radius:0; }
 .kw-viewport { position:absolute; inset:0; overflow:clip; outline:none; touch-action:none; user-select:none; }
-.knowledge-workspace { container:workspace / inline-size; }
+.knowledge-workspace,.kw-retained-workspace { container:workspace / inline-size; }
 .kw-grid-visible { background-image:radial-gradient(circle,var(--kw-dot) .85px,transparent 1px); background-size:var(--kw-grid-size) var(--kw-grid-size); background-position:var(--kw-grid-x) var(--kw-grid-y); }
 .kw-world { position:absolute; inset:0; width:100%; height:100%; transform-origin:0 0; pointer-events:none; }
 .kw-world > * { pointer-events:auto; }

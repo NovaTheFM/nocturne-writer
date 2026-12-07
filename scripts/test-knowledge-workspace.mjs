@@ -389,11 +389,31 @@ try {
     await page.screenshot({ path: join(output, 'text-free-group.png') }); await page.evaluate(() => window.nocturneApp.knowledgeWorkspace.flush()); const before = await viewEval(v => JSON.stringify(v.board)); await page.reload(); await page.waitForFunction(() => window.nocturneApp?.startupInteractionReady); await page.locator('.knowledge-workspace').waitFor(); await settle(); assert.equal(await viewEval(v => JSON.stringify(v.board)), before); assert.deepEqual(errors, []);
   });
   await step(18, async () => {
-    await viewEval(v => { window.exitCanvas = v.root; }); await page.locator('[data-kw-action="exit"]').click(); await page.locator('.kw-mode-transition').waitFor();
-    assert.equal(await page.evaluate(() => window.exitCanvas.isConnected && window.exitCanvas.classList.contains('kw-retained-workspace')), true); assert.equal(await page.locator('#kb-modal').evaluate(e => getComputedStyle(e).opacity), '1');
-    await page.evaluate(() => { const surface = document.querySelector('.kw-mode-surface'); window.exitFrames = new Promise(resolve => { const frames = [], tick = () => { if (!surface.isConnected) { resolve(frames); return; } const r = surface.getBoundingClientRect(); frames.push({ x: r.left, y: r.top, width: r.width, height: r.height, opacity: Number(getComputedStyle(surface).opacity) }); requestAnimationFrame(tick); }; tick(); }); });
-    await page.screenshot({ path: join(output, 'live-exit.png') }); await page.waitForFunction(() => !document.querySelector('.kw-mode-transition')); assert.equal(await page.evaluate(() => window.exitCanvas.isConnected), false);
-    const exitFrames = await page.evaluate(() => window.exitFrames); await writeFile(join(output, 'live-exit.json'), JSON.stringify(exitFrames, null, 2)); assert.ok(exitFrames.some(frame => frame.width > 350 && frame.width < 1200 && frame.opacity === 1)); assert.ok(exitFrames.at(-1).width < exitFrames[0].width);
+    const closing = await viewEval(v => {
+      const root = v.root, { x, y, width, height } = root.getBoundingClientRect();
+      window.exitFrames = new Promise(resolve => {
+        const frames = [];
+        const sample = () => {
+          if (!root.isConnected) { resolve(frames); return; }
+          const surface = root.closest('.kw-mode-surface');
+          if (surface) {
+            const rect = surface.getBoundingClientRect();
+            frames.push({ x: rect.x, y: rect.y, width: rect.width, height: rect.height, opacity: Number(getComputedStyle(surface).opacity), inert: root.inert });
+          }
+          requestAnimationFrame(sample);
+        };
+        requestAnimationFrame(sample);
+      });
+      return { x, y, width, height, id: v.board.id };
+    });
+    await page.locator('[data-kw-action="exit"]').click();
+    const exitFrames = await page.evaluate(() => window.exitFrames);
+    await writeFile(join(output, 'live-exit.json'), JSON.stringify(exitFrames, null, 2));
+    assert.ok(exitFrames.some(frame => frame.opacity > 0 && frame.opacity < .85));
+    assert.ok(exitFrames.every(frame => frame.inert && ['x', 'y', 'width', 'height'].every(key => Math.abs(frame[key] - closing[key]) < 1)));
+    assert.equal(await page.locator('.kw-mode-transition').count(), 0);
+    assert.equal(await page.locator('#kb-modal').evaluate(e => getComputedStyle(e).opacity), '1');
+    assert.equal(await page.locator('#kb-modal [data-kw-board]:focus').getAttribute('data-kw-board'), closing.id);
     await page.locator('#kb-modal [data-kw-new]').click(); await page.locator('.kw-prompt input').fill('Mixed shuffle'); await page.locator('.kw-prompt [type="submit"]').click(); await page.locator('.knowledge-workspace').waitFor(); await settle();
     const fixture = await viewEval((v, docId) => {
       const group = v.addNode('group', { width: 600 }, { x: 50, y: 100 }), folder = v.addNode('folder', { expanded: true, expandedWidth: 480 }, { x: 850, y: 550 });

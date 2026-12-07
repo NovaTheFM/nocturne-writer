@@ -224,6 +224,10 @@ try {
     assert.equal(await chromeBounds(primary), true);
     assert.equal(await chromeBounds(secondary), true);
     await page.screenshot({ path: join(output, 'narrow-split.png') });
+    await board(primary).locator('[data-kw-action="exit"]').click();
+    const returned = page.locator('.secondary-pane [data-kw-board]:focus');
+    assert.equal(await returned.getAttribute('data-kw-board'), primary);
+    assert.equal(await page.locator('.kw-mode-transition').count(), 0);
     await page.evaluate(() => window.nocturneApp.closeSecondaryPane());
     await board(primary).waitFor({ state: 'detached' });
     await page.setViewportSize({ width: 360, height: 780 });

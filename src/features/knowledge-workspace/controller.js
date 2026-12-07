@@ -8,6 +8,10 @@ import { KnowledgeCanvas } from './canvas.js';
 import { WorkspaceWindows } from './windows.js';
 import { WORKSPACE_MOTION } from './motion.js';
 
+const workspaceEnterDuration = WORKSPACE_MOTION.landing;
+const workspaceExitDuration = 240;
+const workspaceExitEasing = 'cubic-bezier(.4,0,.6,1)';
+
 export class KnowledgeWorkspaceController {
   constructor(app) {
     this.app = app; this.views = new Map(); this.histories = new Map(); this.statuses = new Map(); this.deletingBoards = new Map(); this.navigation = new Map(); this.entities = new WorkspaceEntities(app); this.windows = new WorkspaceWindows(this);
@@ -117,43 +121,92 @@ export class KnowledgeWorkspaceController {
     window.scrollTo({ left: 0, top: 0, behavior: 'instant' });
   }
 
-  exit(view) {
+  animateWorkspaceControls(root, entering) {
+    for (const [selector, y] of [['.kw-topbar', -5], ['.kw-bottom', 5]]) {
+      const control = root.querySelector(selector);
+      const visible = { opacity: 1, transform: 'translateY(0)' };
+      const recessed = { opacity: 0, transform: `translateY(${y}px)` };
+      const frames = entering ? [recessed, { ...recessed, offset: .12 }, visible] : [visible, recessed];
+      this.app.runMotion(control, frames, {
+        channel: 'workspace-mode', duration: entering ? workspaceEnterDuration : workspaceExitDuration,
+        easing: entering ? WORKSPACE_MOTION.easing : workspaceExitEasing,
+      });
+    }
+  }
+
+  closeLibrary() {
+    const modal = document.querySelector('#kb-modal.active');
+    if (!modal) return;
+    modal.classList.add('kw-library-fade');
+    this.app.closeOverlay(modal, { duration: workspaceEnterDuration });
+    const fade = modal.getAnimations().find(animation => animation.transitionProperty === 'opacity');
+    if (fade) fade.finished.catch(() => {}).then(() => modal.classList.remove('kw-library-fade'));
+    else modal.classList.remove('kw-library-fade');
+  }
+
+  exit(view, { returnToLibrary = true } = {}) {
     if (this.exitPromise) return this.exitPromise;
-    const operation = this.exitView(view); this.exitPromise = operation;
+    const operation = this.exitView(view, returnToLibrary); this.exitPromise = operation;
     const clear = () => { if (this.exitPromise === operation) this.exitPromise = null; }; operation.then(clear, clear); return operation;
   }
 
-  async exitView(view) {
-    const paneId = view.root.closest('.workspace-pane')?.dataset.paneId || 'primary';
+  async exitView(view, returnToLibrary) {
+    const root = view.root, pane = root.closest('.workspace-pane');
+    const paneId = pane?.dataset.paneId || 'primary';
     view.cancelGesture(); this.closeMenu(); await this.leavePane(paneId);
-    if (this.views.get(view.root) !== view || !view.root.isConnected) return;
-    const root = view.root, rect = root.getBoundingClientRect(), host = document.createElement('div'); host.className = 'kw-mode-transition';
-    Object.assign(host.style, { left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px` });
-    view.exiting = true; root.inert = true; root.classList.replace('knowledge-workspace', 'kw-retained-workspace'); delete root.dataset.knowledgeWorkspace; this.views.delete(root);
-    const surface = document.createElement('div'); surface.className = 'kw-mode-surface';
-    document.body.append(host); host.append(surface); surface.append(root);
+    if (this.views.get(root) !== view || !root.isConnected) return;
     const split = this.app.state.workspace.mode === 'split';
+    const mobile = this.app.isMobileLayout();
+    const modal = returnToLibrary && !split && !mobile ? document.getElementById('kb-modal') : null;
+    let host, surface, manager, opacity;
+    const cardIn = library => library?.querySelector(`[data-kw-board="${CSS.escape(view.board.id)}"]`);
+    if (!this.app.shouldReduceSurfaceMotion() && this.app.isSurfaceVisible(root)) {
+      const rect = root.getBoundingClientRect();
+      opacity = Number(getComputedStyle(root).opacity);
+      root.__nocturneMotions?.get('workspace-mode')?.animation.cancel();
+      host = document.createElement('div');
+      host.className = 'kw-mode-transition';
+      host.setAttribute('aria-hidden', 'true');
+      Object.assign(host.style, { left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px` });
+      view.exiting = true; root.inert = true; root.classList.replace('knowledge-workspace', 'kw-retained-workspace'); delete root.dataset.knowledgeWorkspace; this.views.delete(root);
+      surface = document.createElement('div'); surface.className = 'kw-mode-surface';
+      document.body.append(host); host.append(surface); surface.append(root);
+    }
     try {
-      this.app.openInPane(paneId, split ? { type: 'kb-tab', kbTab: 'workspaces' } : { type: null }, { workspaceFlushed: true }); this.syncShell();
-      if (!split) {
-        if (this.app.isMobileLayout()) { this.app.state.mobile.kbTab = 'workspaces'; this.app.switchMobileTab('lore'); }
-        else {
-          this.app.openKb('workspaces'); const modal = document.getElementById('kb-modal');
-          modal.getAnimations().forEach(animation => animation.finish());
-        }
+      this.app.openInPane(paneId, returnToLibrary && split ? { type: 'kb-tab', kbTab: 'workspaces' } : { type: null }, { workspaceFlushed: true });
+      if (host) {
+        pane?.__nocturneMotions?.get('view')?.animation.cancel();
+        pane?.__exitGhost?.remove();
       }
+      if (returnToLibrary) {
+        if (modal) {
+          modal.classList.add('kw-library-underlay');
+          this.app.openKb('workspaces');
+          modal.setAttribute('aria-hidden', 'false');
+        } else if (!split && mobile) {
+          this.app.state.mobile.kbTab = 'workspaces';
+          this.app.switchMobileTab('lore');
+        }
+        manager = (split ? pane : modal || document.querySelector('#mobile-tab-surface.active[data-mobile-tab="lore"]'))?.querySelector('[data-kw-manager]');
+        const card = cardIn(manager);
+        if (card?.getClientRects().length) card.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+      }
+      if (host) {
+        this.animateWorkspaceControls(root, false);
+        await this.app.runMotion(surface, [{ opacity }, { opacity: 0 }], {
+          channel: 'workspace-mode', duration: workspaceExitDuration, easing: workspaceExitEasing,
+        }).finished;
+      }
+    } finally {
+      modal?.classList.remove('kw-library-underlay');
+      if (host) { view.destroy({ save: false }); host.remove(); this.mountAll(); }
+    }
+    if (manager) {
       await new Promise(resolve => requestAnimationFrame(resolve));
-      const card = document.querySelector(`[data-kw-manager] [data-kw-board="${CSS.escape(view.board.id)}"]`);
-      if (card?.getClientRects().length) {
-        card.scrollIntoView({ block: 'nearest', behavior: 'instant' }); this.app.cancelElementAnimations(card);
-        const target = card.querySelector('.char-img').getBoundingClientRect(), scale = Math.min(target.width / rect.width, target.height / rect.height);
-        const x = target.left + (target.width - rect.width * scale) / 2 - rect.left, y = target.top + (target.height - rect.height * scale) / 2 - rect.top;
-        const transform = `translate(${x}px,${y}px) scale(${scale})`, borderRadius = `${20 / scale}px ${20 / scale}px 0 0`;
-        for (const chrome of root.querySelectorAll(':scope > .kw-topbar, :scope > .kw-bottom')) this.app.runMotion(chrome, [{ opacity: 1 }, { opacity: 0 }], { channel: 'workspace-mode', duration: 100 });
-        await this.app.runMotion(surface, [{ opacity: 1, transform: 'none', borderRadius: '0px', easing: WORKSPACE_MOTION.easing }, { opacity: 1, transform, borderRadius, offset: .82 }, { opacity: 0, transform, borderRadius }], { channel: 'workspace-mode', duration: WORKSPACE_MOTION.container, easing: 'linear', startFromCurrent: false }).finished;
-      } else await this.app.runMotion(surface, [{ opacity: 1, transform: 'translateY(0)' }, { opacity: 0, transform: 'translateY(-8px)' }], { channel: 'workspace-mode', duration: WORKSPACE_MOTION.landing, startFromCurrent: false }).finished;
-    } finally { view.destroy({ save: false }); host.remove(); this.mountAll(); }
-    document.querySelector(`[data-kw-manager] [data-kw-board="${CSS.escape(view.board.id)}"]`)?.focus({ preventScroll: true });
+      const card = cardIn(manager);
+      const focus = this.app.isSurfaceVisible(card) ? card : manager.querySelector('[data-kw-manager-search]');
+      if (this.app.isSurfaceVisible(focus)) focus.focus({ preventScroll: true });
+    }
   }
 
   handleBack() {
@@ -241,7 +294,7 @@ export class KnowledgeWorkspaceController {
           if (!current() || !this.repository.get(id) || this.deletingBoards.has(id)) return;
           existing = [...this.views.values()].find(view => view.board.id === id && view.root.isConnected);
         }
-        this.app.closeOverlay(document.getElementById('kb-modal'));
+        this.closeLibrary();
         if (this.app.isMobileLayout()) this.app.closeMobileToEditor();
         if (existing) {
           this.app.setFocusedPane(this.paneFor(existing.root) || paneId);
@@ -253,7 +306,10 @@ export class KnowledgeWorkspaceController {
         const view = [...this.views.values()].find(view => view.board.id === id);
         if (!view) return;
         view.root.focus({ preventScroll: true });
-        this.app.runMotion(view.world, [{ opacity: .18 }, { opacity: 1 }], { channel: 'workspace-mode', duration: WORKSPACE_MOTION.landing, startFromCurrent: false });
+        this.app.runMotion(view.root, [{ opacity: .72 }, { opacity: 1 }], {
+          channel: 'workspace-mode', duration: workspaceEnterDuration, easing: WORKSPACE_MOTION.easing,
+        });
+        this.animateWorkspaceControls(view.root, true);
       });
     } catch (error) { this.app.toast(error.message); }
   }
@@ -354,7 +410,7 @@ export class KnowledgeWorkspaceController {
       ] : []),
       { label: 'Плотность сетки', icon: 'bx-dots-horizontal', run: async () => { const value = await this.prompt(t('Плотность сетки'), t('Шаг от 12 до 96'), String(view.board.gridSize)); const size = Number(value); if (value && Number.isFinite(size)) { view.board.gridSize = Math.max(12, Math.min(96, size)); view.changed(); view.render(); } } },
       { label: 'Управление рабочей областью', icon: 'bx-mouse', run: () => this.app.openSettingsTab('workspace-controls') },
-      { label: 'Закрыть рабочую область', icon: 'bx-x', run: () => this.navigatePane(ownPane || 'primary', () => this.app.openInPane(ownPane || 'primary', { type: null }, { workspaceFlushed: true })) },
+      { label: 'Закрыть рабочую область', icon: 'bx-x', run: () => this.exit(view, { returnToLibrary: false }) },
     ], { anchor, toggle: true });
   }
 
