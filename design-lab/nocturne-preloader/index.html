@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#08080a">
+  <title>Nocturne · Прелоадер</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font: 14px/1.5 system-ui, sans-serif;
+      background: #08080a;
+    }
+
+    body { margin: 0; }
+
+    main {
+      position: fixed;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      overflow: hidden;
+      isolation: isolate;
+      background: radial-gradient(ellipse at 48% 68%, #8b5cf61c, transparent 64%), #08080a;
+    }
+
+    canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
+    [hidden] { display: none !important; }
+
+    .fallback { position: absolute; margin: 0; color: #eaeaea; font: italic clamp(52px, 11vw, 120px)/1.15 Georgia, serif; }
+    .sr-only { width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+    button {
+      position: absolute;
+      bottom: max(26px, env(safe-area-inset-bottom, 0px) + 12px, min(6svh, 56px));
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 44px;
+      padding: 0 16px;
+      border: 1px solid #8b5cf640;
+      border-radius: 12px;
+      background: #121216;
+      color: #c1b8d2;
+      font: inherit;
+      cursor: pointer;
+      opacity: 0;
+      transform: translateY(5px);
+      transition: opacity .35s ease, transform .35s ease, background .2s ease, color .2s ease;
+    }
+
+    button.ready { opacity: 1; transform: translateY(0); }
+    button:hover { background: #201930; color: #eaeaea; }
+    button:focus-visible { outline: 2px solid #a78bfa; outline-offset: 4px; }
+    button span { color: #a78bfa; font-size: 19px; line-height: 1; }
+
+    @media (prefers-reduced-motion: reduce) {
+      button { transition: none; }
+    }
+  </style>
+  <script src="scene.js" defer></script>
+</head>
+<body>
+  <main aria-label="Nocturne">
+    <h1 class="fallback">Nocturne</h1>
+    <canvas aria-hidden="true" hidden></canvas>
+    <button type="button" hidden><span aria-hidden="true">↻</span>Повторить</button>
+  </main>
+</body>
+</html>
