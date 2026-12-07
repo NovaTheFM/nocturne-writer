@@ -59,22 +59,17 @@ fn last_fit(length: usize, mut fits: impl FnMut(usize) -> bool) -> Option<usize>
     Some(left)
 }
 
-fn wrap_text(
+fn wrap_boundaries(
     text: &str,
+    boundaries: &[Boundary],
     width: f64,
     indent: f64,
     emergency: bool,
     mut measure: impl FnMut(u32, u32) -> f64,
 ) -> Vec<u32> {
-    let boundaries = positions(text);
     let Some(total) = boundaries.last().map(|boundary| boundary.end) else {
         return Vec::new();
     };
-    let caps: Vec<_> = boundaries
-        .iter()
-        .enumerate()
-        .filter_map(|(i, b)| b.mandatory.then_some(i))
-        .collect();
     let mut graphemes = Vec::new();
     let mut breaks = Vec::new();
     let mut next = 0;
@@ -84,11 +79,12 @@ fn wrap_text(
         while next < boundaries.len() && boundaries[next].end <= from {
             next += 1;
         }
-        while caps[cap] < next {
+        cap = cap.max(next);
+        while !boundaries[cap].mandatory {
             cap += 1;
         }
         let space = if from == 0 { width - indent } else { width };
-        let segment = &boundaries[next..=caps[cap]];
+        let segment = &boundaries[next..=cap];
         let end = if let Some(index) = last_fit(segment.len(), |index| {
             let ink = segment[index].ink.max(from);
             measure(from, ink) <= space
@@ -121,10 +117,12 @@ fn wrap_text(
 mod wasm {
     use super::*;
     use std::cell::RefCell;
+    use std::collections::HashMap;
 
     thread_local! {
         static TEXT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
         static BREAKS: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
+        static BOUNDARIES: RefCell<HashMap<String, Vec<Boundary>>> = RefCell::new(HashMap::new());
     }
 
     #[unsafe(no_mangle)]
@@ -141,9 +139,21 @@ mod wasm {
             let Ok(text) = std::str::from_utf8(bytes) else {
                 return Vec::new();
             };
-            wrap_text(text, width, indent, emergency, |from, to| {
+            let measure = |from, to| {
                 // SAFETY: The host measures a substring of the UTF-16 input synchronously.
                 unsafe { text_width(from, to) }
+            };
+            if text.len() > 8192 {
+                return wrap_boundaries(text, &positions(text), width, indent, emergency, measure);
+            }
+            BOUNDARIES.with_borrow_mut(|cache| {
+                if !cache.contains_key(text) {
+                    if cache.len() >= 256 {
+                        cache.clear();
+                    }
+                    cache.insert(text.to_owned(), positions(text));
+                }
+                wrap_boundaries(text, &cache[text], width, indent, emergency, measure)
             })
         });
         let length = breaks.len();
@@ -164,9 +174,12 @@ mod tests {
     #[test]
     fn wraps_at_legal_boundaries_and_preserves_graphemes() {
         let measure = |from, to| f64::from(to - from);
-        assert_eq!(wrap_text("abc def ghij", 6.0, 2.0, false, measure), [4, 8]);
-        assert_eq!(wrap_text("ab cd\nef gh", 7.0, 0.0, false, measure), [6]);
-        assert_eq!(wrap_text("🌙🌕", 1.0, 0.0, true, measure), [2]);
-        assert!(wrap_text("abc", 1.0, 0.0, false, measure).is_empty());
+        let wrap = |text, width, indent, emergency| {
+            wrap_boundaries(text, &positions(text), width, indent, emergency, measure)
+        };
+        assert_eq!(wrap("abc def ghij", 6.0, 2.0, false), [4, 8]);
+        assert_eq!(wrap("ab cd\nef gh", 7.0, 0.0, false), [6]);
+        assert_eq!(wrap("🌙🌕", 1.0, 0.0, true), [2]);
+        assert!(wrap("abc", 1.0, 0.0, false).is_empty());
     }
 }

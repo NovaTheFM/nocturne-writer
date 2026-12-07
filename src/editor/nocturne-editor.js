@@ -2,14 +2,14 @@ import { msg } from '../core/i18n.js';
 import { BookmarkExtension, BookmarkStep, bookmarkPluginKey } from './bookmark-plugin.js';
 import { normalizeBookmarks, editorIndex } from '../features/bookmark-model.js';
 import { Editor, Extension, StarterKit, TextAlign, Underline, Placeholder, Plugin, PluginKey, Decoration, DecorationSet, HorizontalRule, TextSelection } from '../vendor/tiptap/nocturne-tiptap.bundle.js';
-import { ensureTiptapBlockIds, legacyAstToHtml, tiptapJsonToLegacyAst } from './document-adapter.js';
+import { ensureTiptapBlockIds, legacyAstToHtml, projectWritingDocument, tiptapJsonToLegacyAst } from './document-adapter.js';
 import { beginVisualResize, calculateVisualPages, disposeVisualPagination, scheduleVisibleWraps, updateActivePageHighlight } from './visual-pagination.js';
 import { NocturneWriterAnalysis, writerAnalysisKey } from './writer-analysis.js';
 import { paginationPluginKey } from './pagination-state.js';
-import { writingSmartInput } from './rust-writing-engine.js';
+import { writingLayout, writingSmartInput } from './rust-writing-engine.js';
 import { revealViewportSelection, viewportPaginationActive } from './viewport-pagination.js';
 import { normalizeTypoToken } from '../core/typos.js';
-import { uid, buildSummary } from '../core/utils.js';
+import { uid, buildSummary, buildSummaryFromText } from '../core/utils.js';
 
 export { paginationPluginKey };
 export const activeBlockPluginKey = new PluginKey('nocturneActiveBlock');
@@ -747,13 +747,27 @@ export class NocturneEditorBridge {
     if (!instance?.editor) return null;
     const doc = this.getDoc?.(instance.docId);
     if (doc) {
-      doc.pmJson = ensureTiptapBlockIds(instance.editor.getJSON());
-      doc.ast = tiptapJsonToLegacyAst(doc.pmJson);
-      doc.summary = doc.description || buildSummary(doc.ast);
+      if (writingLayout()) {
+        const { pmJson, ast, text, words } = projectWritingDocument(instance.editor.state.doc);
+        doc.pmJson = pmJson;
+        doc.ast = ast;
+        doc.summary = doc.description || buildSummaryFromText(text);
+        instance.writingProjection = { ast, words };
+      } else {
+        instance.writingProjection = null;
+        doc.pmJson = ensureTiptapBlockIds(instance.editor.getJSON());
+        doc.ast = tiptapJsonToLegacyAst(doc.pmJson);
+        doc.summary = doc.description || buildSummary(doc.ast);
+      }
       doc._needsModelSync = false;
       return doc;
     }
     return null;
+  }
+
+  projectedWordCount(paneId, doc) {
+    const projection = this.instances.get(paneId)?.writingProjection;
+    if (writingLayout() && projection?.ast === doc.ast && !doc._needsModelSync) return projection.words;
   }
 
   updateAnalysis() {

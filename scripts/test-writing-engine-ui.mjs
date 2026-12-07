@@ -251,13 +251,24 @@ try {
   assert.deepEqual(undoneAndRedone, [bookmark.from, bookmark.shifted]);
   await mode(true);
 
-  const saved = await page.evaluate(async () => {
+  const { saved, projected, reference } = await page.evaluate(async () => {
     const app = window.nocturneApp;
-    if (app.nocturneEditor.get('primary') !== window.__writingEngineEditor) throw Error('Switch replaced the open editor');
+    const editor = app.nocturneEditor.get('primary');
+    if (editor !== window.__writingEngineEditor) throw Error('Switch replaced the open editor');
+    const { ensureTiptapBlockIds, tiptapJsonToLegacyAst } = await import('./src/editor/document-adapter.js');
+    const { buildSummary, countWords, docText } = await import('./src/core/utils.js');
+    const pmJson = ensureTiptapBlockIds(editor.getJSON());
+    const ast = tiptapJsonToLegacyAst(pmJson);
     const id = app.getFocusedDoc().id;
     await app.saveDocById(id, { silent: true });
-    return app.getFocusedDoc().pmJson;
+    const doc = app.getFocusedDoc();
+    return {
+      saved: doc.pmJson,
+      projected: { ast: doc.ast, summary: doc.summary, words: app.nocturneEditor.projectedWordCount('primary', doc) },
+      reference: { pmJson, ast, summary: doc.description || buildSummary(ast), words: countWords(docText(ast)) },
+    };
   });
+  assert.deepEqual({ pmJson: saved, ...projected }, reference);
   await page.reload();
   await page.waitForFunction(() => window.nocturneApp?.startupInteractionReady);
   assert.equal((await status(page)).enabled, true);

@@ -10,12 +10,13 @@ function typography(view) {
   return [style.fontFamily, style.fontSize, style.lineHeight, style.letterSpacing, view.dom.closest('.app-shell')?.className].join('|');
 }
 
-export function normalizePaginationCopy(copy) {
+export function normalizePaginationCopy(copy, unwrapBreaks = false) {
   copy.querySelectorAll('.ProseMirror-widget').forEach(widget => widget.remove());
   for (const wrap of copy.querySelectorAll('[data-rust-wrap="soft"]')) {
     for (const run of wrap.querySelectorAll('[data-rust-wrap-run]')) run.replaceWith(...run.childNodes);
     wrap.normalize();
   }
+  const unwrapped = [];
   for (const element of [copy, ...copy.querySelectorAll('*')]) {
     for (const attr of ['id', 'data-block-id', 'data-source-block-id', 'data-doc-id', 'data-pane-id', 'data-viewport-hidden', 'data-rust-wrap']) element.removeAttribute(attr);
     element.classList.remove('active-block', 'pm-viewport-hidden');
@@ -23,9 +24,16 @@ export function normalizePaginationCopy(copy) {
       element.removeAttribute('data-pagination-break');
       element.classList.remove('pm-page-start-inline', 'pm-page-start-empty', 'pm-page-start-atom', 'pm-page-end-empty');
       element.style.removeProperty('--page-spacer-height'); element.style.removeProperty('--page-original-margin');
+      if (unwrapBreaks && element.tagName === 'SPAN' && !element.className && !element.style.length
+        && [...element.attributes].every(attr => attr.name === 'class' || attr.name === 'style')) {
+        const parent = element.parentNode;
+        element.replaceWith(...element.childNodes);
+        unwrapped.push(parent);
+      }
     }
     element.style.contentVisibility = 'visible';
   }
+  for (const element of new Set(unwrapped)) element.normalize();
 }
 
 export function beginViewportPagination(view, shell) {

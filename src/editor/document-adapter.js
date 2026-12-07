@@ -1,4 +1,4 @@
-import { escapeHtml, uid } from '../core/utils.js';
+import { blockText, countWords, escapeHtml, uid } from '../core/utils.js';
 
 const INLINE_MARK_TAGS = {
   bold: ['strong', 'b'],
@@ -39,6 +39,11 @@ export function tiptapJsonToLegacyAst(pmJson = null) {
 export function ensureTiptapBlockIds(pmJson = null) {
   if (!pmJson || typeof pmJson !== 'object') return pmJson;
   const copy = structuredClone(pmJson);
+  assignBlockIds(copy);
+  return copy;
+}
+
+function assignBlockIds(copy) {
   let index = 0;
   const seenIds = new Set();
   const visit = (node) => {
@@ -55,7 +60,37 @@ export function ensureTiptapBlockIds(pmJson = null) {
     (node.content || []).forEach(visit);
   };
   visit(copy);
-  return copy;
+}
+
+const projectedBlocks = new WeakMap();
+
+export function projectWritingDocument(doc) {
+  const pmJson = doc.toJSON();
+  assignBlockIds(pmJson);
+  if (pmJson.attrs) pmJson.attrs = structuredClone(pmJson.attrs);
+  if (pmJson.marks) pmJson.marks = structuredClone(pmJson.marks);
+  const blocks = [], text = [];
+  let words = 0;
+  doc.forEach((node, _, index) => {
+    let json = pmJson.content[index];
+    // A plain paragraph only contains owned arrays, text, and scalar attributes after normalization.
+    if (json.type !== 'paragraph' || json.marks || json.content?.some(child => child.type !== 'text' || child.marks)
+      || Object.values(json.attrs).some(value => value !== null && typeof value === 'object')) {
+      json = pmJson.content[index] = structuredClone(json);
+    }
+    let cached = projectedBlocks.get(node);
+    if (!cached || cached.id !== json.attrs?.blockId) {
+      const legacy = jsonNodeToLegacyBlocks(json);
+      const fragments = legacy.map(blockText);
+      cached = { id: json.attrs?.blockId, legacy, text: fragments, words: fragments.reduce((sum, fragment) => sum + countWords(fragment), 0) };
+      if (cached.id && node.type.name !== 'blockquote') projectedBlocks.set(node, cached);
+    }
+    for (const block of cached.legacy) blocks.push({ ...block });
+    text.push(...cached.text);
+    words += cached.words;
+  });
+  const ast = blocks.length ? { type: 'doc', blocks } : tiptapJsonToLegacyAst(pmJson);
+  return { pmJson, ast, text: text.join('\n\n'), words };
 }
 
 export function plainTextFromTiptapJson(pmJson = null) {

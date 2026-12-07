@@ -8,6 +8,7 @@ import { chooseDefaultInterfaceLanguage } from './qa/first-run-language.mjs';
 
 const port = 5368, url = `http://localhost:${port}`;
 const diverse = process.argv.includes('--diverse');
+const freshWidths = process.argv.includes('--fresh-widths');
 const output = resolve(process.env.NOCTURNE_QA_OUTPUT || 'release/qa/writing-engine-performance');
 await mkdir(output, { recursive: true });
 const server = spawn(process.execPath, ['server.mjs'], {
@@ -26,7 +27,7 @@ try {
   await page.goto(url);
   await chooseDefaultInterfaceLanguage(page);
   await page.waitForFunction(() => window.nocturneApp?.startupInteractionReady);
-  const report = await page.evaluate(async diverse => {
+  const report = await page.evaluate(async ({ diverse, freshWidths }) => {
     const app = window.nocturneApp;
     const { configureWritingEngine, writingHistoryStatus, writingLayout } = await import('./src/editor/rust-writing-engine.js');
     const { closeHistory } = await import('./src/vendor/tiptap/nocturne-tiptap.bundle.js');
@@ -54,10 +55,14 @@ try {
     })) };
     const rounds = 7, inserts = 100, historyActions = 24;
     const widths = [710, 770, 735];
+    const testedWidths = [];
     const samples = { js: [], rust: [] };
     const snapshots = {};
+    let rustPagePlans = 0;
 
     for (let round = -2; round < rounds; round++) {
+      const roundWidths = freshWidths ? widths.map(width => width + (round + 2) * 3) : widths;
+      if (round >= 0) testedWidths.push(roundWidths);
       for (const mode of round % 2 ? ['rust', 'js'] : ['js', 'rust']) {
         const enabled = mode === 'rust';
         if (!await configureWritingEngine(enabled)) throw Error('Could not load writing engine');
@@ -85,7 +90,7 @@ try {
         const pagePositions = [];
         const layoutAtWidths = positions => {
           const startLayout = performance.now();
-          for (const width of widths) {
+          for (const width of roundWidths) {
             pageShell.style.setProperty('width', width + 'px', 'important');
             app.nocturneEditor.flushVisualPages('primary');
             const state = paginationPluginKey.getState(editor.state);
@@ -101,7 +106,8 @@ try {
         snapshots[mode] = { text: editor.getText(), pagePositions };
         if (enabled) {
           const state = writingHistoryStatus();
-          if (!state.replayed || !state.transactions || !state.mapped || !explicitBreaks || !writingLayout().status().pagePlans) {
+          rustPagePlans += writingLayout().status().pagePlans;
+          if (!state.replayed || !state.transactions || !state.mapped || !explicitBreaks) {
             throw Error('The experimental engine did not handle the benchmark workloads');
           }
         }
@@ -110,15 +116,17 @@ try {
       }
       if (JSON.stringify(snapshots.js) !== JSON.stringify(snapshots.rust)) throw Error('The compared engines produced different content or pages');
     }
+    if (!rustPagePlans) throw Error('Rust did not calculate any page plans');
     const median = values => values.slice().sort((a, b) => a - b)[Math.floor(values.length / 2)];
     const medianMs = Object.fromEntries(Object.entries(samples).map(([mode, runs]) => [
       mode, Object.fromEntries(['typing', 'undoRedo', 'layout', 'repeatedLayout'].map(key => [key, median(runs.map(run => run[key]))])),
     ]));
     return {
       runtime: navigator.userAgent, rounds, inserts, historyActions, paragraphs: content.content.length,
-      widths, medianMs, samples, corpus: diverse ? 'distinct-paragraphs' : 'repeated-paragraphs',
+      widths: freshWidths ? testedWidths : widths, freshWidths, rustPagePlans, medianMs, samples,
+      corpus: diverse ? 'distinct-paragraphs' : 'repeated-paragraphs',
     };
-  }, diverse);
+  }, { diverse, freshWidths });
   assert.ok(report.medianMs.js.typing > 0 && report.medianMs.rust.typing > 0);
   results.push({ status: 'PASS', name: 'Matched Chromium editor workloads', ...report });
   console.log(JSON.stringify(report.medianMs, null, 2));

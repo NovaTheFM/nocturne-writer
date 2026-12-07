@@ -131,7 +131,11 @@ export function countWords(text = '') {
 }
 
 export function buildSummary(ast) {
-  const text = docText(ast).replace(/\s+/g, ' ').trim();
+  return buildSummaryFromText(docText(ast));
+}
+
+export function buildSummaryFromText(value) {
+  const text = value.replace(/\s+/g, ' ').trim();
   if (!text) return 'Пустая глава.';
   const sentences = text.match(/[^.!?…]+[.!?…]?/g) || [text];
   return sentences.slice(0, 2).join(' ').slice(0, 180);

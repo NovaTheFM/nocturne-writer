@@ -13279,13 +13279,14 @@ class NocturneWriter {
     const suppressed = transaction?.getMeta?.('paste') || transaction?.getMeta?.('uiEvent') === 'paste'
       || Object.keys(transaction?.meta || {}).some(key => key.startsWith('history$'))
       || transaction?.getMeta?.('preventUpdate') !== undefined;
+    const projectedCount = this.nocturneEditor.projectedWordCount(paneId, doc);
     if (suppressed) {
-      const current = countWords(docText(doc.ast));
+      const current = projectedCount ?? countWords(docText(doc.ast));
       const previous = this.docWordBaselines.get(doc.id) ?? current;
       const high = this.docHighWatermarks.get(doc.id) ?? previous;
       this.docHighWatermarks.set(doc.id, Math.max(current, high + current - previous));
       this.docWordBaselines.set(doc.id, current);
-    } else this.collectWritingProgress(doc);
+    } else this.collectWritingProgress(doc, projectedCount);
     this.renderGoal();
     this.saveDocByIdDebounced(doc.id);
     this.scheduleSyncForDoc(doc.id, { inputType: transaction?.getMeta?.('uiEvent') || 'prosemirrorTransaction' });
@@ -16310,8 +16311,7 @@ class NocturneWriter {
     }
   }
 
-  collectWritingProgress(doc) {
-    const current = countWords(docText(doc.ast));
+  collectWritingProgress(doc, current = countWords(docText(doc.ast))) {
     const previous = this.docWordBaselines.get(doc.id) ?? current;
     let high = this.docHighWatermarks.get(doc.id) ?? previous;
     if (previous - current >= 15) high = current;
