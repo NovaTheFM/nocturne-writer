@@ -187,8 +187,8 @@
   const returnEnd = returnStart + 1.36;
   const duration = returnEnd + .65;
   const statusStart = 1.12;
-  const statusTextStart = 2.61;
-  const statusReady = 3.50;
+  const waveTextStart = 2.61;
+  const waveReady = 3.50;
   const moonStart = lastStroke.end + .26;
   const moonRevealTime = .91;
   const moonReady = moonStart + moonRevealTime;
@@ -597,30 +597,30 @@
     return points;
   }
 
-  function prepareStatus() {
-    const mask = document.createElement('canvas');
-    const sketch = mask.getContext('2d', { willReadFrequently: true });
-    if (!sketch) return null;
-
-    const label = statusLabel.textContent.trim();
-    const bounds = statusLabel.getBoundingClientRect();
-    const style = getComputedStyle(statusLabel);
-    const font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+  function sampleStatusText(mask, sketch, text, font, lineHeight) {
     const density = 2;
     sketch.font = font;
-    mask.width = Math.ceil((sketch.measureText(label).width + 8) * density);
-    mask.height = Math.ceil((bounds.height + 8) * density);
+    mask.width = Math.ceil((sketch.measureText(text).width + 8) * density);
+    mask.height = Math.ceil((lineHeight + 8) * density);
     sketch.scale(density, density);
     sketch.font = font;
     sketch.textAlign = 'center';
     sketch.textBaseline = 'middle';
-    sketch.fillText(label, mask.width / (2 * density), mask.height / (2 * density));
-
+    const centerX = mask.width / 2;
+    const centerY = mask.height / 2;
+    sketch.fillText(text, centerX / density, centerY / density);
     const { data } = sketch.getImageData(0, 0, mask.width, mask.height);
-    const dots = statusTargets(data, mask.width, mask.height).map(([x, y], index) => ({
-      x: (x - mask.width / 2) / density,
-      y: (y - mask.height / 2) / density,
-      start: statusStart + x / mask.width * .44 + variation(index, 20) * .38,
+    return statusTargets(data, mask.width, mask.height).map(([x, y]) => ({
+      x: (x - centerX) / density,
+      y: (y - centerY) / density,
+      fraction: x / mask.width,
+    }));
+  }
+
+  function waveStatus(points) {
+    return points.map((point, index) => ({
+      ...point,
+      start: statusStart + point.fraction * .44 + variation(index, 20) * .38,
       span: .88 + variation(index, 21) * .43,
       drift: (variation(index, 22) - .5) * 64,
       lift: 8 + variation(index, 23) * 25,
@@ -628,40 +628,119 @@
       radius: .36 + variation(index, 25) * .53,
       brightness: .47 + variation(index, 26) * .43,
     }));
-    const color = style.getPropertyValue('--status-ink').trim();
-    return { label, font, color, dots, x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 };
   }
 
-  function paintStatus(time) {
-    if (!statusLayout || time <= statusStart) return;
-    const { label, font, color, dots, x, y } = statusLayout;
-    const solid = smooth(phase(time, statusTextStart, statusReady));
-    context.save();
-    context.translate(x, y);
+  function statusLetters(mask, sketch, label, font, lineHeight) {
+    const letters = [];
+    sketch.font = font;
+    const fullWidth = sketch.measureText(label).width;
+    let prefix = '';
+    let next = statusStart;
+    for (const letter of label) {
+      prefix += letter;
+      if (letter === ' ') {
+        next += .13;
+        continue;
+      }
+      const width = sketch.measureText(letter).width;
+      const x = sketch.measureText(prefix).width - (fullWidth + width) / 2;
+      const span = .175 + Math.min(.075, width * .006);
+      const dots = sampleStatusText(mask, sketch, letter, font, lineHeight).map((point, index) => {
+        const seed = letters.length * 71 + index;
+        return {
+          ...point,
+          delay: variation(seed, 30) * .15,
+          travel: .58 + variation(seed, 31) * .23,
+          drift: (variation(seed, 32) - .5) * 22,
+          lift: 7 + variation(seed, 33) * 15,
+          curve: (variation(seed, 34) - .5) * 7,
+          radius: .44 + variation(seed, 35) * .49,
+          brightness: .58 + variation(seed, 36) * .42,
+        };
+      });
+      letters.push({ letter, x, start: next, end: next + span, dots });
+      next += span;
+    }
+    return letters;
+  }
+
+  function prepareStatus() {
+    const mask = document.createElement('canvas');
+    const sketch = mask.getContext('2d', { willReadFrequently: true });
+    if (!sketch) return null;
+    const label = statusLabel.textContent.trim();
+    const bounds = statusLabel.getBoundingClientRect();
+    const style = getComputedStyle(statusLabel);
+    const font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    const color = style.getPropertyValue('--status-ink').trim();
+    const layout = { label, font, color, x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 };
+    if (new URLSearchParams(location.search).get('status') === 'wave') {
+      layout.wave = waveStatus(sampleStatusText(mask, sketch, label, font, bounds.height));
+    } else {
+      layout.letters = statusLetters(mask, sketch, label, font, bounds.height);
+    }
+    return layout;
+  }
+
+  function paintStatusDot(dot, x, progress, alpha) {
+    const scatter = 1 - smooth(progress);
+    const arc = Math.sin(Math.PI * progress);
+    context.globalAlpha = dot.brightness * alpha;
+    context.beginPath();
+    context.arc(x + dot.x + dot.drift * scatter + dot.curve * arc,
+      dot.y + dot.lift * scatter - 2.3 * arc, dot.radius * lerp(.84, 1, progress), 0, Math.PI * 2);
+    context.fill();
+  }
+
+  function paintStatusWave({ label, color, wave }, time) {
+    const solid = smooth(phase(time, waveTextStart, waveReady));
     if (solid < 1) {
       context.fillStyle = '#d8bdff';
-      for (const dot of dots) {
+      for (const dot of wave) {
         const age = time - dot.start;
         if (age <= 0) continue;
         const progress = clamp(age / dot.span);
-        const scatter = 1 - smooth(progress);
-        const arc = Math.sin(Math.PI * progress);
         const appear = smooth(clamp(age / .22));
-        context.globalAlpha = dot.brightness * appear * (1 - solid);
-        context.beginPath();
-        context.arc(dot.x + dot.drift * scatter + dot.curve * arc,
-          dot.y + dot.lift * scatter - 2.3 * arc, dot.radius * lerp(.84, 1, progress), 0, Math.PI * 2);
-        context.fill();
+        paintStatusDot(dot, 0, progress, appear * (1 - solid));
       }
     }
     if (solid > 0) {
       context.globalAlpha = solid;
       context.fillStyle = color;
-      context.font = font;
-      context.textAlign = 'center';
-      context.textBaseline = 'middle';
       context.fillText(label, 0, 0);
     }
+  }
+
+  function paintStatusLetters({ letters, color }, time) {
+    for (const glyph of letters) {
+      if (time <= glyph.start) break;
+      const progress = phase(time, glyph.start, glyph.end);
+      const solid = smooth(phase(progress, .73, 1));
+      if (solid < 1) {
+        context.fillStyle = '#d8bdff';
+        for (const dot of glyph.dots) {
+          const age = progress - dot.delay;
+          if (age <= 0) continue;
+          paintStatusDot(dot, glyph.x, clamp(age / dot.travel), smooth(clamp(age / .22)) * (1 - solid));
+        }
+      }
+      if (solid > 0) {
+        context.globalAlpha = solid;
+        context.fillStyle = color;
+        context.fillText(glyph.letter, glyph.x, 0);
+      }
+    }
+  }
+
+  function paintStatus(time) {
+    if (!statusLayout || time <= statusStart) return;
+    context.save();
+    context.translate(statusLayout.x, statusLayout.y);
+    context.font = statusLayout.font;
+    context.textAlign = 'center';
+    context.textBaseline = 'middle';
+    if (statusLayout.wave) paintStatusWave(statusLayout, time);
+    else paintStatusLetters(statusLayout, time);
     context.restore();
   }
 
