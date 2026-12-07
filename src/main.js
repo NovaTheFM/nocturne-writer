@@ -455,7 +455,7 @@ class NocturneWriter {
     const openedNativeFiles = await this.openPendingNativeFiles();
 
     // Check if new version first run (specifically for Electron desktop users)
-    const currentVersion = '1.2.3';
+    const currentVersion = '1.2.4';
     const showWhatsNew = this.runtime.isElectron && this.state.settings.lastSeenVersion !== currentVersion;
     if (openedNativeFiles) {
       this.state.settings.lastSeenVersion = currentVersion;
@@ -23352,7 +23352,7 @@ ${raw}`;
       format: 'nocturnedump',
       version: 1,
       appName: 'Nocturne Writer',
-      appVersion: '1.2.3',
+      appVersion: '1.2.4',
       schemaVersion: 4,
       exportedAt: new Date().toISOString(),
       encrypted: !!this.state.settings.e2e,
@@ -23820,7 +23820,32 @@ ${raw}`;
             <h2 style="text-align: center; margin: 0 0 4px; font-size: 22px; color: var(--text-main); font-weight: 700;">Что нового</h2>
             <p style="text-align: center; margin: 0 0 20px; font-size: 13px; color: var(--text-muted, #a1a1aa);">Луна хочет рассказать вам о новинках!</p>
             <div class="whats-new-body" style="max-height: 280px; overflow-y: auto; padding-right: 8px; font-size: 14px; line-height: 1.6; color: var(--text-main);">
-              <p style="margin: 0 0 16px; font-weight: 600; color: var(--accent);">Версия 1.2.3</p>
+              <p style="margin: 0 0 16px; font-weight: 600; color: var(--accent);">Версия 1.2.4</p>
+
+              <p style="margin: 0 0 4px; font-weight: 600;">Новая заставка</p>
+              <ul style="margin: 0 0 16px; padding-left: 20px;">
+                <li>Перо и чернильница собираются из частиц. Перо выводит Nocturne, затем проявляется полумесяц. В поддерживаемых браузерах анимация рисуется отдельно от загрузки редактора.</li>
+                <li>В настройках появился «Ускоренный прелоадер». Он закрывает заставку, как только приложение готово к работе.</li>
+              </ul>
+              <p style="margin: 0 0 4px; font-weight: 600;">Переводчик в Базе знаний</p>
+              <ul style="margin: 0 0 16px; padding-left: 20px;">
+                <li>Переводите слова и фразы на десять языков одновременно. Доступны история, произношение и транслитерация. Переводчик можно открыть справа от рукописи.</li>
+                <li>Для каждого произведения можно сохранить несколько вариантов перевода одного слова и найти их по оригиналу или переводу. Словарь включается в резервную копию.</li>
+              </ul>
+              <p style="margin: 0 0 4px; font-weight: 600;">Рабочие области</p>
+              <ul style="margin: 0 0 16px; padding-left: 20px;">
+                <li>Рабочие области можно найти с клавиатуры, открыть из палитры команд или выбрать для соседней панели. Поиск раскрывает нужную папку и переводит фокус к результату.</li>
+                <li>Холст открывается и закрывается плавнее. Обводка карточек сохраняет толщину на углах. В Electron исправлено положение холста и кнопок окна.</li>
+                <li>Открытые материалы сохраняются перед переключением области. При повторном открытии восстанавливаются окна редактора, положение камеры и прокрутка папок.</li>
+              </ul>
+              <p style="margin: 0 0 4px; font-weight: 600;">Редактор и производительность</p>
+              <ul style="margin: 0 0 16px; padding-left: 20px;">
+                <li>Восстановлены привычный вид каретки и плавное дыхание при наборе текста.</li>
+                <li>Ускорены локальная проверка текста, поиск, сравнение версий, подсчёт слов и экспорт DOCX.</li>
+                <li>В экспериментальном режиме Rust ускоряет набор, операции с абзацами, переносы строк и пагинацию. В нём доступна отрисовка рукописи на Canvas. Режим выключен по умолчанию.</li>
+              </ul>
+              <hr style="border: 0; border-top: 1px solid var(--border); margin: 20px 0;">
+              <p style="margin: 0 0 16px; font-weight: 600; color: var(--accent);">Версия 1.2.3 (архив)</p>
 
               <p style="margin: 0 0 4px; font-weight: 600;">Рабочие области Базы знаний</p>
               <ul style="margin: 0 0 16px; padding-left: 20px;">

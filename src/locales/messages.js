@@ -9456,6 +9456,70 @@ export const messages = {
     "Папка резервних копій",
     "Backup folder"
   ],
+  "Версия 1.2.4": [
+    "Версія 1.2.4",
+    "Version 1.2.4"
+  ],
+  "Версия 1.2.3 (архив)": [
+    "Версія 1.2.3 (архів)",
+    "Version 1.2.3 (archive)"
+  ],
+  "Новая заставка": [
+    "Нова заставка",
+    "New startup screen"
+  ],
+  "Перо и чернильница собираются из частиц. Перо выводит Nocturne, затем проявляется полумесяц. В поддерживаемых браузерах анимация рисуется отдельно от загрузки редактора.": [
+    "Перо й чорнильниця збираються з частинок. Перо виводить Nocturne, а тоді з’являється півмісяць. У підтримуваних браузерах анімація відтворюється окремо від завантаження редактора.",
+    "Particles form a quill and inkwell. The quill writes Nocturne, then a crescent appears. In supported browsers, the animation runs separately from editor loading."
+  ],
+  "В настройках появился «Ускоренный прелоадер». Он закрывает заставку, как только приложение готово к работе.": [
+    "У налаштуваннях з’явилася «Прискорена заставка». Вона закривається, щойно застосунок готовий до роботи.",
+    "Enable Fast startup screen in Settings to dismiss the animation as soon as the app is ready."
+  ],
+  "Переводчик в Базе знаний": [
+    "Перекладач у Базі знань",
+    "Knowledge Base translator"
+  ],
+  "Переводите слова и фразы на десять языков одновременно. Доступны история, произношение и транслитерация. Переводчик можно открыть справа от рукописи.": [
+    "Перекладайте слова й фрази десятьма мовами одночасно. Доступні історія, вимова й транслітерація. Перекладач можна відкрити праворуч від рукопису.",
+    "Translate words and phrases into ten languages at once, with history, pronunciation, and transliteration. Open the translator to the right of your manuscript."
+  ],
+  "Для каждого произведения можно сохранить несколько вариантов перевода одного слова и найти их по оригиналу или переводу. Словарь включается в резервную копию.": [
+    "Для кожного твору можна зберегти кілька варіантів перекладу одного слова й знайти їх за оригіналом або перекладом. Словник входить до резервної копії.",
+    "Save multiple translations of a word for each project and search by the original or translated text. Backups include the glossary."
+  ],
+  "Рабочие области": [
+    "Робочі області",
+    "Workspaces"
+  ],
+  "Рабочие области можно найти с клавиатуры, открыть из палитры команд или выбрать для соседней панели. Поиск раскрывает нужную папку и переводит фокус к результату.": [
+    "Робочі області можна знайти з клавіатури, відкрити з палітри команд або вибрати для сусідньої панелі. Пошук розкриває потрібну папку й переводить фокус на результат.",
+    "Find workspaces with the keyboard, open them from the command palette, or choose one for the adjacent pane. Search opens the relevant folder and focuses the result."
+  ],
+  "Холст открывается и закрывается плавнее. Обводка карточек сохраняет толщину на углах. В Electron исправлено положение холста и кнопок окна.": [
+    "Полотно відкривається й закривається плавніше. Обведення карток зберігає товщину на кутах. В Electron виправлено розташування полотна й кнопок вікна.",
+    "Canvas transitions are smoother, and card outlines keep their width around corners. The canvas and window controls are positioned correctly in Electron."
+  ],
+  "Открытые материалы сохраняются перед переключением области. При повторном открытии восстанавливаются окна редактора, положение камеры и прокрутка папок.": [
+    "Відкриті матеріали зберігаються перед перемиканням області. Під час повторного відкриття відновлюються вікна редактора, положення камери й прокручування папок.",
+    "Open materials are saved before switching workspaces. Reopening a workspace restores editor windows, the camera position, and folder scroll positions."
+  ],
+  "Редактор и производительность": [
+    "Редактор і продуктивність",
+    "Editor and performance"
+  ],
+  "Восстановлены привычный вид каретки и плавное дыхание при наборе текста.": [
+    "Відновлено звичний вигляд курсора й плавну пульсацію під час набору тексту.",
+    "The familiar caret design and gentle pulse are back."
+  ],
+  "Ускорены локальная проверка текста, поиск, сравнение версий, подсчёт слов и экспорт DOCX.": [
+    "Прискорено локальну перевірку тексту, пошук, порівняння версій, підрахунок слів та експорт DOCX.",
+    "Local proofreading, search, version comparison, word counts, and DOCX export are faster."
+  ],
+  "В экспериментальном режиме Rust ускоряет набор, операции с абзацами, переносы строк и пагинацию. В нём доступна отрисовка рукописи на Canvas. Режим выключен по умолчанию.": [
+    "В експериментальному режимі Rust прискорює набір, операції з абзацами, перенесення рядків і пагінацію. У ньому доступне відображення рукопису на Canvas. Режим вимкнено за замовчуванням.",
+    "The experimental Rust mode speeds up typing, paragraph operations, wrapping, and pagination. It supports Canvas rendering for manuscripts and is off by default."
+  ],
   "Ускоренный прелоадер": [
     "Прискорена заставка",
     "Fast startup screen"
