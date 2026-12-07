@@ -11,6 +11,7 @@ export function mountInkPreloader(scene, { archiveMode = false, startup = false 
   }
 
   const playbackRate = archiveMode ? 1 : 1.06;
+  const writingRate = archiveMode ? 1 : 1.12;
   const listeners = new AbortController();
   const { signal } = listeners;
   let complete;
@@ -131,7 +132,7 @@ export function mountInkPreloader(scene, { archiveMode = false, startup = false 
       const speed = (point.speed + previous.speed) / 2 * (1 - .18 * pressure) / (1 + turn * .47);
       const interval = (point.distance - previous.distance) / speed;
       elapsed += interval;
-      point.elapsed = elapsed;
+      point.elapsed = elapsed / writingRate;
       // The grip follows the pull of the stroke with a little lag through reversals.
       const length = Math.hypot(after.x - before.x, after.y - before.y) || 1;
       const roll = (-.10 * (inX + outX) + .042 * (inY + outY)) / length * Math.min(1, speed / carry);
@@ -144,7 +145,7 @@ export function mountInkPreloader(scene, { archiveMode = false, startup = false 
       points[index].vx = (to.x - from.x) / interval;
       points[index].vy = (to.y - from.y) / interval;
     }
-    return { points, duration: elapsed };
+    return { points, duration: points.at(-1).elapsed };
   }
 
   function nibWidth(pressure) {
@@ -190,7 +191,8 @@ export function mountInkPreloader(scene, { archiveMode = false, startup = false 
     const next = lettering[index + 1];
     if (next) {
       const last = points.at(-1);
-      nextStart = end + .25 + Math.hypot(next.start[0] - last.x, next.start[1] - last.y) / 360;
+      const transferTime = .25 + Math.hypot(next.start[0] - last.x, next.start[1] - last.y) / 360;
+      nextStart = end + transferTime / writingRate;
     }
     return { points, start, end, outline: inkOutline(points) };
   });
