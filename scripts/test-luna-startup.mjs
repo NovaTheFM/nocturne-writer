@@ -57,10 +57,12 @@ try {
     await page.locator('#preloader .ink-preloader-canvas').waitFor();
   });
   await scenario('the preloader forms the props from particles before lifting the quill', async page => {
+    await page.addInitScript(() => { HTMLCanvasElement.prototype.transferControlToOffscreen = undefined; });
     const start = Date.UTC(2026, 0, 1, 12);
     await page.clock.install({ time: start });
     await page.clock.pauseAt(start + 1000);
     await page.goto(`${url}/design-lab/nocturne-preloader/index.html`);
+    await page.locator('.ink-preloader-title-painted').waitFor({ state: 'attached' });
     const scenePixels = () => page.locator('.ink-preloader-canvas').evaluate(canvas => {
       const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
       let lit = 0, glass = 0;
@@ -81,6 +83,12 @@ try {
     await page.clock.runFor(235);
     assert.ok((await scenePixels()).glass > 200, 'The glass has formed by the end of the intro');
     await page.screenshot({ path: `${output}/ink-preloader-formed.png` });
+  });
+  await scenario('the scene falls back to the page when its rendering worker cannot load', async page => {
+    await page.route('**/src/ui/ink-preloader-worker.js', route => route.fulfill({ status: 503, body: 'Unavailable' }));
+    await page.goto(url);
+    await page.locator('#preloader .ink-preloader-title-painted').waitFor({ state: 'attached' });
+    assert.ok(await page.locator('#preloader canvas').evaluate(canvas => Boolean(canvas.getContext('2d'))));
   });
   await scenario('fast startup is opt-in, survives reload and waits for startup services', async page => {
     const appModule = '**/src/main.js*';
@@ -129,6 +137,11 @@ try {
 
     await page.reload();
     await releaseServices();
+    const usingWorker = await page.locator('#preloader canvas').evaluate(canvas => {
+      try { canvas.getContext('2d'); return false; }
+      catch (error) { return error.name === 'InvalidStateError'; }
+    });
+    assert.ok(usingWorker, 'The standard browser starts the scene in its own worker');
     assert.equal(await page.locator('#preloader.hidden').count(), 0, 'Standard startup still waits for the animation');
     await page.evaluate(() => window.__releaseStartupAnimation());
     await page.waitForFunction(() => window.nocturneApp.startupInteractionReady);
@@ -175,12 +188,14 @@ try {
   });
   await scenario('a static startup remains usable without a canvas context', async page => {
     await page.addInitScript(() => {
+      HTMLCanvasElement.prototype.transferControlToOffscreen = undefined;
       const getContext = HTMLCanvasElement.prototype.getContext;
       HTMLCanvasElement.prototype.getContext = function (...options) {
         return this.classList.contains('ink-preloader-canvas') ? null : getContext.apply(this, options);
       };
     });
     await page.goto(url);
+    await page.locator('#preloader.ink-preloader-pending').waitFor({ state: 'detached' });
     assert.equal(await page.locator('#preloader .ink-preloader-canvas').isVisible(), false);
     assert.equal(await page.locator('#preloader .ink-preloader-title').evaluate(title => getComputedStyle(title).opacity), '1');
     await page.locator('[data-confirm-language]').waitFor();
