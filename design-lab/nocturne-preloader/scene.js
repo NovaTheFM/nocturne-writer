@@ -434,6 +434,30 @@
     context.restore();
   }
 
+  const glintAnchor = strokes[2].points.reduce((closest, point) => (
+    Math.hypot(point.x - 277, point.y + 59) < Math.hypot(closest.x - 277, closest.y + 59) ? point : closest
+  ));
+  const glintShape = new Path2D('M 0 -6.1 Q .64 -.71 5.3 0 Q .73 .59 0 6.1 Q -.65 .66 -5.3 0 Q -.72 -.57 0 -6.1 Z');
+
+  function paintLetterGlint(stage, time) {
+    const progress = phase(time, sheenStart + .16, sheenEnd - .16);
+    if (!progress || progress === 1) return;
+    const light = Math.sin(Math.PI * progress) ** 2;
+    const { x, y } = glintAnchor;
+    const size = (.71 + .29 * light) * (stage.portrait ? 1.22 : 1);
+    pool(x, y, 17 * size, 12 * size, `rgba(206, 175, 255, ${.32 * light})`);
+    context.save();
+    context.translate(x, y);
+    context.rotate(-.24);
+    context.scale(size, size);
+    context.globalAlpha = light;
+    context.shadowColor = '#d8b2ffd1';
+    context.shadowBlur = 5.2 * stage.scale * pixelRatio;
+    context.fillStyle = '#fff6ff';
+    context.fill(glintShape);
+    context.restore();
+  }
+
   function paintMoon(time) {
     if (time <= moonStart) return;
     context.save();
@@ -637,7 +661,8 @@
     for (const path of ink.paths) lettering.addPath(path);
     addDrips(lettering, time);
     paintRaisedInk(lettering, tint, stage.scale);
-    paintSheen(lettering, time, .30);
+    paintSheen(lettering, time, .40);
+    paintLetterGlint(stage, time);
 
     for (const { points, outline, elapsed } of ink.wet) {
       context.save();
