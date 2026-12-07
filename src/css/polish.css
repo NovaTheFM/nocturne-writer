@@ -364,7 +364,7 @@ button.utility-row, label.utility-row { cursor: pointer; }
   .mobile-settings-content .dictionary-rule-text strong, .mobile-settings-content .dictionary-rule-text span { white-space: normal; overflow-wrap: anywhere; }
   .mobile-settings-content .dictionary-card-actions { width: 100%; max-width: none; justify-content: flex-start; }
   .mobile-settings-content .dictionary-card-actions button { min-height: 44px; padding: 10px 12px; flex: 1 1 auto; }
-  .mobile-segmented.mobile-lore-tabs { display: grid; grid-template-columns: repeat(5, minmax(max-content, 1fr)); gap: 4px; overflow-x: auto; scrollbar-width: none; }
+  .mobile-segmented.mobile-lore-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(max-content, 1fr); gap: 4px; overflow-x: auto; scrollbar-width: none; }
   .mobile-lore-tabs button { min-width: 0; font-size: 12px; padding-inline: 4px; }
   .mobile-tab-surface.active, .mobile-tab-header { background: var(--bg-deep); }
   .mobile-panel { background: var(--bg-panel); }

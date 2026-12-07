@@ -1,10 +1,27 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { LANGUAGES, PRESETS } from '../src/features/translator-data.js';
+import { glossaryEntries, glossaryRecordId, glossaryWorldId, groupGlossaryEntries } from '../src/features/translator-glossary.js';
 import { fitsTranslationLimit, presentTranslation, translateWord, translationPreferences } from '../src/features/translator-model.js';
 
 const signal = () => new AbortController().signal;
 const json = (value, status = 200) => new Response(JSON.stringify(value), { status });
+
+test('saved translations group by original and keep distinct variants and languages', () => {
+  const entry = { id: '1', source: 'Луна', language: 'en', text: 'moon' };
+  const accent = { id: '4', source: 'луна', language: 'ja', text: 'Tsuki', native: '月' };
+  const entries = glossaryEntries([
+    entry, { ...entry, id: '2', source: ' луна ', text: 'MOON' },
+    { ...entry, id: '3', text: 'satellite' }, accent, { ...accent, id: '5', text: 'Tsukī' },
+    { ...entry, id: '6', language: 'fr' }, { id: 'invalid' },
+  ]);
+  const grouped = groupGlossaryEntries(entries);
+  assert.equal(grouped.length, 1);
+  assert.equal(grouped[0].source, 'Луна');
+  assert.deepEqual(grouped[0].translations.map(item => item.id), ['1', '3', '4', '6']);
+  assert.equal(glossaryWorldId(glossaryRecordId('work-2')), 'work-2');
+  assert.equal(glossaryWorldId('translator-history'), '');
+});
 
 test('all reference language sets have ten supported slots and settings have safe defaults', () => {
   assert.equal(LANGUAGES.size, 51);
