@@ -132,6 +132,9 @@
 }
 button, input, textarea, select { font: inherit; }
 button:focus-visible, [role="button"]:focus-visible, a:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent-hover) 65%, transparent); outline-offset: 2px; }
+@media (forced-colors: none) {
+  :is(.char-card, .loc-card, .timeline-content, .mobile-lore-card):focus-visible { outline: none; }
+}
 .sidebar-header-actions { display: flex; align-items: center; gap: 3px; margin-left: auto; }
 .sidebar-header-actions .btn-icon { flex: 0 0 32px; width: 32px; height: 32px; }
 .sidebar-header-actions.active .sidebar-tools-btn { color: var(--accent-hover); background: rgba(var(--accent-rgb, 139, 92, 246), .12); }

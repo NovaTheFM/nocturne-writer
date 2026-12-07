@@ -43,7 +43,7 @@ body.kw-immersive #workspace-stage > .primary-pane { border:0; border-radius:0; 
 button.kw-save { cursor:pointer; text-align:left; }
 .kw-save i { color:var(--text-muted); font-size:16px; }
 .kw-save-error,.kw-save-error i,.kw-document-status[data-state="error"] { color:#ef8989; }
-.knowledge-workspace :is(button,.kw-node):focus-visible,.kw-picker button:focus-visible,.kw-board-card:focus-visible { outline:2px solid var(--accent-hover); outline-offset:2px; }
+.knowledge-workspace :is(button,.kw-node):focus-visible,.kw-picker button:focus-visible { outline:2px solid var(--accent-hover); outline-offset:2px; }
 .kw-hand .kw-viewport { cursor:grab; }
 .kw-hand .kw-viewport:active { cursor:grabbing; }
 .kw-empty { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; padding:40px; text-align:center; pointer-events:none; }
@@ -58,7 +58,11 @@ button.kw-save { cursor:pointer; text-align:left; }
 .kw-object-surface { width:100%; height:100%; min-width:0; transform-origin:center; }
 .kw-object-surface.timeline-item .timeline-content-wrapper { display:flex; flex-direction:column; padding-bottom:0; }
 .kw-object-surface.timeline-item .timeline-content { flex:1; min-height:0; overflow:clip; }
-.kw-node.kw-selected .timeline-content { border-color:var(--accent); }
+.kw-node:is(.kw-selected,:focus-visible) > .kw-presence > .kw-object-surface > .timeline-content-wrapper > .timeline-content,
+.kw-node:is(.kw-selected,:focus-visible,.kw-drop-target) > .kw-presence > .kw-object-surface:is(.char-card,.loc-card,.kw-container-surface) { --lore-card-ring-opacity:1; }
+@media (forced-colors:none) {
+  .knowledge-workspace .kw-node:not([data-kw-miniature]):has(> .kw-presence > :is(.char-card,.loc-card,.timeline-item,.kw-container-surface)):focus-visible { outline:none; }
+}
 .knowledge-document-card { padding:18px; gap:0; }
 .kw-document-head { display:flex; align-items:center; gap:9px; min-height:28px; margin-bottom:10px; padding-right:28px; }
 .kw-document-head > span { display:grid; place-items:center; width:28px; height:28px; flex-shrink:0; border-radius:8px; color:var(--accent-hover); background:var(--accent-glow); font-size:17px; }
@@ -67,7 +71,7 @@ button.kw-save { cursor:pointer; text-align:left; }
 .knowledge-document-card > p { margin:0; color:var(--text-muted); font-size:11px; line-height:1.7; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
 .knowledge-document-card > footer { margin-top:auto; padding-top:8px; color:var(--text-muted); font-size:9px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 /* Keep elevation, selection ring and lift glow in the same interpolation slots. */
-.kw-node.kw-selected > .kw-presence > .kw-object-surface { border-color:var(--accent); box-shadow:0 10px 30px rgb(0 0 0 / .24),0 0 0 1px var(--accent-glow),0 0 20px transparent; }
+.kw-node.kw-selected > .kw-presence > .kw-object-surface { box-shadow:0 10px 30px rgb(0 0 0 / .24),0 0 0 1px var(--accent-glow),0 0 20px transparent; }
 .kw-node.kw-pressed > .kw-presence > .kw-object-surface, .kw-node.kw-dragging > .kw-presence > .kw-object-surface { transform:translateY(-5px) scale(1.015); box-shadow:0 20px 40px rgb(0 0 0 / .8),0 0 0 1px var(--accent-glow),0 0 20px var(--accent-glow); cursor:grabbing; }
 .kw-node.kw-pinned > .kw-presence > .kw-object-surface:hover { transform:none; }
 .kw-node[data-kw-miniature] { pointer-events:none; }
@@ -129,7 +133,6 @@ button.kw-save { cursor:pointer; text-align:left; }
 .kw-folder:not(.kw-expanded) > .kw-presence > .kw-container-surface > .kw-container-scroll { pointer-events:none; }
 .kw-folder:not(.kw-expanded) [data-kw-action="collapse-folder"] { display:none; }
 .kw-folder-empty-icon { grid-column:1/-1; grid-row:1/-1; align-self:center; justify-self:center; font-size:40px; color:var(--text-muted); opacity:.5; }
-.kw-drop-target > .kw-presence > .kw-object-surface { border-color:color-mix(in srgb,var(--accent) 55%,var(--border)); }
 .kw-text { padding:3px; border:0 solid transparent; border-radius:min(8px,calc(var(--kw-radius) / 1.5)); }
 .kw-text::after { content:''; position:absolute; inset:0; border:1px solid var(--accent); border-radius:inherit; box-shadow:0 0 0 1px var(--accent-glow),0 5px 20px var(--accent-glow); opacity:0; pointer-events:none; transition:opacity 180ms ease; }
 .kw-text.kw-selected::after { opacity:1; }

@@ -5099,7 +5099,7 @@ body.sortable-active * {
 }
 .char-card, .loc-card, .timeline-item { position: relative; }
 .char-card { border-radius: var(--radius-lg); overflow: hidden; height: 310px; display: flex; flex-direction: column; width: 100%; }
-.char-card:hover { border-color: rgba(var(--accent-rgb, 139, 92, 246),.5); transform: translateY(-5px); box-shadow: 0 10px 30px rgba(0,0,0,.5); transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1), border-color 180ms ease, box-shadow 220ms ease; }
+.char-card:hover { transform: translateY(-5px); box-shadow: 0 10px 30px rgba(0,0,0,.5); transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1), border-color 180ms ease, box-shadow 220ms ease; }
 .char-img { height: 160px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; background: #1c1c24; }
 .char-img i { font-size: 48px; color: #3e3e4d; }
 .char-img img, .loc-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -5109,7 +5109,7 @@ body.sortable-active * {
 .char-info p { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; text-overflow: ellipsis; }
 .locations-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 24px; justify-content: start; }
 .loc-card { display: flex; height: 140px; border-radius: var(--radius-md); overflow: hidden; width: 100%; }
-.loc-card:hover { border-color: rgba(var(--accent-rgb, 139, 92, 246),.5); transform: translateY(-3px); box-shadow: 0 10px 30px rgba(0,0,0,.5); transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1), border-color 180ms ease, box-shadow 220ms ease; }
+.loc-card:hover { transform: translateY(-3px); box-shadow: 0 10px 30px rgba(0,0,0,.5); transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1), border-color 180ms ease, box-shadow 220ms ease; }
 .loc-img { width: 120px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; background: #1a1a22; border-right: 1px solid var(--border); }
 .loc-img i { font-size: 32px; color: #3e3e4d; }
 .loc-info { padding: 20px; display: flex; flex-direction: column; justify-content: center; flex: 1; min-width: 0; }
@@ -5170,7 +5170,38 @@ body.sortable-active * {
 .timeline-date { margin-bottom: 10px; color: var(--accent); font-size: 12px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; }
 .timeline-content { position: relative; border-radius: var(--radius-md); padding: 20px; }
 .timeline-content:has(> .lore-card-actions) { padding-top:58px; }
-.timeline-content:hover { border-color: var(--accent); background: rgba(var(--accent-rgb, 139, 92, 246),.05); }
+.timeline-content:hover { background: rgba(var(--accent-rgb, 139, 92, 246),.05); }
+
+.mobile-lore-card { position: relative; }
+:where(.char-card, .loc-card, .timeline-content, .mobile-lore-card, .kw-container-surface) { --lore-card-ring-opacity: 0; }
+/* Match the border box so the inset stroke follows radii R − border and R − border − stroke. */
+:where(.char-card, .loc-card, .timeline-content, .mobile-lore-card, .kw-container-surface)::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  z-index: 2;
+  border: 1px solid transparent;
+  border-radius: inherit;
+  corner-shape: inherit;
+  box-shadow: inset 0 0 0 2px var(--lore-card-highlight, var(--accent));
+  opacity: var(--lore-card-ring-opacity);
+  pointer-events: none;
+  transition: opacity 180ms ease;
+}
+@media (hover: hover) {
+  :where(.char-card, .loc-card, .timeline-content, .mobile-lore-card):hover { --lore-card-ring-opacity: .72; }
+}
+:where(.char-card, .loc-card, .timeline-content, .mobile-lore-card):is(:active, .sortable-chosen, .reorder-active) { --lore-card-ring-opacity: .72; }
+:where(.char-card, .loc-card, .timeline-content, .mobile-lore-card):is(:focus-visible, :has(:focus-visible)) { --lore-card-ring-opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  :where(.char-card, .loc-card, .timeline-content, .mobile-lore-card, .kw-container-surface)::after { transition: none !important; }
+}
+@media (forced-colors: active) {
+  :where(.char-card, .loc-card, .timeline-content, .mobile-lore-card, .kw-container-surface)::after {
+    outline: 2px solid Highlight;
+    outline-offset: -3px;
+  }
+}
 .lore-detail {
   animation: fade-in 220ms ease;
   max-width: 980px;
@@ -10940,6 +10971,7 @@ body.compact-kb-sidebar .kb-sidebar {
   transition: color 250ms ease, text-decoration-color 250ms ease, opacity 250ms ease;
 }
 .char-card.note-card-completed {
+  --lore-card-highlight: #10b981;
   border-color: #10b981 !important;
 }
 .char-card.note-card-completed:hover {
