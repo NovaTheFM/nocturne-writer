@@ -12,6 +12,10 @@ function typography(view) {
 
 export function normalizePaginationCopy(copy) {
   copy.querySelectorAll('.ProseMirror-widget').forEach(widget => widget.remove());
+  for (const wrap of copy.querySelectorAll('[data-rust-wrap="soft"]')) {
+    for (const run of wrap.querySelectorAll('[data-rust-wrap-run]')) run.replaceWith(...run.childNodes);
+    wrap.normalize();
+  }
   for (const element of [copy, ...copy.querySelectorAll('*')]) {
     for (const attr of ['id', 'data-block-id', 'data-source-block-id', 'data-doc-id', 'data-pane-id', 'data-viewport-hidden', 'data-rust-wrap']) element.removeAttribute(attr);
     element.classList.remove('active-block', 'pm-viewport-hidden');

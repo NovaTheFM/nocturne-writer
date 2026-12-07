@@ -3,7 +3,7 @@ import { BookmarkExtension, BookmarkStep, bookmarkPluginKey } from './bookmark-p
 import { normalizeBookmarks, editorIndex } from '../features/bookmark-model.js';
 import { Editor, Extension, StarterKit, TextAlign, Underline, Placeholder, Plugin, PluginKey, Decoration, DecorationSet, HorizontalRule, TextSelection } from '../vendor/tiptap/nocturne-tiptap.bundle.js';
 import { ensureTiptapBlockIds, legacyAstToHtml, tiptapJsonToLegacyAst } from './document-adapter.js';
-import { beginVisualResize, calculateVisualPages, disposeVisualPagination, updateActivePageHighlight } from './visual-pagination.js';
+import { beginVisualResize, calculateVisualPages, disposeVisualPagination, scheduleVisibleWraps, updateActivePageHighlight } from './visual-pagination.js';
 import { NocturneWriterAnalysis, writerAnalysisKey } from './writer-analysis.js';
 import { paginationPluginKey } from './pagination-state.js';
 import { writingSmartInput } from './rust-writing-engine.js';
@@ -90,6 +90,9 @@ const NocturnePagination = Extension.create({
           },
         },
         view(editorView) {
+          const scroll = editorView.dom.closest('.editor-scroll-area');
+          const onScroll = () => scheduleVisibleWraps(editorView);
+          scroll?.addEventListener('scroll', onScroll, { passive: true });
           return {
             update(view, prevState) {
               if (view.state.selection !== prevState.selection) {
@@ -98,6 +101,7 @@ const NocturnePagination = Extension.create({
               }
               if (view.state.doc !== prevState.doc) bridge.scheduleVisualPages(view.dom.getAttribute('data-pane-id'));
             },
+            destroy() { scroll?.removeEventListener('scroll', onScroll); },
           };
         },
       }),

@@ -9810,8 +9810,11 @@ input:-webkit-autofill:active {
 .pm-page-start-atom {
   margin-top: calc(var(--page-original-margin) + var(--page-spacer-height));
 }
-.page-content-prosemirror.ProseMirror [data-rust-wrap] {
+.page-content-prosemirror.ProseMirror [data-rust-wrap]:not([data-rust-wrap="soft"]) {
   white-space: pre;
+}
+.page-content-prosemirror.ProseMirror [data-rust-wrap-run] {
+  white-space: nowrap;
 }
 .page-content-prosemirror .pm-viewport-hidden {
   display: none !important;

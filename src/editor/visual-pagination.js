@@ -1,11 +1,14 @@
 import { planPageBreaks } from './page-break-compute.js';
 import { writingLayout } from './rust-writing-engine.js';
-import { rustParagraphWrap, validateWraps, wrapDecorations } from './rust-editor-wrap.js';
+import { rustParagraphWrap, validateWraps, wrapDecorations, wrapFontRevision } from './rust-editor-wrap.js';
 import { Decoration, DecorationSet } from '../vendor/tiptap/nocturne-tiptap.bundle.js';
 import { paginationPluginKey, PAGE_GAP, PAGE_RATIO } from './pagination-state.js';
 import { beginViewportPagination, calculateViewportPagination, clearViewportPagination, normalizePaginationCopy, viewportPaginationActive } from './viewport-pagination.js';
 
 const measurementCache = new WeakMap();
+const measuredPlans = new WeakMap();
+const wrapWindows = new WeakMap();
+const wrapFrames = new WeakMap();
 
 function updatePaperSheets(container, count, { pageHeight, gap, pageStyle, motion } = {}) {
   const sheets = [...container.querySelectorAll('.page-sheet-bg')];
@@ -112,7 +115,8 @@ function blockLines(element, node, pos, origin) {
     } else for (const child of dom.childNodes) scan(child);
   }
   scan(element);
-  if (layout && lines.length) lines = layout.merge(lines);
+  if (layout && lines.some((line, index) => index > 0
+    && line.top < lines[index - 1].bottom - 2 && line.bottom > lines[index - 1].top + 2)) lines = layout.merge(lines);
   if (!lines.length) {
     const rect = element.getBoundingClientRect();
     const height = Math.min(rect.height, parseFloat(getComputedStyle(element).lineHeight) || rect.height);
@@ -139,6 +143,7 @@ function createMeasurement(view) {
 
 function measureLines(view, pageShell, consume) {
   const resizing = document.body.classList.contains('resizing-workspace');
+  const layout = !resizing && writingLayout();
   // Pagination metadata changes every frame; only content and other decorations invalidate the hidden copy.
   const pluginStates = view.state.plugins.filter(plugin => plugin.key !== paginationPluginKey.key).map(plugin => plugin.getState(view.state));
   const appShell = pageShell.closest('.app-shell');
@@ -146,12 +151,14 @@ function measureLines(view, pageShell, consume) {
   let cached = measurementCache.get(view);
   if (cached && (cached.doc !== view.state.doc || cached.signature !== signature || cached.pluginStates.length !== pluginStates.length || cached.pluginStates.some((state, index) => state !== pluginStates[index]))) { clearMeasurement(view); cached = null; }
   const measurement = cached || createMeasurement(view);
-  if (resizing && !cached) {
+  if ((resizing || layout) && !cached) {
     const { wrapper, copy } = measurement;
-    wrapper.classList.remove('page-content'); wrapper.classList.add('pagination-measure');
-    for (const element of [wrapper, copy, ...copy.querySelectorAll('[id], [data-block-id], [data-source-block-id], [data-doc-id], [data-pane-id]')]) {
-      for (const attr of ['id', 'data-block-id', 'data-source-block-id', 'data-doc-id', 'data-pane-id']) element.removeAttribute(attr);
-      element.classList.remove('active-block');
+    if (resizing) {
+      wrapper.classList.remove('page-content'); wrapper.classList.add('pagination-measure');
+      for (const element of [wrapper, copy, ...copy.querySelectorAll('[id], [data-block-id], [data-source-block-id], [data-doc-id], [data-pane-id]')]) {
+        for (const attr of ['id', 'data-block-id', 'data-source-block-id', 'data-doc-id', 'data-pane-id']) element.removeAttribute(attr);
+        element.classList.remove('active-block');
+      }
     }
     copy.contentEditable = 'false';
     measurementCache.set(view, { ...measurement, doc: view.state.doc, signature, pluginStates });
@@ -165,19 +172,22 @@ function measureLines(view, pageShell, consume) {
   let complete = false;
   try {
     const origin = copy.getBoundingClientRect().top;
-    const layout = !resizing && writingLayout(), wraps = [], probes = [];
+    const wraps = [], pass = { probes: [], pending: new Map() };
     const lines = blocks.flatMap(block => {
       const found = blockLines(block.element, block.node, block.pos, origin);
       if (layout) {
-        const wrap = rustParagraphWrap(layout, block, found, origin, probes);
+        const wrap = rustParagraphWrap(layout, block, found, origin, pass);
         if (wrap) wraps.push(wrap);
       }
       return found;
     });
-    validateWraps(probes, blockLines);
-    const result = consume(lines, wraps.filter(wrap => wrap.offsets));
+    validateWraps(pass.probes, blockLines);
+    const result = consume(lines, wraps.filter(wrap => wrap.plan.offsets));
     complete = true; return result;
-  } finally { if (!resizing || !complete) { wrapper.remove(); measurementCache.delete(view); } }
+  } finally {
+    if (!resizing || !complete) wrapper.remove();
+    if ((!layout && !resizing) || !complete) measurementCache.delete(view);
+  }
 }
 
 function clearMeasurement(view) {
@@ -185,7 +195,51 @@ function clearMeasurement(view) {
   measurementCache.delete(view);
 }
 
-function setBreaks(view, pageBreaks, extra = [], viewport = null, wraps = []) {
+function measuredPlan(view, pageShell, dimensions, calculate) {
+  if (!writingLayout()) {
+    measuredPlans.delete(view);
+    return calculate();
+  }
+  if (document.body.classList.contains('resizing-workspace') || document.fonts?.status === 'loading') return calculate();
+  const app = pageShell.closest('.app-shell');
+  const parent = view.dom.parentElement;
+  const signature = [wrapFontRevision(), document.documentElement.style.cssText, document.body.className,
+    app?.className, app?.style.cssText, pageShell.className,
+    parent.className, parent.style.cssText, view.dom.className, view.dom.style.cssText].join('\n');
+  const states = view.state.plugins.filter(plugin => plugin.key !== paginationPluginKey.key)
+    .map(plugin => plugin.getState(view.state));
+  let cached = measuredPlans.get(view);
+  if (cached?.doc !== view.state.doc || cached.signature !== signature || cached.states.length !== states.length
+    || cached.states.some((state, index) => state !== states[index])) {
+    cached = { doc: view.state.doc, signature, states, widths: new Map() };
+    measuredPlans.set(view, cached);
+  }
+  const key = dimensions.join('|');
+  if (cached.widths.has(key)) return cached.widths.get(key);
+  const plan = calculate();
+  cached.widths.set(key, plan);
+  if (cached.widths.size > 4) cached.widths.delete(cached.widths.keys().next().value);
+  return plan;
+}
+
+function wrapWindow(view, wraps, pageBreaks) {
+  const layout = writingLayout();
+  const scroll = view.dom.closest('.editor-scroll-area');
+  if (!layout || !scroll) return { first: 0, last: wraps.length };
+  const viewport = scroll.getBoundingClientRect(), origin = view.dom.getBoundingClientRect().top;
+  const overscan = Math.max(700, viewport.height * 1.5);
+  return layout.visibleWraps(wraps, pageBreaks, viewport.top - origin - overscan, viewport.bottom - origin + overscan);
+}
+
+function setBreaks(view, pageBreaks, extra = [], viewport = null, wraps = [], window = null) {
+  let visible = wraps;
+  if (wraps.length) {
+    const { first, last } = window ?? wrapWindow(view, wraps, pageBreaks);
+    visible = wraps.slice(first, last);
+    wrapWindows.set(view, { doc: view.state.doc, wraps, pageBreaks, extra, viewport, first, last });
+  } else {
+    wrapWindows.delete(view);
+  }
   const current = paginationPluginKey.getState(view.state);
   const decorations = pageBreaks.map(item => {
     const attrs = { 'data-pagination-break': '', style: `--page-spacer-height:${item.height}px;` };
@@ -210,14 +264,35 @@ function setBreaks(view, pageBreaks, extra = [], viewport = null, wraps = []) {
     attrs.nodeName = 'span';
     return Decoration.inline(item.pos, item.pos + length, attrs);
   });
-  const set = DecorationSet.create(view.state.doc, [...decorations, ...extra, ...wrapDecorations(wraps, pageBreaks)]);
+  const set = DecorationSet.create(view.state.doc, [...decorations, ...extra, ...wrapDecorations(visible, pageBreaks)]);
   if (current && current.decorations.eq(set) && current.pageBreaks.length === pageBreaks.length && current.pageBreaks.every((item, index) => item.pos === pageBreaks[index].pos && item.type === pageBreaks[index].type && Math.abs(item.height - pageBreaks[index].height) < .5)) return;
-  view.dispatch(view.state.tr.setMeta(paginationPluginKey, { decorations: set, pageBreaks, viewport, rustWrapped: !!wraps.length }).setMeta('addToHistory', false));
+  view.dispatch(view.state.tr.setMeta(paginationPluginKey, { decorations: set, pageBreaks, viewport, rustWrapped: !!visible.length }).setMeta('addToHistory', false));
+}
+
+export function scheduleVisibleWraps(view) {
+  if (!wrapWindows.has(view) || wrapFrames.has(view)) return;
+  const frame = requestAnimationFrame(() => {
+    wrapFrames.delete(view);
+    const state = wrapWindows.get(view);
+    if (view.isDestroyed || view.composing || !writingLayout() || !state || state.doc !== view.state.doc) return;
+    const window = wrapWindow(view, state.wraps, state.pageBreaks);
+    if (window.first === state.first && window.last === state.last) return;
+    setBreaks(view, state.pageBreaks, state.extra, state.viewport, state.wraps, window);
+  });
+  wrapFrames.set(view, frame);
 }
 
 export function beginVisualResize(editor, pageShell) { if (editor && !editor.isDestroyed) beginViewportPagination(editor.view, pageShell); }
 
-export function disposeVisualPagination(editor) { if (editor && !editor.isDestroyed) { clearMeasurement(editor.view); clearViewportPagination(editor.view); } }
+export function disposeVisualPagination(editor) {
+  if (!editor || editor.isDestroyed) return;
+  clearMeasurement(editor.view);
+  measuredPlans.delete(editor.view);
+  clearViewportPagination(editor.view);
+  cancelAnimationFrame(wrapFrames.get(editor.view));
+  wrapFrames.delete(editor.view);
+  wrapWindows.delete(editor.view);
+}
 
 export function calculateVisualPages({ editor, pageShell, overlay, flexible = false, motion }) {
   if (!editor || editor.isDestroyed || !pageShell?.isConnected) return [];
@@ -232,8 +307,9 @@ export function calculateVisualPages({ editor, pageShell, overlay, flexible = fa
   let backgrounds = pageShell.querySelector('.page-sheets-bg');
   const number = pageShell.querySelector('.page-number');
   if (flexible) {
-    const wraps = writingLayout() ? measureLines(view, pageShell, (_, planned) => planned) : [];
-    clearMeasurement(view);
+    const wraps = measuredPlan(view, pageShell, ['flexible', editorBox.width],
+      () => writingLayout() ? measureLines(view, pageShell, (_, planned) => planned) : []);
+    if (!writingLayout()) clearMeasurement(view);
     clearViewportPagination(view);
     setBreaks(view, [], [], null, wraps); pageShell.style.minHeight = '';
     if (backgrounds) updatePaperSheets(backgrounds, 0, { motion });
@@ -253,9 +329,10 @@ export function calculateVisualPages({ editor, pageShell, overlay, flexible = fa
     if (point && point.pos >= viewport.from && point.pos <= viewport.to) anchor = { scroll, pos: point.pos, top: view.coordsAtPos(point.pos).top };
   }
   if (!resizing) clearViewportPagination(view);
-  const full = partial ? null : measureLines(view, pageShell, (lines, wraps) => ({
-    ...planPageBreaks(lines, origin, 0, { stride, pageHeight, paddingTop, paddingBottom }, { includeMargin: true }), wraps,
-  }));
+  const full = partial ? null : measuredPlan(view, pageShell, ['paper', editorBox.width, origin, stride, pageHeight, paddingTop, paddingBottom],
+    () => measureLines(view, pageShell, (lines, wraps) => ({
+      ...planPageBreaks(lines, origin, 0, { stride, pageHeight, paddingTop, paddingBottom }, { includeMargin: true }), wraps,
+    })));
   if (!backgrounds) {
     backgrounds = document.createElement('div'); backgrounds.className = 'page-sheets-bg'; backgrounds.setAttribute('aria-hidden', 'true');
     pageShell.prepend(backgrounds);

@@ -110,7 +110,7 @@ async function layoutState() {
     const { writingLayout } = await import('./src/editor/rust-writing-engine.js');
     const paragraph = 'Рукопись 🌙 continues. Український рядок із переносами. '.repeat(38);
     const plain = 'Nocturne prepares pages with matching line boundaries. '.repeat(42);
-    const content = `<h2>Глава</h2><p>${plain}</p>${Array.from({ length: 15 }, () => `<p><strong>Луна</strong><em> світить</em><br>${paragraph}</p>`).join('')}`;
+    const content = `<h2>Глава</h2><p>${plain}</p><p style="text-align: justify">${plain}</p>${Array.from({ length: 15 }, () => `<p><strong>Луна</strong><em> світить</em><br>${paragraph}</p>`).join('')}<p>${plain}</p>`;
     const snapshot = () => {
       const state = paginationPluginKey.getState(editor.state);
       return { breaks: state.pageBreaks, viewport: state.viewport, height: pageShell.style.minHeight };
@@ -123,12 +123,28 @@ async function layoutState() {
     const full = snapshot();
     const origin = editor.view.dom.getBoundingClientRect();
     const first = editor.state.doc.firstChild.nodeSize + 1;
-    const coordinates = Array.from({ length: 18 }, (_, index) => {
-      const rect = editor.view.coordsAtPos(first + index * 31);
-      return [rect.left - origin.left, rect.top - origin.top].map(value => Math.round(value * 64) / 64);
-    });
+    const coordinates = [first, first + editor.state.doc.child(1).nodeSize].flatMap(start =>
+      Array.from({ length: 18 }, (_, index) => {
+        const rect = editor.view.coordsAtPos(start + index * 31);
+        return [rect.left - origin.left, rect.top - origin.top].map(value => Math.round(value * 64) / 64);
+      }));
     if (writingLayout() && !editor.view.dom.querySelector('[data-rust-wrap-break]')) {
       throw Error('Rust wrapping did not render an explicit line break');
+    }
+    if (writingLayout()) {
+      if (!editor.view.dom.querySelector('[data-rust-wrap="soft"] wbr')) throw Error('Rust wrapping did not produce soft boundaries for justified text');
+      const scroll = pageShell.closest('.editor-scroll-area');
+      const initialBehavior = scroll.style.scrollBehavior;
+      const paragraphs = editor.view.dom.querySelectorAll(':scope > p');
+      const waitForPaint = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      scroll.style.scrollBehavior = 'auto';
+      scroll.scrollTop = scroll.scrollHeight;
+      await waitForPaint();
+      if (!paragraphs[paragraphs.length - 1].querySelector('[data-rust-wrap-break]')
+        || paragraphs[0].querySelector('[data-rust-wrap-break]')) throw Error('Rust wrap window did not follow the viewport');
+      scroll.scrollTop = 0;
+      await waitForPaint();
+      scroll.style.scrollBehavior = initialBehavior;
     }
     document.body.classList.add('resizing-workspace');
     bridge.beginWorkspaceResize();

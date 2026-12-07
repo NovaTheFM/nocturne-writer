@@ -26,19 +26,18 @@ export function createWritingLayout(getWasm) {
       }
     },
     pages(lines, origin, initialPage, { stride, pageHeight, paddingTop, paddingBottom }, checkTop, includeMargin) {
-      const wasm = getWasm(), data = geometry(wasm, 1 + lines.length * 2);
+      const wasm = getWasm(), data = geometry(wasm, 2 + lines.length * 2);
       for (let index = 0; index < lines.length; index++) {
-        data[1 + index * 2] = lines[index].top;
-        data[2 + index * 2] = lines[index].bottom;
+        data[2 + index * 2] = lines[index].top;
+        data[3 + index * 2] = lines[index].bottom;
       }
       const page = wasm.plan_pages(origin, initialPage, stride, pageHeight, paddingTop, paddingBottom, checkTop);
       const shift = data[0], breaks = [];
-      // A line position can call into WASM again. Copy the spacer heights before resolving it.
-      const heights = data.slice(1);
-      for (let index = 0; index < lines.length; index++) {
-        const height = heights[index * 2];
-        if (height <= .5) continue;
-        const { pos, type, marginTop } = lines[index];
+      // Resolving a position can make another WASM call.
+      const spacers = data.slice(2, 2 + data[1] * 2);
+      for (let index = 0; index < spacers.length; index += 2) {
+        const height = spacers[index + 1];
+        const { pos, type, marginTop } = lines[spacers[index]];
         breaks.push({ pos: typeof pos === 'function' ? pos() : pos, type, height, ...(includeMargin && type === 'block' ? { marginTop } : {}) });
       }
       pagePlans++;
@@ -68,6 +67,22 @@ export function createWritingLayout(getWasm) {
       } finally {
         measureGlyph = null;
       }
+    },
+    visibleWraps(wraps, breaks, start, end) {
+      const wasm = getWasm(), data = geometry(wasm, 2 + wraps.length * 4 + breaks.length * 2);
+      let offset = 2;
+      for (const wrap of wraps) {
+        data[offset++] = wrap.pos;
+        data[offset++] = wrap.end;
+        data[offset++] = wrap.top;
+        data[offset++] = wrap.bottom;
+      }
+      for (const item of breaks) {
+        data[offset++] = item.pos;
+        data[offset++] = item.height;
+      }
+      wasm.visible_wraps(wraps.length, start, end);
+      return { first: data[0], last: data[1] };
     },
     viewport(session, viewportTop, viewportHeight, origin, stride) {
       const paragraph = session.mode === 'paragraph';

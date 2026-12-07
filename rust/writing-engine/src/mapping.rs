@@ -123,6 +123,24 @@ extern "C" fn prepare_mapping(length: usize) -> *mut f64 {
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn map_editor_span(
+    start: f64,
+    old: f64,
+    new: f64,
+    inverted: bool,
+    position: f64,
+    assoc: i32,
+) -> f64 {
+    let ranges = [start, old, new];
+    StepMap {
+        inverted,
+        ranges: &ranges,
+    }
+    .map(position as i64, assoc)
+    .position as f64
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn map_editor_position(count: usize, position: f64, assoc: i32, single: bool) -> f64 {
     POSITIONS.with_borrow_mut(|data| {
         let result = if single {

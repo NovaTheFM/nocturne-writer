@@ -167,6 +167,11 @@ test('uses native layout for short and long manuscripts, visual line positions a
     assert.deepEqual(layout.viewport({ mode: 'blocks', blocks, stride: 300 }, 800, 500, 20, 350),
       { first: 2, last: 65, prefix: 50 * (350 / 300) });
     assert.deepEqual(layout.wrap('abc def ghij', 6, 2, false, (from, to) => to - from), [4, 8]);
+    assert.deepEqual(layout.visibleWraps([
+      { pos: 0, end: 30, top: 10, bottom: 45 },
+      { pos: 30, end: 60, top: 47, bottom: 73 },
+      { pos: 60, end: 90, top: 80, bottom: 110 },
+    ], [{ pos: 40, height: 100 }], 121, 177), { first: 1, last: 2 });
     assert.deepEqual(layout.status(), { pagePlans: 3, lineGroups: 1, lineStarts: 1, viewportPlans: 2, wraps: 1 });
   } finally {
     await configureWritingEngine(false);

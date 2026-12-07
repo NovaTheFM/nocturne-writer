@@ -24,7 +24,7 @@ extern "C" fn plan_pages(
     check_top: bool,
 ) -> u32 {
     GEOMETRY.with_borrow_mut(|data| {
-        let (result, lines) = data.split_at_mut(1);
+        let (result, lines) = data.split_at_mut(2);
         let (page, shift) = page_breaks(
             lines,
             origin,
@@ -37,7 +37,17 @@ extern "C" fn plan_pages(
             },
             check_top,
         );
+        let mut count = 0;
+        for index in 0..lines.len() / 2 {
+            let height = lines[index * 2];
+            if height > 0.5 {
+                lines[count * 2] = index as f64;
+                lines[count * 2 + 1] = height;
+                count += 1;
+            }
+        }
         result[0] = shift;
+        result[1] = count as f64;
         page
     })
 }
@@ -126,6 +136,37 @@ extern "C" fn viewport_window(
             (first, last, items[first * 2] * scale)
         };
         output.copy_from_slice(&[first as f64, last as f64, prefix]);
+    });
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn visible_wraps(count: usize, top: f64, bottom: f64) {
+    GEOMETRY.with_borrow_mut(|data| {
+        let (output, values) = data.split_at_mut(2);
+        let (wraps, breaks) = values.split_at(count * 4);
+        let breaks = breaks.as_chunks::<2>().0;
+        let mut current_break = 0;
+        let mut shift = 0.0;
+        let (mut first, mut last) = (count, count);
+        for (index, &[from, to, start, end]) in wraps.as_chunks::<4>().0.iter().enumerate() {
+            while current_break < breaks.len() && breaks[current_break][0] <= from {
+                shift += breaks[current_break][1];
+                current_break += 1;
+            }
+            let start = start + shift;
+            if start > bottom {
+                break;
+            }
+            while current_break < breaks.len() && breaks[current_break][0] < to {
+                shift += breaks[current_break][1];
+                current_break += 1;
+            }
+            if end + shift >= top {
+                first = first.min(index);
+                last = index + 1;
+            }
+        }
+        output.copy_from_slice(&[first as f64, last as f64]);
     });
 }
 
