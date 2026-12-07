@@ -185,6 +185,11 @@
   const returnStart = lastStroke.end + .28;
   const returnEnd = returnStart + 1.36;
   const duration = returnEnd + .65;
+  const moonStart = lastStroke.end + .40;
+  const drips = [
+    { x: 208, y: .5, length: 15, width: 1.70, bend: -.55, delay: .18 },
+    { x: 482, y: .2, length: 12.5, width: 1.45, bend: .42, delay: .39 },
+  ];
 
   function depositedPoints(stroke, elapsed) {
     if (elapsed <= 0) return stroke.points.slice(0, 1);
@@ -345,6 +350,88 @@
     context.restore();
   }
 
+  const moonRim = new Path2D('M 16 -52 C -24 -59 -53 -33 -54 4 C -55 33 -31 58 0 57 C 22 57 43 41 53 17');
+  const crescent = new Path2D('M 16 -52 C -24 -59 -53 -33 -54 4 C -55 33 -31 58 0 57 C 22 57 43 41 53 17 C 37 33 12 37 -3 23 C -24 5 -20 -33 16 -52 Z M 2 -48 C -23 -40 -36 -18 -36 4 C -38 32 -19 49 8 51 C -21 56 -49 32 -49 4 C -49 -22 -26 -45 2 -48 Z');
+  const moonRibbon = new Path2D('M 12 -51 C -10 -46 -25 -22 -26 -1 C -28 18 -11 37 10 38 C 26 39 43 30 52 18');
+
+  function paintMoon(stage, time) {
+    if (time <= moonStart) return;
+    const trace = smooth(phase(time, moonStart, moonStart + 1.06));
+    const wash = smooth(phase(time, moonStart + .24, moonStart + 1.42));
+    const rise = smooth(phase(time, moonStart, moonStart + 1.36));
+    const size = stage.portrait ? .78 : 1;
+    const x = stage.portrait ? 596 : 812;
+    const y = stage.wordY - (stage.portrait ? 125 : 78);
+    pool(x - 9, y + 3, 92 * size, 88 * size, `rgba(138, 91, 209, ${.13 * wash})`);
+
+    context.save();
+    context.translate(x + 6 * (1 - rise), y + 7 * (1 - rise));
+    context.rotate(-.09 + (1 - rise) * .077);
+    context.scale(size, size);
+    const tint = context.createLinearGradient(-31, -53, 30, 56);
+    tint.addColorStop(0, '#f5e9ff');
+    tint.addColorStop(.34, '#d9c0ff');
+    tint.addColorStop(.69, '#ad8ae6');
+    tint.addColorStop(1, '#d2baf8');
+    context.fillStyle = tint;
+    context.globalAlpha = wash * .86;
+    context.shadowColor = '#af81f25c';
+    context.shadowBlur = 13 * wash;
+    context.fill(crescent, 'evenodd');
+    context.shadowBlur = 0;
+
+    context.strokeStyle = '#ead8ff';
+    context.lineWidth = .8;
+    context.globalAlpha = trace * (1 - wash * .55);
+    context.setLineDash([244 * trace, 244]);
+    context.stroke(moonRim);
+    context.setLineDash([]);
+    context.strokeStyle = '#e4ceff';
+    context.lineWidth = .64;
+    context.globalAlpha = wash * .39;
+    context.stroke(moonRibbon);
+    context.restore();
+  }
+
+  function variation(index, factor) {
+    const value = Math.sin(index * 37.61 + factor * 91.37) * 43758.5453;
+    return value - Math.floor(value);
+  }
+
+  const particles = Array.from({ length: 42 }, (_, index) => ({
+    x: variation(index, 1),
+    offset: variation(index, 2),
+    period: 7.4 + variation(index, 3) * 6.1,
+    size: .40 + variation(index, 4) ** 2 * 1.22,
+    drift: 9 + variation(index, 5) * 14,
+    brightness: .21 + variation(index, 6) * .34,
+  }));
+
+  function paintParticles({ portrait }, time) {
+    const fadeIn = smooth(phase(time, .1, 2.1));
+    if (!fadeIn) return;
+    const settle = phase(time, duration - .9, duration);
+    const clock = time - .45 * settle * settle;
+    const count = portrait ? 28 : particles.length;
+    context.save();
+    context.fillStyle = '#d3b5ff';
+    context.shadowColor = '#a986ec';
+    for (let index = 0; index < count; index++) {
+      const dot = particles[index];
+      const progress = (dot.offset + clock / dot.period) % 1;
+      const light = Math.sin(Math.PI * progress) ** 1.5 * fadeIn * dot.brightness;
+      const x = dot.x * viewWidth + Math.sin(progress * 5 + index) * dot.drift;
+      const y = viewHeight * (1.03 - progress * 1.03);
+      const radius = dot.size * (1 - progress * .48);
+      context.globalAlpha = light;
+      context.shadowBlur = radius * 3;
+      context.beginPath();
+      context.ellipse(x, y, radius * .86, radius, -.26, 0, Math.PI * 2);
+      context.fill();
+    }
+    context.restore();
+  }
+
   function paintAtmosphere({ width, wordY }) {
     const middleX = width * .50;
     const middleY = wordY - 49;
@@ -367,7 +454,30 @@
     pool(inkX, base + 1, 56 * propScale, 5 * propScale, '#050507');
   }
 
-  function paintWord(stage, ink) {
+  function paintDrips(time) {
+    for (const drip of drips) {
+      const age = phase(time, lastStroke.end + drip.delay, lastStroke.end + drip.delay + .94);
+      if (!age) continue;
+      const flow = Math.sin(age * Math.PI / 2) ** 1.5;
+      const length = drip.length * flow;
+      const radius = drip.width * (.49 + .51 * flow);
+      const bend = drip.bend * flow;
+      context.save();
+      context.translate(drip.x, drip.y);
+      context.globalAlpha = smooth(clamp(age * 6));
+      context.beginPath();
+      context.moveTo(-drip.width, -1.2);
+      context.bezierCurveTo(-.45, length * .27, -.48, length * .60, bend - radius * .85, length * .78);
+      context.bezierCurveTo(bend - radius * 1.42, length * .95, bend - radius * .59, length, bend, length);
+      context.bezierCurveTo(bend + radius * .95, length, bend + radius * 1.2, length * .91, bend + radius * .62, length * .77);
+      context.bezierCurveTo(.48, length * .61, .42, length * .26, drip.width, -1.2);
+      context.closePath();
+      context.fill();
+      context.restore();
+    }
+  }
+
+  function paintWord(stage, ink, time) {
     if (!ink.paths.length && !ink.active) return;
     context.save();
     context.translate(stage.wordX, stage.wordY);
@@ -378,6 +488,7 @@
     context.fillStyle = tint;
     context.shadowColor = '#8b5cf62e';
     context.shadowBlur = 3;
+    paintDrips(time);
     for (const path of ink.paths) context.fill(path);
     context.shadowBlur = 0;
 
@@ -574,16 +685,18 @@
   function paint(time) {
     context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
     context.clearRect(0, 0, viewWidth, viewHeight);
+    paintParticles(stage, time);
     context.translate(stage.x, stage.y);
     context.scale(stage.scale, stage.scale);
     const ink = currentInk(time);
     const pen = quillPosition(time, stage, ink.active);
     paintAtmosphere(stage);
+    paintMoon(stage, time);
     if (pen.lift !== undefined) {
       const { x, y, lift } = pen;
       pool(x + 2 + lift * .19, y + 1.5, 5 + lift * .22, 2.5 + lift * .10, `rgba(8, 6, 13, ${.68 - lift / 105})`);
     }
-    paintWord(stage, ink);
+    paintWord(stage, ink, time);
     paintSurface(stage);
     paintWell(stage);
     paintDip(stage, time);
