@@ -383,7 +383,7 @@ export class TranslatorPage {
 
   setGlossaryView(saved, animate = true) {
     const tabs = this.host.querySelector('.translator-segments');
-    const scroll = this.host.closest('.mobile-panel-body, .kb-main');
+    const scroll = this.host.closest('.mobile-panel-body, .kb-main, .workspace-pane-body');
     const switching = animate && saved !== this.glossaryView && this.app.isSurfaceVisible(tabs);
     if (switching && scroll) this.viewScroll[this.glossaryView ? 'glossary' : 'results'] = scroll.scrollTop;
     this.glossaryView = saved;

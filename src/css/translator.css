@@ -8,7 +8,10 @@
   color: var(--text-main);
 }
 .translator-page [hidden] { display: none !important; }
+.workspace-pane-body:has(> .translator-page) { padding: 20px; overflow-y: auto; scrollbar-gutter: stable; }
+.workspace-pane-body > .translator-page > .kb-header { margin-bottom: 18px; }
 .translator-header h1 { margin: 0; }
+.workspace-pane-body > .translator-page .translator-header h1 { font-size: 22px; }
 .translator-segments { display: none; }
 
 .translator-disclosure { position: relative; }

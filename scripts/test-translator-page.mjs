@@ -95,7 +95,45 @@ const pageParts = page => ({
 
 async function openDesktopTranslator(page) {
   await page.locator('[data-action="toggle-kb-menu"]').click();
-  await page.locator('#kb-menu [data-kb-open="translator"]').click();
+  await page.locator('#kb-menu [data-kb-open="translator"] > span').click();
+}
+
+async function checkTranslatorPane(page) {
+  const stage = page.locator('#workspace-stage');
+  const left = stage.locator('.primary-pane');
+  const right = stage.locator('.secondary-pane');
+  const query = right.locator('#translator-query');
+  const modal = page.locator('#kb-modal');
+  const openRight = async (captureMenu = false) => {
+    await page.locator('[data-action="toggle-kb-menu"]').click();
+    if (captureMenu && !native) await page.locator('#kb-menu').screenshot({ path: resolve(output, 'translator-knowledge-menu.png'), animations: 'disabled' });
+    await page.locator('#kb-menu [data-kb-open="translator"] [data-action="open-kb-right"]').click();
+    await query.waitFor();
+  };
+  await openRight(true);
+  assert.equal(await stage.getAttribute('data-mode'), 'split');
+  assert.equal(await right.locator('.workspace-pane-header strong').textContent(), 'Переводчик');
+  assert.match(await left.locator('.ProseMirror').textContent(), /Черновик/);
+  assert.equal(await page.locator('#kb-modal.active').count(), 0);
+  assert.equal(await query.inputValue(), 'луна');
+  await right.locator('[data-translation-slot="0"] [data-translate="copy"]').click();
+  assert.equal(await page.evaluate(() => window.__copiedTranslation), 'moon');
+  await capture(page, native ? 'electron-translator-right' : 'browser-translator-right');
+
+  await openDesktopTranslator(page);
+  assert.equal(await modal.locator('#translator-query').inputValue(), 'луна');
+  assert.equal(await page.locator('#translator-query').count(), 1);
+  await modal.locator('[data-action="close-kb"]').click();
+  await query.waitFor();
+  assert.equal(await query.inputValue(), 'луна');
+
+  await right.locator('[data-action="swap-panes"]').click();
+  await left.locator('#translator-query').waitFor();
+  await openRight();
+  assert.equal(await page.locator('[data-kb-translator] #translator-query').count(), 1);
+  assert.match(await left.locator('.ProseMirror').textContent(), /Черновик/);
+  await right.locator('[data-action="close-secondary-pane"]').click();
+  await right.locator('[data-kb-translator]').waitFor({ state: 'detached' });
 }
 
 async function saveVariants(page, card, ...names) {
@@ -196,6 +234,7 @@ async function desktop(page) {
   assert.ok(await page.locator('#sidebar').isVisible());
   assert.ok(await page.evaluate(() => window.__originalEditor === window.nocturneApp.nocturneEditor.get('primary')));
   assert.match(await page.evaluate(() => window.__originalEditor.getText()), /Черновик/);
+  await checkTranslatorPane(page);
   await openDesktopTranslator(page);
   assert.equal(await query.inputValue(), 'луна');
   assert.equal(await card(5).locator('.translator-native').textContent(), '月亮');

@@ -1053,7 +1053,7 @@ class NocturneWriter {
       const isNoteDoc = !!docId && !this.state.docs.some(doc => doc.id === docId);
       return docId ? { ...this.emptyPaneDescriptor(id), type: 'document', docId, isNoteDoc, loreId: isNoteDoc ? worldId : null } : this.emptyPaneDescriptor(id);
     }
-    if (type === 'kb-tab') return { ...this.emptyPaneDescriptor(id), type, kbTab: ['characters', 'locations', 'timeline', 'notes', 'bookmarks', 'search', 'workspaces'].includes(raw.kbTab) ? raw.kbTab : 'characters', subtimelineParentId: raw.subtimelineParentId || null };
+    if (type === 'kb-tab') return { ...this.emptyPaneDescriptor(id), type, kbTab: ['characters', 'locations', 'timeline', 'notes', 'translator', 'bookmarks', 'search', 'workspaces'].includes(raw.kbTab) ? raw.kbTab : 'characters', subtimelineParentId: raw.subtimelineParentId || null };
     if (type === 'character-detail' || type === 'location-detail' || type === 'note-detail') return { ...this.emptyPaneDescriptor(id), type, entityType: raw.entityType || type.replace('-detail', ''), entityId: raw.entityId || null };
     return this.emptyPaneDescriptor(id);
   }
@@ -1622,7 +1622,11 @@ class NocturneWriter {
 
   openSecondaryPane(descriptor = {}) {
     this.state.workspace.mode = 'split';
-    this.openInPane('secondary', descriptor.type ? descriptor : { type: null });
+    if (descriptor.type === 'kb-tab' && descriptor.kbTab === 'translator' && this.getPane('primary')?.kbTab === 'translator') {
+      this.swapPanes();
+    } else {
+      this.openInPane('secondary', descriptor.type ? descriptor : { type: null });
+    }
     if (this.isMobileLayout()) this.closeMobileToEditor();
   }
 
@@ -1954,6 +1958,7 @@ class NocturneWriter {
     this.updateElectronTitlebarTitle();
     this.setupKbDragDrop();
     this.knowledgeWorkspace?.mountAll();
+    this.syncTranslatorPage();
   }
 
   renderWorkspacePane(paneId) {
@@ -1993,6 +1998,7 @@ class NocturneWriter {
     this.updateTypoHighlightsDebounced();
     this.updateReadabilityHighlights();
     this.knowledgeWorkspace?.mountAll();
+    this.syncTranslatorPage();
   }
 
   hideWorkspacePane(element, paneId) {
@@ -2084,7 +2090,7 @@ class NocturneWriter {
     if (!pane?.type) return t('Пустая область');
     if (pane.type === 'knowledge-workspace') return this.knowledgeWorkspace.repository.get(pane.boardId)?.title || t('Рабочая область');
     if (pane.type === 'document') return this.state.docs.find((doc) => doc.id === pane.docId)?.title || this.getNoteDoc(pane.docId)?.title || t('Документ');
-    if (pane.type === 'kb-tab') return { characters: t('Персонажи'), locations: t('Локации'), timeline: t('Таймлайн'), notes: t('Записи'), search: t('Поиск в базе знаний') }[pane.kbTab] || t('База знаний');
+    if (pane.type === 'kb-tab') return { characters: t('Персонажи'), locations: t('Локации'), timeline: t('Таймлайн'), notes: t('Записи'), translator: t('Переводчик'), search: t('Поиск в базе знаний') }[pane.kbTab] || t('База знаний');
     
     let list;
     const rawType = pane.entityType;
@@ -2139,6 +2145,7 @@ class NocturneWriter {
 
   renderKbPane(paneId, pane) {
     const tab = pane?.kbTab || 'characters';
+    if (tab === 'translator') return this.translator.surface();
     if (tab === 'workspaces') return this.knowledgeWorkspace.managerMarkup();
     if (tab === 'bookmarks') return this.bookmarks.manager({ context: paneId });
     if (tab === 'search') return this.renderKnowledgeSearch();
@@ -3685,7 +3692,7 @@ class NocturneWriter {
           <div class="drop-item kb-drop-row" data-kb-open="locations"><i class="bx bx-map-alt"></i><span>Локации</span><button type="button" data-action="open-kb-right" data-kb-tab="locations" title="Открыть справа"><i class="bx bx-columns"></i></button></div>
           <div class="drop-item kb-drop-row" data-kb-open="timeline"><i class="bx bx-git-commit"></i><span>Таймлайн</span><button type="button" data-action="open-kb-right" data-kb-tab="timeline" title="Открыть справа"><i class="bx bx-columns"></i></button></div>
           <div class="drop-item kb-drop-row" data-kb-open="notes"><i class="bx bx-note"></i><span>Записи</span><button type="button" data-action="open-kb-right" data-kb-tab="notes" title="Открыть справа"><i class="bx bx-columns"></i></button></div>
-          <div class="drop-item kb-drop-row" data-kb-open="translator"><i class="bx bx-globe"></i><span>Переводчик</span></div>
+          <div class="drop-item kb-drop-row" data-kb-open="translator"><i class="bx bx-globe"></i><span>Переводчик</span><button type="button" data-action="open-kb-right" data-kb-tab="translator" title="Открыть справа"><i class="bx bx-columns"></i></button></div>
           <div class="drop-item kb-drop-row" data-kb-open="workspaces"><i class="bx bx-shape-circle"></i><span>Рабочие области</span><button type="button" data-action="open-kb-right" data-kb-tab="workspaces" title="Открыть справа"><i class="bx bx-columns"></i></button></div>
           <div class="drop-item kb-drop-row" data-kb-open="bookmarks"><i class="bx bx-bookmark"></i><span>Закладки</span><button type="button" data-action="open-kb-right" data-kb-tab="bookmarks" title="Открыть справа"><i class="bx bx-columns"></i></button></div>
           <div class="drop-item kb-drop-row" data-kb-open="search"><i class="bx bx-search"></i><span>Поиск</span><button type="button" data-action="open-kb-right" data-kb-tab="search" title="Открыть справа"><i class="bx bx-columns"></i></button></div>
@@ -4028,10 +4035,16 @@ class NocturneWriter {
   }
 
   syncTranslatorPage() {
-    const owner = this.isMobileLayout()
+    const mobile = this.isMobileLayout();
+    let owner = mobile
       ? document.querySelector('#mobile-overlay.active') || document.querySelector('#mobile-tab-surface.active[data-mobile-tab="lore"]')
       : document.querySelector('#kb-modal.active');
-    this.translator.setView(owner?.querySelector('[data-kb-translator]') || null, owner);
+    let host = owner?.querySelector('[data-kb-translator]');
+    if (!host && !mobile) {
+      host = document.querySelector('#workspace-stage .workspace-pane:not([inert]) > .workspace-pane-body > [data-kb-translator]');
+      owner = host?.closest('.workspace-pane');
+    }
+    this.translator.setView(host || null, owner);
   }
 
   openTranslator() {
