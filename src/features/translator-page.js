@@ -34,8 +34,12 @@ export class TranslatorPage {
     this.writes = Promise.resolve();
     this.glossary = [];
     this.glossaryKeys = new Set();
+    this.savingKeys = new Set();
     this.glossaryQuery = '';
     this.glossaryLimit = 40;
+    this.glossaryView = false;
+    this.viewScroll = {};
+    this.resultChanges = new Set();
   }
 
   surface({ closeButton = false } = {}) {
@@ -48,6 +52,8 @@ export class TranslatorPage {
       clearTimeout(this.timer);
       this.stopSpeaking();
       this.app.closeSettingsSelects(null, { root: this.host, immediate: true, restoreFocus: false });
+      this.host.querySelectorAll('details[open]').forEach(disclosure => this.closeDisclosure(disclosure, false));
+      this.viewEvents?.abort();
       this.previousHost = this.host;
     }
     this.visible = !!host;
@@ -58,23 +64,35 @@ export class TranslatorPage {
     }
     if (entered) {
       if (this.previousHost && this.previousHost !== host) this.previousHost.replaceChildren();
+      const needsMount = this.previousHost !== host;
       this.previousHost = null;
-      this.mount();
+      if (needsMount) this.mount();
+      else this.refresh();
+      this.viewEvents = new AbortController();
+      document.addEventListener('pointerdown', event => {
+        if (!event.target.closest('.translator-disclosure')) {
+          host.querySelectorAll('details[open]').forEach(disclosure => this.closeDisclosure(disclosure));
+        }
+      }, { signal: this.viewEvents.signal });
       this.ownerObserver ||= new MutationObserver(() => this.app.syncTranslatorPage());
       this.ownerObserver.disconnect();
       this.ownerObserver.observe(owner, { attributes: true, attributeFilter: ['class'] });
       void this.load();
       this.historyReady = this.refreshHistory();
-      this.app.runMotion(host, [{ opacity: .5, transform: 'translateY(6px)' }, { opacity: 1, transform: 'translateY(0)' }], { channel: 'kb-tab', duration: 260 });
+      if (!this.app.isMobileLayout()) this.app.runMotion(host, [
+        { opacity: .65, transform: 'translateY(6px)' }, { opacity: 1, transform: 'translateY(0)' },
+      ], { channel: 'kb-tab', duration: 240 });
+      if (this.preferences.automatic && this.input.trim() !== this.submittedWord) this.schedule();
     }
     const worldId = this.app.state.activeLoreId || 'world';
-    if (entered || this.glossaryWorld !== worldId) {
+    const changedWork = this.glossaryWorld !== worldId;
+    if (changedWork) {
       this.glossaryWorld = worldId;
       this.glossaryQuery = '';
       this.glossaryLimit = 40;
       this.host.querySelector('[data-glossary-search]').value = '';
-      void this.loadGlossary(worldId);
     }
+    if (entered || changedWork) void this.loadGlossary(worldId, entered && !changedWork && this.glossaryState === 'ready');
   }
 
   mount() {
@@ -90,14 +108,14 @@ export class TranslatorPage {
           <h1 id="translator-title">Переводчик</h1>
           <div class="kb-header-actions">
             <details class="translator-disclosure" data-translator-history>
-              <summary class="pill-btn" title="Недавние переводы" aria-label="Недавние переводы">${icon('history')} <span>Недавние</span></summary>
+              <summary class="pill-btn" title="Недавние переводы" aria-label="Недавние переводы" aria-expanded="false">${icon('history')} <span>Недавние</span></summary>
               <div class="popover-surface translator-popover">
                 <div class="translator-history-head"><strong>Недавние переводы</strong>${action('clear-history', 'Очистить историю', 'trash')}</div>
                 <div class="translator-history-list" data-history-list></div>
               </div>
             </details>
             <details class="translator-disclosure" data-translator-options>
-              <summary class="tool-btn" title="Настройки перевода" aria-label="Настройки перевода">${icon('cog')}</summary>
+              <summary class="tool-btn" title="Настройки перевода" aria-label="Настройки перевода" aria-expanded="false">${icon('cog')}</summary>
               <div class="popover-surface translator-popover translator-options">
                 <div class="translator-engine"><span>Сервис перевода</span>${this.app.renderFormSelect('translator-engine', engines, this.preferences.engine, { id: 'translator-engine', label: t('Сервис перевода') })}</div>
                 <label><span>Переводить при вводе</span><input type="checkbox" class="toggle" data-automatic></label>
@@ -122,8 +140,10 @@ export class TranslatorPage {
             </div>
             <button class="pill-btn ai-btn translator-submit" type="submit">${icon('transfer-alt')} <span>Перевести</span></button>
           </div>
-          <span class="translator-status" id="translator-status" role="status"></span>
-          <div class="translator-examples" data-translate-examples></div>
+          <div class="translator-source-meta">
+            <span class="translator-status" id="translator-status" role="status"></span>
+            <div class="translator-examples" data-translate-examples></div>
+          </div>
         </form>
         <div class="translator-workbench">
           <section class="translator-results" aria-labelledby="translator-results-title">
@@ -180,6 +200,7 @@ export class TranslatorPage {
       this.glossaryLimit = 40;
       this.renderGlossary();
     };
+    this.host.querySelector('[data-glossary-search]').value = this.glossaryQuery;
     this.host.onchange = event => this.change(event.target);
     this.host.onclick = event => void this.click(event);
     this.host.onkeydown = event => {
@@ -190,16 +211,17 @@ export class TranslatorPage {
       }
       if (event.key !== 'Escape') return;
       if (this.host.querySelector('.nocturne-select.open')) return;
-      const disclosure = this.host.querySelector('details[open]');
+      const disclosure = this.host.querySelector('details[open]:not(.translator-disclosure-closing)');
       if (!disclosure) return;
       event.stopPropagation();
-      disclosure.open = false;
+      this.closeDisclosure(disclosure);
       disclosure.querySelector('summary').focus();
     };
     this.refreshPreferences();
     this.refresh();
     this.renderHistory();
-    this.setGlossaryView(false);
+    this.setGlossaryView(this.glossaryView, false);
+    this.renderGlossary();
   }
 
   async load() {
@@ -243,12 +265,14 @@ export class TranslatorPage {
     return this.writes;
   }
 
-  async loadGlossary(worldId) {
+  async loadGlossary(worldId, keepEntries = false) {
     const token = this.glossaryLoad = {};
-    this.setGlossaryEntries([]);
-    this.glossaryState = 'loading';
-    this.renderGlossary();
-    this.refreshSaveButtons();
+    if (!keepEntries) {
+      this.setGlossaryEntries([]);
+      this.glossaryState = 'loading';
+      this.renderGlossary();
+      this.refreshSaveButtons();
+    }
     await this.writes;
     try {
       const record = await this.app.db.get('settings', glossaryRecordId(worldId));
@@ -310,80 +334,72 @@ export class TranslatorPage {
 
   saved(entry) { return this.glossaryKeys.has(glossaryEntryKey(entry)); }
 
-  translationChoices(value) {
-    const source = this.input.trim();
+  translationChoices({ value, word: source }) {
     const { main, native, variants } = presentTranslation(value, this.preferences.ascii);
     const variantSource = new Map(value.variants.map(raw => [presentTranslation({ text: raw, variants: [] }, this.preferences.ascii).main, raw]));
     return [{ text: main, native }, ...variants.map(text => ({ text, native: variantSource.get(text) !== text ? variantSource.get(text) : '' }))]
       .map(item => ({ ...item, source, language: value.language }));
   }
 
-  async saveChoice(worldId, choice) {
+  async saveChoice(choice, button) {
     const key = glossaryEntryKey(choice);
-    const changed = await this.updateGlossary(worldId, entries => entries.some(entry => glossaryEntryKey(entry) === key)
+    if (this.glossaryState !== 'ready' || this.saved(choice) || this.savingKeys.has(key)) return;
+    this.savingKeys.add(key);
+    this.refreshSaveButtons();
+    const changed = await this.updateGlossary(this.glossaryWorld, entries => entries.some(entry => glossaryEntryKey(entry) === key)
       ? entries : [...entries, { ...choice, id: uid('word') }]);
-    if (changed) this.app.toast(t('Перевод сохранён'));
-    return changed;
-  }
-
-  async chooseTranslation(value) {
-    const worldId = this.glossaryWorld;
-    const choices = this.translationChoices(value);
-    if (choices.length === 1) {
-      await this.saveChoice(worldId, choices[0]);
-      return;
+    this.savingKeys.delete(key);
+    this.refreshSaveButtons();
+    if (changed) {
+      this.app.runMotion(button.firstElementChild, [
+        { transform: 'scale(.8)' }, { transform: 'scale(1.13)', offset: .6 }, { transform: 'scale(1)' },
+      ], { channel: 'translation-save', duration: 210 });
+      this.app.toast(t('Перевод сохранён'));
     }
-    const overlay = document.getElementById('form-overlay');
-    this.app.presentFormModal(ui`
-      <section class="form-modal utility-modal">
-        <div class="modal-head-row"><h2>Сохранить перевод</h2><button type="button" class="btn-icon" data-close-choices aria-label="Закрыть">${icon('x')}</button></div>
-        <div class="utility-list translator-save-choices">
-          ${choices.map((choice, index) => `<button type="button" class="utility-row" data-translation-choice="${index}" ${this.saved(choice) ? 'disabled' : ''}>
-            ${icon(this.saved(choice) ? 'check' : 'bookmark')}<div><strong dir="auto">${escapeHtml(choice.text)}</strong>${choice.native ? `<small dir="auto">${escapeHtml(choice.native)}</small>` : ''}</div>
-          </button>`).join('')}
-        </div>
-      </section>`);
-    overlay.querySelector('[data-close-choices]').onclick = () => this.app.closeOverlay(overlay);
-    const list = overlay.querySelector('.translator-save-choices');
-    list.onclick = async event => {
-      const button = event.target.closest('[data-translation-choice]');
-      if (!button || button.disabled) return;
-      button.disabled = true;
-      const saved = await this.saveChoice(worldId, choices[Number(button.dataset.translationChoice)]);
-      if (!saved) button.disabled = false;
-      else {
-        button.firstElementChild.className = 'bx bx-check';
-        list.querySelector('button:not(:disabled)')?.focus();
-      }
-    };
-    list.querySelector('button:not(:disabled)')?.focus();
   }
 
   refreshSaveButtons() {
     if (!this.host) return;
     this.cards.forEach((card, index) => {
-      const button = card.querySelector('[data-translate="save"]');
-      const value = this.slots[index]?.value;
-      const choices = value ? this.translationChoices(value) : [];
-      const saved = choices.filter(choice => this.saved(choice)).length;
-      const complete = !!choices.length && saved === choices.length;
-      button.hidden = !value || this.glossaryState !== 'ready';
-      button.disabled = complete;
-      button.classList.toggle('translator-saved', saved > 0);
-      button.title = t(complete ? 'Перевод сохранён' : 'Сохранить перевод');
-      button.setAttribute('aria-label', button.title);
-      button.firstElementChild.className = saved ? 'bx bxs-bookmark' : 'bx bx-bookmark';
+      const slot = this.activeSlot(index);
+      const choices = this.slots[index]?.value ? this.translationChoices(this.slots[index]) : [];
+      card.querySelectorAll('[data-translate="save"], [data-translate="save-variant"]').forEach(button => {
+        const choice = choices[Number(button.dataset.choice || 0)];
+        const saved = choice && this.saved(choice);
+        const pending = choice && this.savingKeys.has(glossaryEntryKey(choice));
+        const label = saved ? msg`Сохранённый перевод «${choice.text}»`
+          : choice ? msg`Сохранить «${choice.text}»` : t('Сохранить перевод');
+        button.hidden = !choice || this.glossaryState !== 'ready';
+        button.setAttribute('aria-disabled', String(!slot || !!saved || !!pending));
+        button.setAttribute('aria-busy', String(!!pending));
+        button.classList.toggle('translator-saved', !!saved);
+        button.title = label;
+        button.setAttribute('aria-label', label);
+        button.firstElementChild.className = saved ? 'bx bxs-bookmark' : 'bx bx-bookmark';
+      });
     });
   }
 
-  setGlossaryView(saved) {
+  setGlossaryView(saved, animate = true) {
+    const tabs = this.host.querySelector('.translator-segments');
+    const scroll = this.host.closest('.mobile-panel-body, .kb-main');
+    const switching = animate && saved !== this.glossaryView && this.app.isSurfaceVisible(tabs);
+    if (switching && scroll) this.viewScroll[this.glossaryView ? 'glossary' : 'results'] = scroll.scrollTop;
+    this.glossaryView = saved;
     this.host.dataset.translatorView = saved ? 'glossary' : 'results';
-    for (const button of this.host.querySelectorAll('.translator-segments button')) {
+    for (const button of tabs.querySelectorAll('button')) {
       const active = (button.dataset.translate === 'glossary-view') === saved;
       button.classList.toggle('active', active);
       button.setAttribute('aria-pressed', String(active));
     }
     this.app.updateWorkflowSelections(this.host);
+    if (switching) {
+      if (scroll) scroll.scrollTop = this.viewScroll[saved ? 'glossary' : 'results'] || 0;
+      this.host.querySelectorAll(saved ? '.translator-glossary' : '.translator-source, .translator-results').forEach(panel => {
+        this.app.runMotion(panel, [{ opacity: .5, transform: 'translateY(5px)' }, { opacity: 1, transform: 'translateY(0)' }],
+          { channel: 'translator-view', duration: 230 });
+      });
+    }
   }
 
   renderGlossary() {
@@ -491,17 +507,21 @@ export class TranslatorPage {
     } else if (target.matches('[data-automatic]')) {
       preferences.automatic = target.checked;
       clearTimeout(this.timer);
-      if (preferences.automatic && !this.slots.some(Boolean)) this.schedule();
+      if (preferences.automatic && this.input.trim() !== this.submittedWord) this.schedule();
     } else if (target.matches('#translator-engine')) {
       preferences.engine = target.value;
       this.resetSlots();
-      if (this.input.trim()) void this.run();
+      this.translateConfigured();
     } else if (target.matches('#translator-preset')) {
       preferences.languages = [...PRESETS[target.value]];
       this.resetSlots();
-      if (this.input.trim()) void this.run();
+      this.translateConfigured();
     } else return;
     this.savePreferences();
+  }
+
+  translateConfigured(indices) {
+    if (this.preferences.automatic || this.input.trim() === this.submittedWord) void this.run(indices);
   }
 
   savePreferences() {
@@ -563,7 +583,7 @@ export class TranslatorPage {
       this.preferences.languages[index] = code;
       this.slots[index] = null;
       this.savePreferences();
-      if (this.input.trim()) void this.run([index]);
+      this.translateConfigured([index]);
     };
     render();
     field.focus({ preventScroll: true });
@@ -573,29 +593,54 @@ export class TranslatorPage {
     const button = event.target.closest('button[data-translate]');
     const disclosure = event.target.closest('summary');
     if (disclosure) {
-      this.host.querySelectorAll('details[open]').forEach(item => { if (item !== disclosure.parentElement) item.open = false; });
+      event.preventDefault();
+      const details = disclosure.parentElement;
+      if (details.open && !details.classList.contains('translator-disclosure-closing')) this.closeDisclosure(details);
+      else {
+        this.host.querySelectorAll('details[open]').forEach(item => { if (item !== details) this.closeDisclosure(item); });
+        const panel = details.querySelector('.translator-popover');
+        details.classList.remove('translator-disclosure-closing');
+        details.open = true;
+        panel.inert = false;
+        disclosure.setAttribute('aria-expanded', 'true');
+        this.app.runMotion(panel, [{ opacity: 0, transform: 'translateY(-5px) scale(.98)' }, { opacity: 1, transform: 'none' }],
+          { channel: 'translator-popover', duration: 200 });
+      }
       return;
     }
-    if (!event.target.closest('details')) this.host.querySelectorAll('details[open]').forEach(item => { item.open = false; });
-    if (!button) return;
+    if (!button || button.getAttribute('aria-disabled') === 'true') return;
     const index = Number(button.closest('[data-translation-slot]')?.dataset.translationSlot);
-    const value = this.slots[index]?.value;
+    const slot = this.activeSlot(index);
+    const value = slot?.value;
     switch (button.dataset.translate) {
       case 'results-view':
       case 'glossary-view':
         this.setGlossaryView(button.dataset.translate === 'glossary-view');
         break;
       case 'save':
-        if (value) await this.chooseTranslation(value);
+      case 'save-variant': {
+        const choice = slot && this.translationChoices(slot)[Number(button.dataset.choice || 0)];
+        if (choice) await this.saveChoice(choice, button);
         break;
+      }
       case 'copy-saved': {
         const entry = this.glossary.find(item => item.id === button.closest('[data-entry-id]').dataset.entryId);
         if (entry) await this.copy(entry.text);
         break;
       }
       case 'remove-saved': {
-        const { entryId } = button.closest('[data-entry-id]').dataset;
-        await this.updateGlossary(this.glossaryWorld, entries => entries.filter(entry => entry.id !== entryId));
+        const row = button.closest('[data-entry-id]');
+        const { entryId } = row.dataset;
+        const next = row.nextElementSibling || row.previousElementSibling;
+        const focused = document.activeElement === button;
+        await this.app.runSurfaceAction(button, t('Удаляем перевод…'), () =>
+          this.updateGlossary(this.glossaryWorld, entries => entries.filter(entry => entry.id !== entryId)));
+        if (focused && !row.isConnected && this.host?.contains(next)) next.querySelector('[data-translate="remove-saved"]')?.focus({ preventScroll: true });
+        else if (focused && !row.isConnected && this.host) {
+          const search = this.host.querySelector('[data-glossary-search]');
+          const tab = this.host.querySelector('[data-translate="glossary-view"]');
+          (search.getClientRects().length ? search : tab.getClientRects().length ? tab : this.field).focus({ preventScroll: true });
+        }
         break;
       }
       case 'more-saved':
@@ -608,8 +653,12 @@ export class TranslatorPage {
       case 'example':
       case 'recall':
       case 'recall-saved':
-        button.closest('details')?.removeAttribute('open');
-        if (button.dataset.translate === 'recall-saved') this.setGlossaryView(false);
+        this.closeDisclosure(button.closest('details'));
+        if (button.dataset.translate === 'recall-saved') {
+          this.setGlossaryView(false);
+          this.field.scrollIntoView({ block: 'nearest' });
+          if (!this.app.isMobileLayout()) this.field.focus({ preventScroll: true });
+        }
         this.field.value = button.textContent;
         this.changeText(button.textContent, false);
         if (button.dataset.translate === 'recall') this.host.querySelector('[data-translator-history] summary').focus();
@@ -637,11 +686,11 @@ export class TranslatorPage {
         if (value) await this.copy(presentTranslation(value, this.preferences.ascii).main);
         break;
       case 'copy-text':
-        await this.copy(button.textContent);
+        if (value) await this.copy(button.textContent);
         break;
       case 'copy-all': {
-        const lines = this.slots.flatMap(slot => {
-          if (!slot?.value) return [];
+        const lines = this.slots.flatMap((slot, index) => {
+          if (!this.activeSlot(index)) return [];
           const value = slot.value;
           const { main, native, variants } = presentTranslation(value, this.preferences.ascii);
           return [this.labels.get(value.language) + ' — ' + main + (native ? ' (' + native + ')' : '') + (variants.length ? '\n  ' + variants.join(' · ') : '')];
@@ -650,6 +699,30 @@ export class TranslatorPage {
         break;
       }
     }
+  }
+
+  closeDisclosure(disclosure, animate = true) {
+    if (!disclosure?.open) return;
+    const panel = disclosure.querySelector('.translator-popover');
+    const summary = disclosure.querySelector('summary');
+    this.app.closeSettingsSelects(null, { root: disclosure, immediate: !animate, restoreFocus: false });
+    summary.setAttribute('aria-expanded', 'false');
+    panel.inert = true;
+    if (animate && disclosure.classList.contains('translator-disclosure-closing')) return;
+    const close = () => {
+      disclosure.open = false;
+      disclosure.classList.remove('translator-disclosure-closing');
+    };
+    if (!animate || this.app.shouldReduceSurfaceMotion()) {
+      close();
+      return;
+    }
+    disclosure.classList.add('translator-disclosure-closing');
+    const style = getComputedStyle(panel);
+    this.app.runMotion(panel, [{ opacity: style.opacity, transform: style.transform }, { opacity: 0, transform: 'translateY(-4px) scale(.98)' }],
+      { channel: 'translator-popover', duration: 140 }).finished.then(completed => {
+      if (completed && disclosure.classList.contains('translator-disclosure-closing')) close();
+    });
   }
 
   async copy(text) {
@@ -686,8 +759,13 @@ export class TranslatorPage {
 
   cancel() {
     clearTimeout(this.timer);
-    this.batch?.abort();
+    this.batch?.controller.abort();
     this.batch = null;
+    this.slots = this.slots.map(slot => {
+      if (!slot?.pending) return slot;
+      const { pending, ...previous } = slot;
+      return previous.word ? previous : null;
+    });
   }
 
   resetSlots() {
@@ -697,9 +775,15 @@ export class TranslatorPage {
 
   changeText(text, automatic = this.preferences.automatic) {
     if (text === this.input) return;
+    const previous = this.input.trim();
     this.input = text;
+    if (this.input.trim() === previous) { this.renderStatus(); return; }
     this.stopSpeaking();
-    this.resetSlots();
+    if (this.input.trim()) this.cancel();
+    else {
+      this.submittedWord = '';
+      this.resetSlots();
+    }
     this.refresh();
     if (automatic) this.schedule();
   }
@@ -708,23 +792,31 @@ export class TranslatorPage {
     if (this.visible && this.input.trim() && fitsTranslationLimit(this.input)) this.timer = setTimeout(() => void this.run(), 480);
   }
 
-  async run(indices = this.slots.map((_, index) => index), refresh = false) {
+  activeSlot(index) {
+    const slot = this.slots[index];
+    return slot?.word === this.input.trim() && !slot.pending && slot.value ? slot : null;
+  }
+
+  async run(indices, refresh = false) {
     clearTimeout(this.timer);
-    const input = this.input;
-    const word = input.trim();
+    const word = this.input.trim();
     if (!word || !fitsTranslationLimit(word)) return;
     await Promise.all([this.loading, this.historyReady]);
-    if (input !== this.input || !this.visible || this.app.resettingData || this.app.importingProject) return;
-    const requested = new Set(indices);
+    if (word !== this.input.trim() || !this.visible || this.app.resettingData || this.app.importingProject) return;
+    const { engine, languages } = this.preferences;
+    const signature = JSON.stringify([word, engine, languages]);
+    if (this.batch?.signature === signature && !refresh) return;
+    const requested = new Set(this.submittedWord === word && indices ? indices : this.slots.keys());
     this.slots.forEach((slot, index) => { if (slot?.pending) requested.add(index); });
     this.cancel();
-    const batch = this.batch = new AbortController();
-    const { engine, languages } = this.preferences;
+    const controller = new AbortController();
+    const batch = this.batch = { signature, controller };
+    this.submittedWord = word;
     if (this.history[0] !== word) this.setHistory([word, ...this.history]);
     const jobs = new Map();
     for (const index of requested) {
       const language = languages[index];
-      this.slots[index] = { pending: true };
+      this.slots[index] = { ...this.slots[index], pending: true };
       if (!jobs.has(language)) jobs.set(language, []);
       jobs.get(language).push(index);
     }
@@ -732,31 +824,51 @@ export class TranslatorPage {
     const queue = jobs.entries();
     const work = async () => {
       for (const [language, slots] of queue) {
-        if (batch.signal.aborted) return;
+        if (controller.signal.aborted) return;
         const key = JSON.stringify([word, engine, language]);
         const cached = this.cache.get(key);
         let value = !refresh && cached?.expires > Date.now() ? cached.value : null;
-        try { value ||= await translateWord(word, language, engine, batch.signal); }
-        catch { if (batch.signal.aborted) return; }
-        if (batch.signal.aborted) return;
+        try { value ||= await translateWord(word, language, engine, controller.signal); }
+        catch { if (controller.signal.aborted) return; }
+        if (controller.signal.aborted) return;
         if (value && value.provider !== 'local') {
           this.cache.delete(key);
           this.cache.set(key, { value, expires: Date.now() + 600_000 });
           if (this.cache.size > 120) this.cache.delete(this.cache.keys().next().value);
         }
         for (const index of slots) {
-          this.slots[index] = value ? { value } : { failed: true };
-          if (this.host) this.renderCard(index, true);
+          this.slots[index] = value ? { word, value } : { word, failed: true };
+          this.resultChanges.add(index);
         }
-        this.refreshSaveButtons();
-        this.renderStatus();
+        this.scheduleResults();
       }
     };
     await Promise.all(Array.from({ length: Math.min(jobs.size, 4) }, work));
     if (this.batch === batch) this.batch = null;
   }
 
+  scheduleResults() {
+    if (!this.host || this.resultsFrame) return;
+    this.resultsFrame = requestAnimationFrame(() => {
+      this.resultsFrame = 0;
+      if (!this.host) return;
+      const grid = this.host.querySelector('.translator-grid');
+      const update = () => {
+        for (const index of this.resultChanges) this.renderCard(index, true);
+        this.resultChanges.clear();
+        this.refreshSaveButtons();
+        this.renderStatus();
+      };
+      if (this.app.isSurfaceVisible(grid)) this.app.animateLayoutTransition(grid, update, { targets: this.cards, duration: .24 });
+      else update();
+    });
+  }
+
   refresh() {
+    if (!this.host) return;
+    cancelAnimationFrame(this.resultsFrame);
+    this.resultsFrame = 0;
+    this.resultChanges.clear();
     this.cards.forEach((_, index) => this.renderCard(index));
     this.refreshSaveButtons();
     this.renderStatus();
@@ -764,6 +876,7 @@ export class TranslatorPage {
 
   reset(reloadPreferences = false) {
     this.input = '';
+    this.submittedWord = '';
     this.stopSpeaking();
     this.resetSlots();
     this.cache.clear();
@@ -794,9 +907,10 @@ export class TranslatorPage {
     if (!this.host) return;
     const hasText = !!this.input.trim();
     const tooLong = !fitsTranslationLimit(this.input);
-    const ready = this.slots.filter(slot => slot?.value).length;
+    const ready = this.slots.filter((_, index) => this.activeSlot(index)).length;
     const pending = this.slots.some(slot => slot?.pending);
-    const failed = this.slots.filter(slot => slot?.failed).length;
+    const failed = this.slots.filter(slot => slot?.failed && slot.word === this.input.trim()).length;
+    const draft = hasText && this.input.trim() !== this.submittedWord;
     const status = this.host.querySelector('#translator-status');
     this.field.setAttribute('aria-invalid', String(tooLong));
     this.host.querySelector('button[type="submit"]').disabled = !hasText || tooLong;
@@ -804,7 +918,11 @@ export class TranslatorPage {
     this.host.querySelector('[data-translate="clear"]').hidden = !this.input;
     this.host.querySelector('[data-translate="copy-all"]').disabled = !ready;
     this.host.querySelector('[data-translate-examples]').hidden = hasText;
-    const label = tooLong ? msg`Лимит — ${TRANSLATOR_BYTE_LIMIT} байт` : pending ? t('Переводим…') : failed ? t(ready ? 'Часть переводов недоступна' : 'Перевод недоступен') : '';
+    const label = tooLong ? msg`Лимит — ${TRANSLATOR_BYTE_LIMIT} байт`
+      : pending ? t('Переводим…')
+        : draft && !this.preferences.automatic ? t('Нажмите «Перевести», чтобы обновить результаты.')
+          : draft && this.slots.some(slot => slot?.value) ? t('Показан предыдущий перевод')
+            : failed ? t(ready ? 'Часть переводов недоступна' : 'Перевод недоступен') : '';
     if (status.textContent !== label) status.textContent = label;
     status.classList.toggle('translator-status-error', tooLong);
   }
@@ -813,48 +931,46 @@ export class TranslatorPage {
     const card = this.cards[index];
     const slot = this.slots[index];
     const value = slot?.value;
+    const active = !!this.activeSlot(index);
     const content = card.querySelector('.translator-card-content');
     const provider = card.querySelector('.translator-provider');
-    card.dataset.state = slot?.pending ? 'pending' : value ? 'ready' : slot?.failed ? 'failed' : 'empty';
+    const failed = slot?.failed && slot.word === this.input.trim();
+    card.dataset.state = slot?.pending ? 'pending' : active ? 'ready' : value ? 'stale' : failed ? 'failed' : 'empty';
+    card.classList.toggle('translator-card-preview', !!value && !active);
     card.setAttribute('aria-busy', String(!!slot?.pending));
-    card.querySelector('[data-translate="retry"]').hidden = !slot?.failed && value?.provider !== 'local' && !(value?.language === 'el' && this.preferences.languages[index] === 'grc');
-    card.querySelector('[data-translate="copy"]').hidden = !value;
-    card.querySelector('[data-translate="speak"]').hidden = !value || !window.speechSynthesis;
-    provider.textContent = '';
-    provider.hidden = true;
-    content.removeAttribute('title');
+    card.querySelector('[data-translate="retry"]').hidden = !failed && !(active && (value.provider === 'local' || (value.language === 'el' && this.preferences.languages[index] === 'grc')));
+    for (const actionName of ['copy', 'speak']) {
+      const button = card.querySelector('[data-translate="' + actionName + '"]');
+      button.hidden = !value || actionName === 'speak' && !window.speechSynthesis;
+      button.setAttribute('aria-disabled', String(!active));
+    }
     if (!value) {
-      content.textContent = slot?.failed ? t('Нет перевода') : '—';
+      this.app.updateSurfaceHTML(content, failed ? escapeHtml(t('Нет перевода')) : '—', { animate: false });
+      provider.hidden = true;
+      content.removeAttribute('title');
       return;
     }
     const { main, native, variants } = presentTranslation(value, this.preferences.ascii);
-    const primary = this.termButton(main, 'copy-text');
-    primary.className = 'translator-word';
-    primary.dir = 'auto';
-    primary.title = t('Копировать перевод');
-    const nodes = [primary];
-    if (native) {
-      const original = this.termButton(native, 'copy-text');
-      original.className = 'translator-native';
-      original.dir = 'auto';
-      original.lang = value.language;
-      original.title = t('Копировать оригинал');
-      nodes.push(original);
-    }
-    if (variants.length) {
-      const list = document.createElement('div');
-      list.className = 'translator-variants';
-      for (const variant of variants) list.append(this.termButton(variant, 'copy-text'));
-      nodes.push(list);
-    }
-    content.replaceChildren(...nodes);
+    const copy = (text, className, label) => `<button type="button" class="${className}" data-translate="copy-text"
+      title="${escapeHtml(t(label))}" dir="auto" aria-disabled="${!active}">${escapeHtml(text)}</button>`;
+    const markup = copy(main, 'translator-word', 'Копировать перевод')
+      + (native ? copy(native, 'translator-native', 'Копировать оригинал') : '')
+      + (variants.length ? `<div class="translator-variants">${variants.map((text, i) => `
+        <span class="translator-variant" data-surface-key="variant:${i}">
+          ${copy(text, 'translator-term', 'Копировать перевод')}
+          <button type="button" class="btn-icon translator-variant-save" data-translate="save-variant" data-choice="${i + 1}"
+            aria-label="${escapeHtml(t('Сохранить перевод'))}">${icon('bookmark')}</button>
+        </span>`).join('')}</div>` : '');
+    const changed = content.__motionMarkup !== markup;
+    this.app.updateSurfaceHTML(content, markup, { animate: false });
     const name = t(providerNames[value.provider]);
     const modernGreek = value.language === 'el' && this.preferences.languages[index] === 'grc';
     provider.textContent = modernGreek ? t('Новогреческий') + ' · ' + name : name;
     provider.hidden = !modernGreek && value.provider !== 'local' && value.provider !== 'wiktionary';
     if (provider.hidden) content.title = name;
-    if (animate && this.visible) this.app.runMotion(content, [
-      { opacity: .45, transform: 'translateY(4px)' }, { opacity: 1, transform: 'translateY(0)' },
-    ], { channel: 'translator-result', duration: 190 });
+    else content.removeAttribute('title');
+    if (animate && changed && active && this.app.isSurfaceVisible(content)) this.app.runMotion(content, [
+      { opacity: .55, transform: 'translateY(4px)' }, { opacity: 1, transform: 'translateY(0)' },
+    ], { channel: 'translator-result', duration: 210 });
   }
 }
