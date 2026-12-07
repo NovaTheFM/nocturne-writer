@@ -33,7 +33,7 @@
 
 ## Сборка и проверка
 
-Android-проект уже находится в репозитории; повторно выполнять `cap add android` не нужно. Нужны JDK 21 и Android SDK. В этой рабочей среде SDK размещён в `D:/Android/Sdk`, путь задан в игнорируемом `android/local.properties`.
+Android-проект уже создан в репозитории. Для сборки нужны JDK 21 и Android SDK. Укажите путь к Android SDK через `ANDROID_HOME` или в локальном файле `android/local.properties`.
 
 ```powershell
 python scripts/run-silent.py npm run android:build:debug
@@ -41,7 +41,7 @@ python scripts/run-silent.py python web2exe_fixed.py
 python scripts/run-silent.py npm test
 ```
 
-APK: `android/app/build/outputs/apk/debug/app-debug.apk`, копии — в корне и `release/android/`. Установщик: `release/electron/Nocturne Writer Setup 1.2.0.exe`.
+Отладочный APK появляется в `android/app/build/outputs/apk/debug/app-debug.apk`. Копии сохраняются в корне проекта и `release/android/`. Сборки Windows сохраняются в `release/electron/`. [Готовые релизы](https://github.com/NovaTheFM/nocturne-writer/releases/latest)
 
 Для проверки уже собранных пакетов дополнительно:
 
