@@ -34,6 +34,7 @@ import { getSmartSpellerMatches } from './core/smart-speller.js';
 import { platformFiles } from './platform/file-adapter.js';
 import { detectRuntime, configureNativeBars, bindNativeLifecycle, discoverNativeLan, minimizeNativeApp } from './platform/runtime.js';
 import { CommandPalette } from './features/command-palette.js';
+import { TranslatorPage } from './features/translator-page.js';
 import { buildAiContext, serializeAiContextSafe } from './features/ai-context.js';
 import { KNOWLEDGE_SEARCH_TYPES, findTextMatches, queryTerms, highlightSearchText, searchKnowledge, searchSnippet } from './features/knowledge-search.js';
 import { characterNameReplacement, characterRenamePreview, renameCharacterReferences, renameReviewAnchors } from './features/character-rename.js';
@@ -308,6 +309,7 @@ class NocturneWriter {
     this.persistSettingsDebounced = debounce(() => this.persistSettings(), 300);
     this.typoMatchIndex = [];
     this.commandPalette = new CommandPalette(this);
+    this.translator = new TranslatorPage(this);
     this.trash = new TrashController(this);
     this.bookmarks = new BookmarkController(this);
     this.history = new HistoryController(this);
@@ -1155,9 +1157,10 @@ class NocturneWriter {
     const projectTitle = project ? this.workDisplayTitle(project) : (activeId === 'world' ? t('Основное') : `${t('Произведение')} ${activeId}`);
 
     const pane = this.getFocusedPane();
+    const showsTranslator = document.getElementById('app-shell')?.classList.contains('translator-open');
     const showsBoard = pane?.type === 'knowledge-workspace';
-    const activeDoc = showsBoard ? null : this.state.docs?.find(d => d.id === this.state.activeDocId);
-    const title = showsBoard ? this.knowledgeWorkspace?.repository.get(pane.boardId)?.title : activeDoc?.title;
+    const activeDoc = showsBoard || showsTranslator ? null : this.state.docs?.find(d => d.id === this.state.activeDocId);
+    const title = showsTranslator ? null : showsBoard ? this.knowledgeWorkspace?.repository.get(pane.boardId)?.title : activeDoc?.title;
 
     const kbBadge = titlebar.querySelector('.titlebar-kb-project-badge');
     if (kbBadge) {
@@ -1165,7 +1168,7 @@ class NocturneWriter {
       kbBadge.style.display = 'flex';
     }
 
-    let displayProjectTitle = t(showsBoard ? 'Рабочая область' : 'Документ');
+    let displayProjectTitle = t(showsTranslator ? 'Переводчик' : showsBoard ? 'Рабочая область' : 'Документ');
     if (activeDoc) {
       if (activeDoc.docType === 'book-chapter') {
         displayProjectTitle = activeDoc.workTitle || t('Книга');
@@ -2377,7 +2380,7 @@ class NocturneWriter {
     document.body.classList.toggle('mobile-shell-active', mobile);
     document.body.classList.toggle('is-android', android);
     document.body.classList.toggle('is-capacitor', capacitor);
-    ['write', 'docs', 'lore', 'ai', 'more'].forEach((tab) => document.body.classList.toggle(`mobile-tab-${tab}`, mobile && this.state.mobile.activeTab === tab));
+    ['write', 'docs', 'lore', 'ai', 'translator', 'more'].forEach((tab) => document.body.classList.toggle(`mobile-tab-${tab}`, mobile && this.state.mobile.activeTab === tab));
     document.body.classList.toggle('mobile-fullscreen-panel', fullscreen);
     document.body.classList.toggle('mobile-keyboard-open', mobile && !!this.state.mobile.keyboardOpen);
     document.body.classList.toggle('mobile-editor-focused', mobile && !!this.state.mobile.editorFocused);
@@ -2392,7 +2395,7 @@ class NocturneWriter {
       shell.classList.toggle('mobile-shell-active', mobile);
       shell.classList.toggle('is-android', android);
       shell.classList.toggle('is-capacitor', capacitor);
-      ['write', 'docs', 'lore', 'ai', 'more'].forEach((tab) => shell.classList.toggle(`mobile-tab-${tab}`, mobile && this.state.mobile.activeTab === tab));
+      ['write', 'docs', 'lore', 'ai', 'translator', 'more'].forEach((tab) => shell.classList.toggle(`mobile-tab-${tab}`, mobile && this.state.mobile.activeTab === tab));
       shell.classList.toggle('mobile-fullscreen-panel', fullscreen);
       shell.classList.toggle('mobile-keyboard-open', mobile && !!this.state.mobile.keyboardOpen);
       shell.classList.toggle('mobile-editor-focused', mobile && !!this.state.mobile.editorFocused);
@@ -2401,6 +2404,7 @@ class NocturneWriter {
         shell.classList.toggle(`mobile-format-${mode}`, mobile && this.state.mobile.formatBarMode === mode);
       });
       shell.classList.toggle('reduce-mobile-animations', !!this.state.settings.reduceMobileAnimations);
+      this.syncTranslatorPage();
     }
   }
 
@@ -2503,6 +2507,7 @@ class NocturneWriter {
       ['docs', 'bx-file', t('Главы'), 'mobile-open-docs'],
       ['lore', 'bx-book-bookmark', t('База'), 'mobile-open-lore'],
       ['ai', 'nocturne-ai-icon', 'AI', 'mobile-open-ai'],
+      ['translator', 'bx-globe', t('Перевод'), 'open-translator'],
       ['more', 'bx-grid-alt', t('Ещё'), 'mobile-open-more'],
     ];
     return ui`<nav class="mobile-bottom-nav" data-active-tab="${escapeHtml(this.state.mobile.activeTab || 'write')}" aria-label="Мобильная навигация">
@@ -2523,7 +2528,7 @@ class NocturneWriter {
 
   renderMobileTabSurface() {
     const tab = this.state.mobile.activeTab || 'write';
-    if (tab === 'write') return '<section class="mobile-tab-surface" id="mobile-tab-surface" aria-hidden="true"></section>';
+    if (tab === 'write' || tab === 'translator') return '<section class="mobile-tab-surface" id="mobile-tab-surface" aria-hidden="true"></section>';
     return `
       <section class="mobile-tab-surface active mobile-tab-dir-${this.state.mobile.tabDirection >= 0 ? 'forward' : 'back'}" id="mobile-tab-surface" data-mobile-tab="${escapeHtml(tab)}" aria-hidden="false">
         <div class="mobile-tab-content">
@@ -3559,6 +3564,7 @@ class NocturneWriter {
               <div class="dropdown-wrapper" id="kb-dropdown">
                 <button class="pill-btn kb-main-btn" data-action="toggle-kb-menu"><i class="bx bx-book-bookmark"></i> <span>База знаний</span> <i class="bx bx-chevron-down"></i></button>
               </div>
+              <button type="button" class="pill-btn translator-nav" data-action="open-translator" aria-label="Переводчик" title="Переводчик"><i class="bx bx-globe" aria-hidden="true"></i><span>Переводчик</span></button>
               <div class="dropdown-wrapper review-mode-dropdown" id="review-mode-dropdown">
                 <button class="pill-btn review-mode-trigger" type="button" data-action="toggle-review-mode-menu" aria-label="Режим работы: Письмо" aria-haspopup="menu" aria-controls="review-mode-menu" aria-expanded="false"><span class="review-mode-trigger-content"><i class="bx bx-pen review-mode-trigger-icon" aria-hidden="true"></i><span class="review-mode-trigger-label">Письмо</span></span><i class="bx bx-chevron-down review-mode-trigger-chevron" aria-hidden="true"></i></button>
               </div>
@@ -3600,6 +3606,7 @@ class NocturneWriter {
               <input id="import-input" type="file" accept=".txt,.md,.html,.htm,.docx,.pdf,.nocturned,.nocturnedump,application/json" multiple hidden>
             </div>
           </header>
+          <section class="translator-page" id="translator-page" aria-labelledby="translator-title" hidden></section>
           <div class="workspace-stage" id="workspace-stage" data-mode="single">
             <section class="workspace-pane primary-pane active-pane" data-pane-id="primary"></section>
             <div class="workspace-divider" id="workspace-divider" data-action="resize-workspace"></div>
@@ -4000,7 +4007,7 @@ class NocturneWriter {
   }
 
   switchMobileTab(tab = 'write', options = {}) {
-    const valid = ['write', 'docs', 'lore', 'ai', 'more'];
+    const valid = ['write', 'docs', 'lore', 'ai', 'translator', 'more'];
     if (!valid.includes(tab)) return;
     this.blurMobileEditorFocus();
     this.clearMobileEditorSelection({ keepNative: false });
@@ -4019,6 +4026,39 @@ class NocturneWriter {
     if (tab !== 'more') this.state.mobile.settingsTab = null;
     this.closeAllFloatingMenus();
     this.renderMobileShell();
+  }
+
+  syncTranslatorPage(focus = false) {
+    const host = document.getElementById('translator-page');
+    if (!host) return;
+    const visible = this.isMobileLayout() ? this.state.mobile.activeTab === 'translator' : !!this.desktopTranslatorOpen;
+    const shell = host.closest('.app-shell');
+    const changed = shell.classList.contains('translator-open') !== visible;
+    shell.classList.toggle('translator-open', visible);
+    this.translator.setView(host, visible, focus);
+    if (changed) this.updateElectronTitlebarTitle();
+  }
+
+  openTranslator() {
+    if (this.isMobileLayout()) {
+      if (this.state.mobile.activeTab !== 'translator' || this.state.mobile.panel) this.switchMobileTab('translator');
+      this.syncTranslatorPage(true);
+      return;
+    }
+    if (!this.desktopTranslatorOpen) this.saveActiveDoc({ silent: true });
+    this.closeAllFloatingMenus();
+    this.desktopTranslatorOpen = true;
+    this.syncTranslatorPage(true);
+  }
+
+  closeTranslator(restoreFocus = true) {
+    if (this.isMobileLayout() && this.state.mobile.activeTab === 'translator') {
+      this.switchMobileTab('write');
+    } else if (this.desktopTranslatorOpen) {
+      this.desktopTranslatorOpen = false;
+      this.syncTranslatorPage();
+      if (restoreFocus) document.querySelector('.translator-nav')?.focus();
+    }
   }
 
   openMobilePanel(panelName, activeTab = null, options = {}) {
@@ -4366,6 +4406,10 @@ class NocturneWriter {
     }
     const readSearch = document.querySelector('#mobile-tab-surface.active .note-read-search:not([hidden]), #mobile-overlay.active .note-read-search:not([hidden])');
     if (readSearch) { this.toggleNoteReadSearch(readSearch.closest('.note-read-mode'), false); return true; }
+    if (!this.isMobileLayout() && this.desktopTranslatorOpen) {
+      this.closeTranslator();
+      return true;
+    }
     const openSidePanel = document.querySelector('.side-panel.open');
     if (openSidePanel) {
       openSidePanel.classList.remove('open');
@@ -8399,6 +8443,8 @@ class NocturneWriter {
     if (action !== 'toggle-empty-project-menu') this.closeFloatingMenu('empty');
     if (action !== 'toggle-library-menu') this.closeFloatingMenu('library');
     const map = {
+      'open-translator': () => this.openTranslator(),
+      'close-translator': () => this.closeTranslator(),
       'toggle-empty-project-menu': () => {
         const anchor = event.target.closest('[data-action="toggle-empty-project-menu"]');
         if (this.isFloatingMenuOpen('empty') && this.emptyProjectMenuAnchor === anchor) this.closeFloatingMenu('empty');
@@ -11377,6 +11423,7 @@ class NocturneWriter {
   }
 
   selectDoc(id) {
+    if (this.desktopTranslatorOpen) this.closeTranslator(false);
     this.cleanupSortableDragState();
     this.saveActiveDoc({ silent: true });
     this.clearSuggestionIfStale();
@@ -24604,6 +24651,7 @@ ${raw}`;
     await this.history.work;
     const payload = dump.payload || {};
     await this.validateDecodedImportedModels(payload);
+    await this.translator.writes;
     await this.knowledgeWorkspace?.prepareReset();
     await this.databaseSync?.work;
     const rollback = Object.fromEntries(await Promise.all([...this.db.db.objectStoreNames].map(async store => [store, await this.db.getAllRaw(store)])));
@@ -24649,6 +24697,7 @@ ${raw}`;
       this.initWorkspace(); this.applySettings(); this.renderAll();
       throw error;
     } finally { this.importingProject = false; }
+    if (mode === 'replace') this.translator.reset(true);
     this.validateLoadedState();
     await this.bookmarks.init();
     await this.trash.init();
@@ -24925,6 +24974,7 @@ ${raw}`;
   }
 
   returnToManuscript() {
+    if (this.desktopTranslatorOpen) this.closeTranslator(false);
     const position = this.manuscriptPosition;
     document.getElementById('kb-modal')?.classList.remove('active');
     document.getElementById('form-overlay')?.classList.remove('active');
@@ -25270,7 +25320,10 @@ ${raw}`;
     const value = this.settingsControl('session-password')?.value || '';
     await this.flushOpenDocuments();
     await this.knowledgeWorkspace?.prepareReset();
+    await this.translator.writes;
+    const passwordChanged = this.state.sessionPassword !== value;
     this.state.sessionPassword = value;
+    if (passwordChanged && this.state.settings.e2e) this.translator.reset();
     safeSetStorageItem(sessionStorage, 'nocturne-master-password', value);
     this.state.docs = await this.loadDocs();
     this.state.lore = await this.loadLore();
@@ -25293,6 +25346,7 @@ ${raw}`;
 
   async migrateEncryption() {
     if (!this.state.sessionPassword) throw new Error(t('Введите мастер-пароль перед сменой режима шифрования.'));
+    await this.translator.writes;
     await this.knowledgeWorkspace?.prepareReset();
     const records = {};
     for (const store of ['docs', 'drafts', 'lore', 'snapshots', 'floatingNotes', 'reviewMarks', 'typoRules', 'trash', 'backups', 'syncQueue', 'syncConflicts', 'settings']) {
@@ -25419,7 +25473,8 @@ ${raw}`;
     clearInterval(this.history.timer);
     this.activeAiRequest?.controller.abort();
     for (const save of this.saveDocDebouncers.values()) save.cancel?.();
-    await Promise.allSettled([...this.docSaves?.values() || [], ...this.draftWrites.values(), this.databaseSync?.work, this.databaseSync?.incomingWork, this.backups?.running, this.history.work]);
+    this.translator.cancel();
+    await Promise.allSettled([...this.docSaves?.values() || [], ...this.draftWrites.values(), this.databaseSync?.work, this.databaseSync?.incomingWork, this.backups?.running, this.history.work, this.translator.writes]);
     const localPreferences = await Promise.all([LOCALE_RECORD_ID, TUTORIAL_RECORD_ID].map(id => this.db.getRaw('settings', id)));
     await this.db.clearAll();
     for (const preference of localPreferences.filter(Boolean)) await this.db.put('settings', preference);

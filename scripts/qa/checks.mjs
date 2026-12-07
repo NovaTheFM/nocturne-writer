@@ -7,6 +7,9 @@ const scenarioReports = {
 const check = (id, args, areas, options = {}) => ({ id, args, areas, platforms: shared, executable: process.execPath, timeout: 120_000, modes: ['full'], ports: [], scenarioReport:scenarioReports[id], ...options });
 
 export const PROJECT_CHECKS = [
+  check('translator-model', ['--test', 'scripts/test-translator-model.mjs'], ['source', 'offline'], { modes: ['smoke', 'full'] }),
+  check('translator-page', ['scripts/test-translator-page.mjs'], ['navigation', 'responsive', 'keyboard', 'motion', 'database', 'security', 'visual'], { ports: [5362], ownScenarioReport: 'results.json', modes: ['smoke', 'full'] }),
+  check('translator-electron', ['scripts/test-translator-page.mjs', '--electron'], ['native-desktop', 'navigation', 'visual'], { platforms: ['desktop'], systems: ['win32'], ownScenarioReport: 'results.json', modes: ['smoke', 'full'] }),
   check('knowledge-workspace', ['scripts/test-knowledge-workspace.mjs'], ['database', 'lore', 'writing', 'navigation', 'motion', 'security', 'responsive', 'keyboard'], { ownScenarioReport: 'results.json', timeout: 300_000, modes: ['smoke', 'full'] }),
   check('knowledge-workspace-unit', ['--test', 'scripts/test-knowledge-workspace-unit.mjs'], ['database', 'lore', 'security', 'navigation'], { modes: ['smoke', 'full'] }),
   check('knowledge-workspace-navigation', ['scripts/test-knowledge-workspace-navigation.mjs'], ['database', 'navigation', 'keyboard', 'accessibility', 'motion', 'responsive', 'visual'], { ownScenarioReport: 'results.json', modes: ['smoke', 'full'] }),

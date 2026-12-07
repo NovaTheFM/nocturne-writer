@@ -49,7 +49,7 @@ body.mobile-shell-active .mobile-bottom-nav {
 body.mobile-shell-active .mobile-bottom-nav::before {
   box-sizing: border-box;
   left: var(--mobile-nav-padding);
-  width: calc((100% - 2 * var(--mobile-nav-padding) - 4 * var(--mobile-nav-gap)) / 5);
+  width: calc((100% - 2 * var(--mobile-nav-padding) - 5 * var(--mobile-nav-gap)) / 6);
   border-radius: var(--radius-md);
   border-color: color-mix(in srgb, var(--accent) 24%, var(--border));
   background: color-mix(in srgb, var(--accent) 10%, var(--bg-panel));
@@ -60,7 +60,8 @@ body.mobile-shell-active .mobile-bottom-nav::before {
 body.mobile-shell-active .mobile-bottom-nav[data-active-tab="docs"]::before { transform: translateX(calc(100% + var(--mobile-nav-gap))); }
 body.mobile-shell-active .mobile-bottom-nav[data-active-tab="lore"]::before { transform: translateX(calc((100% + var(--mobile-nav-gap)) * 2)); }
 body.mobile-shell-active .mobile-bottom-nav[data-active-tab="ai"]::before { transform: translateX(calc((100% + var(--mobile-nav-gap)) * 3)); }
-body.mobile-shell-active .mobile-bottom-nav[data-active-tab="more"]::before { transform: translateX(calc((100% + var(--mobile-nav-gap)) * 4)); }
+body.mobile-shell-active .mobile-bottom-nav[data-active-tab="translator"]::before { transform: translateX(calc((100% + var(--mobile-nav-gap)) * 4)); }
+body.mobile-shell-active .mobile-bottom-nav[data-active-tab="more"]::before { transform: translateX(calc((100% + var(--mobile-nav-gap)) * 5)); }
 body.mobile-shell-active .mobile-bottom-nav button { border-radius: var(--radius-md); }
 body.mobile-shell-active .mobile-bottom-nav button.active { color: var(--accent-hover); transform: none; }
 body.mobile-shell-active .mobile-bottom-nav span { font-size: 11px; font-weight: 600; }

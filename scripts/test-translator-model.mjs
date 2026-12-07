@@ -1,0 +1,82 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { LANGUAGES, PRESETS } from '../src/features/translator-data.js';
+import { fitsTranslationLimit, presentTranslation, translateWord, translationPreferences } from '../src/features/translator-model.js';
+
+const signal = () => new AbortController().signal;
+const json = (value, status = 200) => new Response(JSON.stringify(value), { status });
+
+test('all reference language sets have ten supported slots and settings have safe defaults', () => {
+  assert.equal(LANGUAGES.size, 51);
+  assert.equal(Object.keys(PRESETS).length, 5);
+  for (const languages of Object.values(PRESETS)) {
+    assert.equal(languages.length, 10);
+    assert.ok(languages.every(code => LANGUAGES.has(code)));
+  }
+  assert.deepEqual(translationPreferences({ languages: ['fr', 'invalid'], engine: 'invalid', automatic: false }), {
+    languages: ['fr', ...PRESETS.custom_core.slice(1)], engine: 'auto', automatic: false, ascii: true,
+  });
+  assert.ok(fitsTranslationLimit('я'.repeat(250)));
+  assert.equal(fitsTranslationLimit('я'.repeat(251)), false);
+});
+
+test('native script, romanization, accents and alternative words are handled independently', async () => {
+  const result = await translateWord('солнце', 'ja', 'google', signal(), async (url, options) => {
+    assert.equal(url.searchParams.get('tl'), 'ja');
+    assert.deepEqual(url.searchParams.getAll('dt'), ['t', 'bd', 'rm']);
+    assert.equal(options.credentials, 'omit');
+    return json([[['太陽', 'солнце'], [null, null, 'Taiyō']], [['noun', ['太陽', '日']]]]);
+  });
+  assert.deepEqual(presentTranslation(result, true), { main: 'Taiyo', native: '太陽', variants: ['日'] });
+  assert.equal(presentTranslation(result, false).main, 'Taiyō');
+  assert.equal(presentTranslation({ text: '東京', variants: [] }, true).main, '東京');
+  assert.equal(presentTranslation({ text: 'თავისუფლება', variants: [] }, true).main, 'tavisupleba');
+});
+
+test('automatic fallback rejects a source echo and uses a real MyMemory alternative', async () => {
+  const hosts = [];
+  const result = await translateWord('солнце', 'en', 'auto', signal(), async url => {
+    hosts.push(url.host);
+    return hosts.length === 1 ? json({}, 429) : json({
+      responseStatus: 200, responseData: { translatedText: 'solnce' },
+      matches: [{ translation: 'sun' }, { translation: 'Sun' }, { translation: 'sun &amp; light' }],
+    });
+  });
+  assert.deepEqual(hosts, ['translate.googleapis.com', 'api.mymemory.translated.net']);
+  assert.deepEqual(result, { language: 'en', provider: 'mymemory', text: 'sun', romanized: '', variants: ['sun & light'] });
+  const offline = await translateWord('солнце', 'ka', 'auto', signal(), async () => { throw new Error('Offline'); });
+  assert.equal(offline.text, 'მზე');
+  assert.equal(offline.provider, 'local');
+});
+
+test('Ancient Greek uses local and Wiktionary entries and identifies Modern Greek fallback', async () => {
+  const local = await translateWord('солнце', 'grc', 'auto', signal(), async () => assert.fail('Local terms require zero requests'));
+  assert.equal(local.text, 'ἥλιος');
+  const fromWiki = await translateWord('птица', 'grc', 'auto', signal(), async () => json({
+    parse: { wikitext: { '*': '|grc = [[πετεηνόν]] {{n}}, [[ὄρνις#Greek|ὄρνις]] {{m}}; [[πτηνό]]' } },
+  }));
+  assert.equal(fromWiki.provider, 'wiktionary');
+  assert.deepEqual(fromWiki.variants, ['ὄρνις', 'πτηνό']);
+  const modern = await translateWord('корабль', 'grc', 'auto', signal(), async url =>
+    url.searchParams.get('tl') === 'el' ? json([[['πλοίο', 'корабль']]]) : json({}, 404));
+  assert.equal(modern.language, 'el');
+  assert.equal(modern.provider, 'google');
+});
+
+test('aborting a request prevents every subsequent provider and offline result', async () => {
+  const controller = new AbortController();
+  await assert.rejects(translateWord('солнце', 'en', 'auto', controller.signal, async () => {
+    controller.abort();
+    return json({}, 429);
+  }), { name: 'AbortError' });
+});
+
+test('selecting a service does not send the same text to a second service', async () => {
+  const hosts = [];
+  const result = await translateWord('солнце', 'en', 'google', signal(), async url => {
+    hosts.push(url.host);
+    return json({}, 429);
+  });
+  assert.deepEqual(hosts, ['translate.googleapis.com']);
+  assert.equal(result, null);
+});
