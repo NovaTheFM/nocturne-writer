@@ -441,29 +441,13 @@ class NocturneWriter {
       document.getElementById('preloader')?.inkScene?.finish();
     }
     this.renderAll();
-    const startupReveal = this.startPreloader(this.lunaTutorial.prepareIfNeeded());
     this.bindGlobalEvents();
     this.installModalFocus();
-    if (!tutorialContext) {
-      this.databaseSync = new DatabaseSync({ db: this.db, deviceId: this.state.sync.deviceId,
-        onChange: result => this.refreshAfterDatabaseSync(result),
-        onPending: () => this.scheduleDatabaseSync(),
-      });
-      await this.databaseSync.start();
-      await this.loadRememberedSyncDevices();
-      this.attemptTrustedAutoReconnect().catch(error => console.warn('LAN reconnect:', error.message));
-      await platformFiles.initializeBackupDirectory(this.db);
-      this.backups = new ProjectBackups({ db: this.db, files: platformFiles, buildDump: () => this.buildNocturneDump(), enabled: () => !this.resettingData && this.state.settings.automaticBackups !== false && (!this.state.settings.e2e || !!this.state.sessionPassword) });
-      this.history.start();
-      this.startMobileSystemBar();
-      this.applyAndroidSystemBars();
-      this.startGitAutosave();
-      this.disposeNativeOpenFiles = platformFiles.onOpenFilesPending(() => this.startupInteractionReady && !this.lunaTutorial.active && this.openPendingNativeFiles());
-    } else {
-      this.backups = new ProjectBackups({ db: this.db, files: { writeBackup: async () => ({ external: false }) }, buildDump: () => this.buildNocturneDump(), enabled: () => false });
-      this.history.start();
-    }
-    await startupReveal;
+    await this.startPreloader(Promise.all([
+      this.lunaTutorial.prepareIfNeeded(),
+      this.initializeStartupServices(),
+      document.fonts.ready,
+    ]));
     await this.interfaceLanguage.welcomeIfNeeded();
     await this.lunaTutorial.welcomeIfNeeded();
     this.startupInteractionReady = true;
@@ -488,6 +472,28 @@ class NocturneWriter {
         this.checkAndShowSadMoonModal();
       }, 2500);
     }
+  }
+
+  async initializeStartupServices() {
+    if (tutorialContext) {
+      this.backups = new ProjectBackups({ db: this.db, files: { writeBackup: async () => ({ external: false }) }, buildDump: () => this.buildNocturneDump(), enabled: () => false });
+      this.history.start();
+      return;
+    }
+    this.databaseSync = new DatabaseSync({ db: this.db, deviceId: this.state.sync.deviceId,
+      onChange: result => this.refreshAfterDatabaseSync(result),
+      onPending: () => this.scheduleDatabaseSync(),
+    });
+    await this.databaseSync.start();
+    await this.loadRememberedSyncDevices();
+    this.attemptTrustedAutoReconnect().catch(error => console.warn('LAN reconnect:', error.message));
+    await platformFiles.initializeBackupDirectory(this.db);
+    this.backups = new ProjectBackups({ db: this.db, files: platformFiles, buildDump: () => this.buildNocturneDump(), enabled: () => !this.resettingData && this.state.settings.automaticBackups !== false && (!this.state.settings.e2e || !!this.state.sessionPassword) });
+    this.history.start();
+    this.startMobileSystemBar();
+    this.applyAndroidSystemBars();
+    this.startGitAutosave();
+    this.disposeNativeOpenFiles = platformFiles.onOpenFilesPending(() => this.startupInteractionReady && !this.lunaTutorial.active && this.openPendingNativeFiles());
   }
 
   startGitAutosave() {
@@ -549,6 +555,7 @@ class NocturneWriter {
     const merged = { ...defaultSettings, ...source };
     merged.experimentalRustWritingEngine = source.experimentalRustWritingEngine === true;
     merged.experimentalCanvasManuscript = source.experimentalCanvasManuscript === true;
+    merged.fastPreloader = source.fastPreloader === true;
     if (this.isMobileLayout()) {
       if (!Object.hasOwn(source, 'fontSize')) merged.fontSize = 18;
       if (!Object.hasOwn(source, 'lineHeight')) merged.lineHeight = 1.7;
@@ -3774,9 +3781,9 @@ class NocturneWriter {
 
   async startPreloader(ready) {
     const preloader = document.getElementById('preloader');
-    await Promise.all([preloader?.inkScene?.finished, ready]);
+    const animation = this.state.settings.fastPreloader ? undefined : preloader?.inkScene?.finished;
+    await Promise.all([ready, animation]);
     if (document.body.classList.contains('boot-error')) return;
-    preloader?.inkScene?.dispose();
     preloader?.classList.add('hidden');
     document.getElementById('app-shell')?.classList.add('ready');
     if (window.nocturneElectron) {
@@ -3784,6 +3791,7 @@ class NocturneWriter {
       if (titlebar) titlebar.style.display = 'flex';
     }
     await Promise.allSettled((preloader?.getAnimations() || []).map(animation => animation.finished));
+    preloader?.inkScene?.dispose();
     preloader?.classList.add('startup-complete');
     if (!this.isMobileLayout() && this.interfaceLanguage.confirmed) document.querySelector('.page-content')?.focus();
   }
@@ -15936,6 +15944,10 @@ class NocturneWriter {
     return ui`
       <div class="tab-content active misc-settings">
         <p class="settings-section-note">Сервисные, тестовые и редкие функции.</p>
+        <section class="misc-card setting-row setting-row-switch">
+          <div class="setting-info"><span>Ускоренный прелоадер</span><small>Закрывает заставку, как только приложение готово к работе.</small></div>
+          <div class="setting-control"><button type="button" class="toggle ${this.state.settings.fastPreloader ? 'on' : ''}" data-setting="fastPreloader" data-kind="toggle" role="switch" aria-checked="${this.state.settings.fastPreloader}" aria-label="Ускоренный прелоадер"></button></div>
+        </section>
         <section class="misc-card">
           <div class="misc-card-head"><div><h3>Знакомство с Луной</h3><p>Путеводитель по основным и скрытым инструментам: от закладок и истории до сборки книги.</p></div></div>
           <div class="misc-action-grid">${action('bx-moon', t('Пройти обучение'), 'start-tutorial')}</div>
@@ -20837,6 +20849,7 @@ class NocturneWriter {
       { tab: 'data', label: t('Сквозное шифрование'), note: t('AES-GCM для содержимого документов перед записью.'), key: 'e2e', type: 'toggle' },
       { tab: 'export', label: t('Водяной знак PDF'), note: t('Добавляет полупрозрачную подпись автора и дату в печатный PDF-макет.'), key: 'watermark', type: 'toggle' },
       { tab: 'export', label: t('Имя автора'), note: t('Попадает в метаданные DOCX и используется в водяном знаке PDF.'), key: 'authorName', type: 'input' },
+      { tab: 'misc', label: t('Ускоренный прелоадер'), note: t('Закрывает заставку, как только приложение готово к работе.'), key: 'fastPreloader', type: 'toggle' },
       { tab: 'review', label: t('Экспортировать .nocturned рядом с DOCX'), note: t('Если у документа есть редакторские правок, рядом с DOCX скачивается JSON-файл обмена правками.'), key: 'exportNocturned', type: 'toggle' },
       { tab: 'formatting', label: t('Автозамена -- на длинное тире —'), note: t('Автоматически заменяет два дефиса на длинное тире (em-dash) при вводе. При нажатии Backspace возвращает дефисы.'), key: 'autoReplaceDoubleDash', type: 'toggle' },
       { tab: 'formatting', label: t('Автозамена дефиса на среднее тире –'), note: t('Автоматически заменяет одиночный дефис на среднее тире (en-dash), когда он находится между отдельными словами.'), key: 'autoReplaceEnDash', type: 'toggle' },

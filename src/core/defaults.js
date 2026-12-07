@@ -71,6 +71,7 @@ export const defaultSettings = {
   watermark: true,
   authorName: 'Автор',
   lastSeenVersion: '',
+  fastPreloader: false,
   liveSave: true,
   autoPaginate: false,
   showPageRulers: false,

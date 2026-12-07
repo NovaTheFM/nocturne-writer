@@ -82,6 +82,69 @@ try {
     assert.ok((await scenePixels()).glass > 200, 'The glass has formed by the end of the intro');
     await page.screenshot({ path: `${output}/ink-preloader-formed.png` });
   });
+  await scenario('fast startup is opt-in, survives reload and waits for startup services', async page => {
+    const appModule = '**/src/main.js*';
+    await page.route(appModule, route => route.fulfill({ contentType: 'text/javascript', body: 'export {};' }));
+    await page.goto(url);
+    await page.evaluate(async () => {
+      const { Database } = await import('/src/core/db.js');
+      const db = new Database();
+      await db.open();
+      await db.put('settings', { id: 'interface-language', locale: 'ru', confirmed: true });
+      await db.put('settings', { id: 'luna-tutorial', version: 1, status: 'skipped' });
+      db.db.close();
+    });
+    await page.unroute(appModule);
+    await page.addInitScript(() => {
+      const services = new Promise(resolve => { window.__releaseStartupServices = resolve; });
+      const animation = new Promise(resolve => { window.__releaseStartupAnimation = resolve; });
+      Object.defineProperty(window, 'nocturneApp', {
+        configurable: true,
+        set(app) {
+          Object.defineProperty(window, 'nocturneApp', { configurable: true, writable: true, value: app });
+          document.getElementById('preloader').inkScene.finished = animation;
+          const initialize = app.initializeStartupServices.bind(app);
+          app.initializeStartupServices = async () => {
+            await initialize();
+            window.__startupServicesWaiting = true;
+            await services;
+          };
+          const reveal = app.startPreloader.bind(app);
+          app.startPreloader = ready => reveal(ready.then(() => { window.__startupPrerequisitesReady = true; }));
+        },
+      });
+    });
+    const setting = page.getByRole('switch', { name: 'Ускоренный прелоадер', exact: true });
+    const openSettings = async () => {
+      await page.locator('#app [data-action="open-settings"]:visible').first().click();
+      await page.locator('#settings-overlay .settings-tab[data-settings-tab="misc"]').click();
+      await setting.waitFor();
+    };
+    const releaseServices = async () => {
+      await page.waitForFunction(() => window.__startupServicesWaiting);
+      assert.equal(await page.locator('#preloader.hidden').count(), 0, 'The cover stays up while startup is still loading');
+      await page.evaluate(() => window.__releaseStartupServices());
+      await page.waitForFunction(() => window.__startupPrerequisitesReady);
+    };
+
+    await page.reload();
+    await releaseServices();
+    assert.equal(await page.locator('#preloader.hidden').count(), 0, 'Standard startup still waits for the animation');
+    await page.evaluate(() => window.__releaseStartupAnimation());
+    await page.waitForFunction(() => window.nocturneApp.startupInteractionReady);
+    await openSettings();
+    assert.equal(await setting.getAttribute('aria-checked'), 'false');
+    await setting.click();
+    await page.waitForFunction(async () => (await window.nocturneApp.db.get('settings', 'app')).value.fastPreloader === true);
+
+    await page.reload();
+    await releaseServices();
+    await page.waitForFunction(() => window.nocturneApp.startupInteractionReady);
+    assert.equal(await page.locator('#preloader.startup-complete').count(), 1, 'Fast startup completes while the animation is still pending');
+    await openSettings();
+    assert.equal(await setting.getAttribute('aria-checked'), 'true');
+    await page.screenshot({ path: `${output}/fast-preloader-setting.png` });
+  });
   await scenario('first preloader waits for the real rig before language choice', async page => {
     let release; const pending = new Promise(resolve => { release = resolve; });
     await page.route('**/luna-rig/assets/manifest.json', async route => { await pending; await route.continue(); });
