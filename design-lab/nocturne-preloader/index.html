@@ -37,7 +37,7 @@
       position: absolute;
       inset: 0;
       background-image: var(--surface-grain, none);
-      opacity: .32;
+      opacity: .14;
       pointer-events: none;
     }
 
@@ -62,6 +62,8 @@
     .loading-status.painted { color: transparent; }
 
     button {
+      --replay-reveal: calc(.35s / var(--playback-rate, 1));
+      --replay-hover: calc(.2s / var(--playback-rate, 1));
       position: absolute;
       bottom: var(--controls-bottom);
       display: inline-flex;
@@ -78,7 +80,8 @@
       cursor: pointer;
       opacity: 0;
       transform: translateY(5px);
-      transition: opacity .35s ease, transform .35s ease, background .2s ease, color .2s ease;
+      transition: opacity var(--replay-reveal) ease, transform var(--replay-reveal) ease,
+        background var(--replay-hover) ease, color var(--replay-hover) ease;
     }
 
     button.ready { opacity: 1; transform: translateY(0); }

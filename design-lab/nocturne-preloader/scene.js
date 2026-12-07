@@ -9,6 +9,9 @@
   const context = canvas.getContext('2d', { alpha: true });
   if (!context) return;
 
+  const archiveMode = new URLSearchParams(location.search).get('status') === 'wave';
+  const playbackRate = archiveMode ? 1 : 1.06;
+
   const touch = 62;
   const corner = 176;
   const draw = 324;
@@ -1140,7 +1143,6 @@
   let frameId = 0;
   let backdropFrame = 0;
   let playhead = 0;
-  let archiveMode = false;
   const backdrop = { x: 0, y: 0, toX: 0, toY: 0, timestamp: null };
 
   function moveBackdrop(event) {
@@ -1160,7 +1162,7 @@
     if (archiveMode || reducedMotion.matches) return;
     const step = backdrop.timestamp === null ? 0 : clamp((now - backdrop.timestamp) / 1000, 0, .056);
     backdrop.timestamp = now;
-    const move = 1 - Math.exp(-5.2 * step);
+    const move = 1 - Math.exp(-5.2 * step * playbackRate);
     const { x, y, toX, toY } = backdrop;
     backdrop.x = Math.abs(x - toX) < .002 ? toX : lerp(x, toX, move);
     backdrop.y = Math.abs(y - toY) < .002 ? toY : lerp(y, toY, move);
@@ -1225,7 +1227,7 @@
 
   function advance(now) {
     started ??= now;
-    playhead = Math.min((now - started) / 1000, duration);
+    playhead = Math.min((now - started) / 1000 * playbackRate, duration);
     if (playhead >= duration) {
       finish(now);
       return;
@@ -1253,10 +1255,10 @@
   }
 
   canvas.hidden = false;
-  archiveMode = new URLSearchParams(location.search).get('status') === 'wave';
   const scene = canvas.closest('main');
   scene.classList.toggle('ink-atmosphere', !archiveMode);
   if (!archiveMode) {
+    scene.style.setProperty('--playback-rate', playbackRate);
     addBackdropGrain(scene);
     addEventListener('pointermove', moveBackdrop, { passive: true });
     addEventListener('blur', resetBackdrop);
