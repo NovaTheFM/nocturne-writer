@@ -51,13 +51,15 @@
       [345, -68, 311, -9, 320, -2, .86, corner, carry],
       [332, 8, 357, -18, 369, -52, .20, carry, sweep],
       [372, -66, 379, -68, 379, -60, .43, corner],
-      [373, -40, 390, -50, 400, -55, .48, touch, draw],
-      [396, -44, 367, -8, 380, 0, .85, corner, carry],
+      [373, -40, 390, -50, 399, -54, .45, corner, draw],
+      [404, -57, 403, -53, 399, -47, .53, draw],
+      [391, -35, 369, -9, 380, 0, .85, corner, carry],
       [393, 8, 422, -25, 435, -55, .21, carry, sweep],
       [442, -69, 439, -67, 432, -53, .38, corner],
       [427, -44, 425, -42, 424, -40, .75, draw],
-      [415, -23, 407, -7, 402, 0, .9, corner],
-      [422, -25, 441, -56, 456, -61, .22, carry, sweep],
+      [415, -23, 407, -8, 404, -2, .9, corner],
+      [402, 2, 402, 3, 405, 0, .56, corner],
+      [423, -22, 442, -56, 456, -61, .22, carry, sweep],
       [475, -66, 465, -45, 452, -25, .76, draw],
       [434, 7, 452, 8, 476, -19, .20, carry],
       [490, -32, 509, -42, 509, -54, .38, corner, carry],
@@ -71,14 +73,17 @@
   const clamp = (value, low = 0, high = 1) => Math.max(low, Math.min(high, value));
   const lerp = (from, to, t) => from + (to - from) * t;
   const smooth = t => t * t * (3 - 2 * t);
-  const glide = t => t ** 3 * (10 - 15 * t + 6 * t * t);
-  const arrive = t => t * t * (6 - 8 * t + 3 * t * t);
   const phase = (time, from, to) => clamp((time - from) / (to - from));
   const inkSettleTime = .62;
 
   function cubic(from, first, second, to, t) {
     const inverse = 1 - t;
     return inverse ** 3 * from + 3 * inverse ** 2 * t * first + 3 * inverse * t ** 2 * second + t ** 3 * to;
+  }
+
+  function interpolateMotion(from, to, fromRate, toRate, duration, progress) {
+    const handle = duration / 3;
+    return cubic(from, from + fromRate * handle, to - toRate * handle, to, progress);
   }
 
   function sampleStroke({ start, curves }) {
@@ -124,6 +129,13 @@
       const roll = (-.10 * (inX + outX) + .042 * (inY + outY)) / length * Math.min(1, speed / carry);
       point.roll = lerp(previous.roll, roll, 1 - Math.exp(-interval / .092));
     }
+    for (let index = 0; index < points.length; index++) {
+      const from = points[Math.max(0, index - 1)];
+      const to = points[Math.min(points.length - 1, index + 1)];
+      const interval = to.elapsed - from.elapsed;
+      points[index].vx = (to.x - from.x) / interval;
+      points[index].vy = (to.y - from.y) / interval;
+    }
     return { points, duration: elapsed };
   }
 
@@ -161,14 +173,13 @@
   const strokes = lettering.map((stroke, index) => {
     const { points, duration } = sampleStroke(stroke);
     const start = nextStart;
-    const moveStart = start + (index === 0 ? .086 : .050);
-    const end = moveStart + duration;
+    const end = start + duration;
     const next = lettering[index + 1];
     if (next) {
       const last = points.at(-1);
       nextStart = end + .25 + Math.hypot(next.start[0] - last.x, next.start[1] - last.y) / 360;
     }
-    return { points, start, moveStart, end, outline: inkOutline(points) };
+    return { points, start, end, outline: inkOutline(points) };
   });
   const lastStroke = strokes.at(-1);
   const returnStart = lastStroke.end + .28;
@@ -181,10 +192,11 @@
     if (index === -1) return stroke.points;
     const previous = stroke.points[index - 1];
     const end = stroke.points[index];
-    const fraction = (elapsed - previous.elapsed) / (end.elapsed - previous.elapsed);
+    const interval = end.elapsed - previous.elapsed;
+    const fraction = (elapsed - previous.elapsed) / interval;
     const point = {
-      x: lerp(previous.x, end.x, fraction),
-      y: lerp(previous.y, end.y, fraction),
+      x: interpolateMotion(previous.x, end.x, previous.vx, end.vx, interval, fraction),
+      y: interpolateMotion(previous.y, end.y, previous.vy, end.vy, interval, fraction),
       pressure: lerp(previous.pressure, end.pressure, fraction),
       roll: lerp(previous.roll, end.roll, fraction),
       elapsed,
@@ -203,7 +215,7 @@
         continue;
       }
 
-      const elapsed = time - stroke.moveStart;
+      const elapsed = time - stroke.start;
       const points = depositedPoints(stroke, elapsed);
       const point = points.at(-1);
       if (points.length > 1) {
@@ -211,7 +223,7 @@
         paths.push(outline);
         wet.push({ points, outline, elapsed });
       }
-      if (time < stroke.end) active = { point, contact: smooth(phase(time, stroke.start, stroke.moveStart)) };
+      if (time < stroke.end) active = { point, contact: smooth(clamp(elapsed / .056)) };
     }
     return { paths, wet, active };
   }
@@ -222,93 +234,102 @@
       ? { width: 685, height: 625, top: 0, inkX: 183, inkY: 445, wordX: 61, wordY: 210, propScale: 1.26 }
       : { width: 876, height: 570, top: -81, inkX: 153, inkY: 366, wordX: 156, wordY: 226, propScale: 1.12 };
     const scale = Math.min(width * (portrait ? .95 : .92) / scene.width, height * .88 / scene.height, 1.38);
-    return { ...scene, portrait, scale, x: (width - scene.width * scale) / 2, y: (height - scene.height * scale) / 2 - scene.top * scale };
+    const stage = { ...scene, portrait, scale, x: (width - scene.width * scale) / 2, y: (height - scene.height * scale) / 2 - scene.top * scale };
+    stage.motion = quillTracks(stage);
+    return stage;
+  }
+
+  function motionKey(time, x, y, angle, vx, vy, extra = {}) {
+    return { time, x, y, angle, vx, vy, ...extra };
+  }
+
+  function trackPose(keys, time) {
+    const index = keys.findIndex(key => time < key.time);
+    if (index <= 0) return index === 0 ? keys[0] : keys.at(-1);
+    const from = keys[index - 1];
+    const to = keys[index];
+    const interval = to.time - from.time;
+    const progress = (time - from.time) / interval;
+    const x = interpolateMotion(from.x, to.x, from.vx, to.vx, interval, progress);
+    const y = interpolateMotion(from.y, to.y, from.vy, to.vy, interval, progress);
+    const angle = interpolateMotion(from.angle, to.angle, from.turn ?? 0, to.turn ?? 0, interval, progress);
+    const height = from.lift !== undefined || to.lift !== undefined
+      ? lerp(from.lift ?? 0, to.lift ?? 0, smooth(progress)) : undefined;
+    const pressure = lerp(from.pressure ?? 0, to.pressure ?? 0, smooth(progress));
+    return { x, y: y + (height ?? 0), lift: height, angle, pressure };
+  }
+
+  function quillTracks(stage) {
+    const { inkX, inkY, wordX, wordY, propScale } = stage;
+    const seatedX = inkX - 2 * propScale;
+    const seatedY = inkY + 35 * propScale;
+    const idle = -.62;
+    const writing = stage.portrait ? -.27 : .16;
+    function pageEdge(stroke, atStart) {
+      const from = atStart ? stroke.points[0] : stroke.points.at(-2);
+      const to = atStart ? stroke.points[1] : stroke.points.at(-1);
+      const point = atStart ? from : to;
+      const time = atStart ? stroke.start : stroke.end;
+      const pressure = atStart ? 0 : point.pressure;
+      const pressureChange = atStart ? 0 : (to.pressure - from.pressure) * .058;
+      const turn = (to.roll - from.roll + pressureChange) / (to.elapsed - from.elapsed);
+      return motionKey(time, wordX + point.x, wordY + point.y,
+        writing + point.roll + pressure * .058, point.vx, point.vy, { lift: 0, pressure, turn });
+    }
+    const touchDown = stroke => pageEdge(stroke, true);
+    const liftOff = stroke => pageEdge(stroke, false);
+    const first = touchDown(strokes[0]);
+    const last = liftOff(lastStroke);
+    const hoverX = inkX - 31 * propScale;
+    const hoverY = inkY - 92 * propScale;
+    const nearPageX = first.x - 10;
+    const nearPageY = first.y - 18;
+
+    // A shared tangent carries speed through each keyframe, including contact with the page.
+    const entrance = [
+      motionKey(timings.liftStart, seatedX, seatedY, idle, 0, 0),
+      motionKey(timings.nibClears, inkX - 25 * propScale, inkY - 9 * propScale, idle + .04,
+        -58 * propScale, -160 * propScale, { turn: .34 }),
+      motionKey(timings.liftEnd, hoverX, hoverY, -.20,
+        (nearPageX - hoverX) * 1.4, Math.min(-85, (nearPageY - hoverY) * 1.5), { turn: stage.portrait ? -.07 : .48 }),
+      motionKey(timings.abovePage, nearPageX, nearPageY, writing - .045,
+        stage.portrait ? -46 : first.vx + 60, first.vy + 28, { lift: 18, turn: .23 }),
+      first,
+    ];
+    const transfers = strokes.slice(0, -1).map((stroke, index) => {
+      const from = liftOff(stroke);
+      const to = touchDown(strokes[index + 1]);
+      const interval = to.time - from.time;
+      const dx = to.x - from.x;
+      const dy = to.y - from.y;
+      const height = Math.min(29, 13 + Math.hypot(dx, dy) * .095, dy < 0 ? 2 - dy * .23 : 29);
+      const verticalTravel = dy < 0 ? .23 : .48;
+      return [from, motionKey(from.time + interval * .47, from.x + dx * .48,
+        from.y + dy * verticalTravel - height, writing - .095, dx / interval * 1.35, dy / interval * 1.35,
+        { lift: height }), to];
+    });
+    const departure = [
+      last,
+      motionKey(returnStart, last.x + 12, last.y - 24, writing - .14, -168, -107,
+        { lift: 24, turn: -.40 }),
+      motionKey(returnEnd, inkX - 42 * propScale, inkY - 41 * propScale, idle + .10,
+        77 * propScale, 145 * propScale, { turn: -.17 }),
+      motionKey(duration, seatedX, seatedY, idle, 0, 0),
+    ];
+    return { writing, entrance, transfers, departure };
   }
 
   function quillPosition(time, stage, active) {
-    const { inkX, inkY, wordX, wordY, propScale } = stage;
-    const first = strokes[0].points[0];
-    const last = lastStroke.points.at(-1);
-    const seatedX = inkX - 2 * propScale;
-    const seatedY = inkY + 35 * propScale;
-    const exitX = inkX - 25 * propScale;
-    const exitY = inkY - 9 * propScale;
-    const hoverX = inkX - 26 * propScale;
-    const hoverY = inkY - 77 * propScale;
-    const aboveMouthX = inkX - 42 * propScale;
-    const aboveMouthY = inkY - 41 * propScale;
-    const idle = -.62;
-    const writing = stage.portrait ? -.27 : .16;
-    const returnAngle = writing - .15;
-    const entryAngle = idle + .12;
-    if (time <= timings.nibClears) {
-      const lift = glide(phase(time, timings.liftStart, timings.nibClears));
-      return { x: lerp(seatedX, exitX, lift), y: lerp(seatedY, exitY, lift), angle: idle };
-    }
-    if (time <= timings.liftEnd) {
-      const lift = arrive(phase(time, timings.nibClears, timings.liftEnd));
-      return { x: lerp(exitX, hoverX, lift), y: lerp(exitY, hoverY, lift), angle: lerp(idle, -.17, lift) };
-    }
-    if (time < timings.abovePage) {
-      const t = arrive(phase(time, timings.liftEnd, timings.abovePage));
-      const targetY = wordY + first.y - 16;
-      const approach = hoverY - targetY;
-      return {
-        x: cubic(hoverX, hoverX - 26, wordX + first.x - 23, wordX + first.x - 3, t),
-        y: cubic(hoverY, hoverY - approach * .43, targetY - approach * .13, targetY, t),
-        angle: lerp(-.17, writing - .07, t),
-      };
-    }
-    if (time < timings.writingStart) {
-      const t = glide(phase(time, timings.abovePage, timings.writingStart));
-      return { x: wordX + first.x - 3 * (1 - t), y: wordY + first.y, lift: 16 * (1 - t), angle: lerp(writing - .07, writing, t) };
-    }
+    const { entrance, transfers, departure, writing } = stage.motion;
+    if (time < timings.writingStart) return trackPose(entrance, time);
     if (active) {
       const { point, contact } = active;
       const pressure = point.pressure * contact;
-      return { x: wordX + point.x, y: wordY + point.y, lift: 0, pressure, angle: writing + point.roll + pressure * .058 };
+      return { x: stage.wordX + point.x, y: stage.wordY + point.y, lift: 0, pressure, angle: writing + point.roll + pressure * .058 };
     }
-    if (time < lastStroke.end) {
-      const nextIndex = strokes.findIndex(stroke => stroke.start > time);
-      const previousStroke = strokes[nextIndex - 1];
-      const nextStroke = strokes[nextIndex];
-      const from = previousStroke.points.at(-1);
-      const to = nextStroke.points[0];
-      const t = phase(time, previousStroke.end, nextStroke.start);
-      const travel = arrive(phase(t, .09, .95));
-      const lift = smooth(phase(t, 0, .30)) * (1 - glide(phase(t, .52, 1)));
-      const height = Math.min(32, 12 + Math.hypot(to.x - from.x, to.y - from.y) * .12);
-      const releasedAngle = writing + from.roll + from.pressure * .058;
-      return {
-        x: wordX + lerp(from.x, to.x, travel),
-        y: wordY + lerp(from.y, to.y, travel),
-        lift: height * lift,
-        angle: lerp(releasedAngle, writing, smooth(t)) - lift * .15,
-      };
-    }
-    if (time < returnStart) {
-      const t = arrive(phase(time, lastStroke.end, returnStart));
-      const releasedAngle = writing + last.roll + last.pressure * .058;
-      return { x: wordX + last.x + 13 * t, y: wordY + last.y, lift: 24 * t, angle: lerp(releasedAngle, returnAngle, t) };
-    }
-    if (time < returnEnd) {
-      const flight = phase(time, returnStart, returnEnd);
-      const t = arrive(flight);
-      const startX = wordX + last.x + 13;
-      const startY = wordY + last.y - 24;
-      return {
-        x: cubic(startX, lerp(startX, aboveMouthX, .30), aboveMouthX + 52, aboveMouthX, t),
-        y: cubic(startY, startY - 73, aboveMouthY - 63, aboveMouthY, t),
-        angle: lerp(returnAngle, entryAngle, smooth(phase(flight, .14, .87))),
-      };
-    }
-    const landing = phase(time, returnEnd, duration);
-    const t = arrive(landing);
-    return {
-      x: lerp(aboveMouthX, seatedX, t),
-      y: lerp(aboveMouthY, seatedY, t),
-      angle: lerp(entryAngle, idle, smooth(phase(landing, .28, 1))),
-    };
+    if (time >= lastStroke.end) return trackPose(departure, time);
+    const nextIndex = strokes.findIndex(stroke => stroke.start > time);
+    return trackPose(transfers[nextIndex - 1], time);
   }
 
   function pool(x, y, width, height, color) {
