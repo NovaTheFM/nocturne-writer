@@ -640,15 +640,15 @@
     for (const letter of label) {
       prefix += letter;
       if (letter === ' ') {
-        next += .18;
+        next += .12;
         continue;
       }
       const width = sketch.measureText(letter).width;
       const x = sketch.measureText(prefix).width - (fullWidth + width) / 2;
-      const span = .39 + Math.min(.055, width * .005);
+      const span = .98 + Math.min(.15, width * .011);
       const dots = sampleStatusText(mask, sketch, letter, font, lineHeight);
       letters.push({ letter, x, start: next, end: next + span, dots });
-      next += span;
+      next += .325 + Math.min(.075, width * .006);
     }
 
     const count = letters.reduce((total, glyph) => total + glyph.dots.length, 0);
@@ -660,9 +660,11 @@
         const swayX = 6 + variation(seed, 30) * 9;
         const swayY = 3.2 + variation(seed, 31) * 6.5;
         const side = viewWidth / 2 - swayX - 3;
+        const across = (seed + .5) / count;
+        const cloudHeight = 25 + Math.sin(Math.PI * across) ** .82 * 31;
         const drift = {
-          x: clamp(((seed + .5) / count - .5) * spread + (variation(seed, 32) - .5) * 39, -side, side),
-          y: (variation(seed, 33) - .5) * 57 + 8,
+          x: clamp((across - .5) * spread + (variation(seed, 32) - .5) * 39, -side, side),
+          y: (variation(seed, 33) - .5) * cloudHeight + 7,
           swayX,
           swayY,
           phaseX: variation(seed, 34) * Math.PI * 2,
@@ -671,8 +673,8 @@
           rateY: .51 + variation(seed, 37) * .94,
           rise: .27 + variation(seed, 38) * .88,
         };
-        const capture = glyph.start + variation(seed, 39) * .038;
-        const arrival = glyph.end - (.018 + variation(seed, 40) * .035);
+        const capture = glyph.start + variation(seed, 39) * .16;
+        const arrival = glyph.end - (.035 + variation(seed, 40) * .095);
         return {
           x: glyph.x + point.x,
           y: point.y,
@@ -680,6 +682,10 @@
           capture,
           span: arrival - capture,
           source: statusFlight(drift, capture, true),
+          fadeStart: variation(seed, 43) * .09,
+          fadeEnd: .88 + variation(seed, 44) * .41,
+          bowX: (variation(seed, 45) - .5) * 12,
+          bowY: (variation(seed, 46) - .5) * 8,
           radius: .39 + variation(seed, 41) * .50,
           brightness: .42 + variation(seed, 42) * .43,
         };
@@ -750,19 +756,21 @@
   }
 
   function paintStatusLetters({ letters, color }, time) {
-    const visible = lerp(.72, 1, smooth(phase(time, 0, .52)));
     context.fillStyle = '#d8bdff';
     for (const glyph of letters) {
       if (time >= glyph.end) continue;
-      const solid = smooth(phase(phase(time, glyph.start, glyph.end), .78, 1));
+      const solid = smooth(phase(phase(time, glyph.start, glyph.end), .55, 1));
       for (const dot of glyph.dots) {
+        const visible = smooth(phase(time, dot.fadeStart, dot.fadeEnd));
+        if (!visible) continue;
         const age = time - dot.capture;
         const t = clamp(age / dot.span);
         const { source } = dot;
+        const bow = 16 * (t * (1 - t)) ** 2;
         // The pull begins with the particle's current flight velocity.
         const point = age < 0 ? statusFlight(dot.drift, time) : {
-          x: interpolateMotion(source.x, dot.x, source.vx, 0, dot.span, t),
-          y: interpolateMotion(source.y, dot.y, source.vy, 0, dot.span, t),
+          x: interpolateMotion(source.x, dot.x, source.vx, 0, dot.span, t) + dot.bowX * bow,
+          y: interpolateMotion(source.y, dot.y, source.vy, 0, dot.span, t) + dot.bowY * bow,
         };
         context.globalAlpha = dot.brightness * visible * lerp(.79, 1, smooth(t)) * (1 - solid);
         context.beginPath();
@@ -773,7 +781,7 @@
     context.fillStyle = color;
     for (const glyph of letters) {
       if (time <= glyph.start) break;
-      const solid = smooth(phase(phase(time, glyph.start, glyph.end), .78, 1));
+      const solid = smooth(phase(phase(time, glyph.start, glyph.end), .55, 1));
       if (solid <= 0) continue;
       context.globalAlpha = solid;
       context.fillText(glyph.letter, glyph.x, 0);
