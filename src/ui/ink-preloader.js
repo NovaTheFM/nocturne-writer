@@ -5,7 +5,10 @@ export function mountInkPreloader(scene, { archiveMode = false, startup = false 
   const replay = scene.querySelector('.ink-preloader-replay');
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const context = canvas.getContext('2d', { alpha: true });
-  if (!context || typeof Path2D !== 'function') return;
+  if (!context || typeof Path2D !== 'function') {
+    scene.classList.remove('ink-preloader-pending');
+    return;
+  }
 
   const playbackRate = archiveMode ? 1 : 1.06;
   const listeners = new AbortController();
@@ -1366,5 +1369,6 @@ export function mountInkPreloader(scene, { archiveMode = false, startup = false 
   }, { signal });
   replay?.addEventListener('click', play, { signal });
   play();
+  scene.classList.remove('ink-preloader-pending');
   return { finished, finish, refresh: resize, dispose };
 }

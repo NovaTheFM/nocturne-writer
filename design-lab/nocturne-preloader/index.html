@@ -16,6 +16,7 @@
     body { margin: 0; }
 
     [hidden] { display: none !important; }
+    .ink-preloader-pending > :is(.ink-preloader-title, .ink-preloader-status) { opacity: 0; }
 
     button {
       --replay-reveal: calc(.35s / var(--playback-rate, 1));
@@ -49,15 +50,16 @@
       button { transition: none; }
     }
   </style>
+  <noscript><style>.ink-preloader-pending > :is(.ink-preloader-title, .ink-preloader-status) { opacity: 1; }</style></noscript>
 </head>
 <body>
-  <main class="ink-preloader ink-atmosphere" aria-label="Nocturne">
+  <main class="ink-preloader ink-atmosphere ink-preloader-pending" aria-label="Nocturne">
     <h1 class="ink-preloader-title">Nocturne</h1>
     <canvas class="ink-preloader-canvas" aria-hidden="true" hidden></canvas>
     <p class="ink-preloader-status" role="status">Готовим ваше рабочее место…</p>
     <button class="ink-preloader-replay" type="button" hidden><span aria-hidden="true">↻</span>Повторить</button>
   </main>
-  <script type="module">
+  <script type="module" onerror="document.querySelector('main').classList.remove('ink-preloader-pending')">
     import { mountInkPreloader } from '../../src/ui/ink-preloader.js';
     const archiveMode = new URLSearchParams(location.search).get('status') === 'wave';
     mountInkPreloader(document.querySelector('main'), { archiveMode });

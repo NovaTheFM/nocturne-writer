@@ -34,6 +34,28 @@ try {
   });
   await probe.close(); assert.ok(graphics && !/swiftshader|software|llvmpipe|basic render/i.test(graphics));
   await writeFile(`${output}/graphics.json`, JSON.stringify({ renderer: graphics }));
+  await scenario('the first paint has only the backdrop while the scene script loads', async page => {
+    let release;
+    const pending = new Promise(resolve => { release = resolve; });
+    await page.route('**/src/ui/ink-preloader.js', async route => { await pending; await route.continue(); });
+    try {
+      await page.goto(url, { waitUntil: 'commit' });
+      await page.locator('#preloader.ink-preloader-pending').waitFor();
+      const initial = await page.locator('#preloader').evaluate(preloader => {
+        const bounds = preloader.getBoundingClientRect();
+        const copy = [...preloader.querySelectorAll('.ink-preloader-title, .ink-preloader-status')];
+        return {
+          covered: bounds.left === 0 && bounds.top === 0 && bounds.width === innerWidth && bounds.height === innerHeight,
+          opacity: copy.map(element => getComputedStyle(element).opacity),
+          canvasHidden: preloader.querySelector('canvas').hidden,
+          buttons: preloader.querySelectorAll('button').length,
+        };
+      });
+      assert.deepEqual(initial, { covered: true, opacity: ['0', '0'], canvasHidden: true, buttons: 0 });
+      await page.screenshot({ path: `${output}/ink-preloader-before-script.png` });
+    } finally { release(); }
+    await page.locator('#preloader .ink-preloader-canvas').waitFor();
+  });
   await scenario('the preloader forms the props from particles before lifting the quill', async page => {
     const start = Date.UTC(2026, 0, 1, 12);
     await page.clock.install({ time: start });
@@ -48,7 +70,7 @@ try {
       }
       return { lit, glass };
     });
-    assert.equal((await scenePixels()).glass, 0, 'The solid props are absent at the first frame');
+    assert.deepEqual(await scenePixels(), { lit: 0, glass: 0 }, 'The first animation frame contains only the backdrop');
     await page.clock.runFor(180);
     const gathering = await scenePixels();
     assert.ok(gathering.lit > 20, 'The opening frame shows illuminated particles');
@@ -97,7 +119,7 @@ try {
     });
     await page.goto(url);
     assert.equal(await page.locator('#preloader .ink-preloader-canvas').isVisible(), false);
-    assert.equal(await page.locator('#preloader .ink-preloader-title').textContent(), 'Nocturne');
+    assert.equal(await page.locator('#preloader .ink-preloader-title').evaluate(title => getComputedStyle(title).opacity), '1');
     await page.locator('[data-confirm-language]').waitFor();
     assert.equal(await page.locator('#preloader').isVisible(), false);
   }, { reducedMotion: 'reduce' });

@@ -20,6 +20,7 @@ async function checkHeader(pc) {
   const directory = 'release/qa/electron-header';
   await mkdir(directory, { recursive: true });
   await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setBackgroundThrottling(false));
+  await pc.waitForFunction(() => window.nocturneApp?.startupInteractionReady, null, { timeout: 45_000 });
   await pc.waitForSelector('#whats-new-overlay.active');
   assert.equal(await pc.locator('.whats-new-body > p').first().innerText(), `Версия ${JSON.parse(await readFile('package.json', 'utf8')).version}`);
   await saveDesktopScreenshot(`${directory}/whats-new-${packaged ? 'packaged' : 'dev'}.png`);
