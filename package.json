@@ -6,6 +6,7 @@
   "scripts": {
     "start": "node server.mjs",
     "dev": "node server.mjs",
+    "build:language-wasm": "node scripts/build-language-wasm.mjs",
     "build:editor": "node scripts/build-editor-vendor.mjs && node scripts/build-gsap-vendor.mjs && node scripts/build-native-vendor.mjs",
     "build": "npm run build:editor && node scripts/build-web.mjs",
     "check": "node scripts/check-source.mjs && node scripts/test-editor-adapter.mjs",

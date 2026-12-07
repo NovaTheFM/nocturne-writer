@@ -1,5 +1,6 @@
 import { normalizeTypoToken, TYPO_LOOKUP } from './typos.js';
 import { dictionaryContains, createDictionaryMembership } from './language-data/membership.js';
+import { forEachDictionaryKey, loadLanguageCompute, tokenContext } from './language-data/language-compute.js';
 import { inferLanguage } from './language-detection.js';
 import { russianContextPunctuation } from './russian-punctuation.js';
 
@@ -27,14 +28,16 @@ async function dictionary(language) {
     const encoded = (await import(`./language-data/${language}.mjs`)).default;
     const bytes = Uint8Array.from(atob(encoded), value => value.charCodeAt(0));
     const data = JSON.parse(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text());
-    const common = new Set(data.common.map(normalize)), formIds = new Map(), lemmaIds = new Map(), lemmaForms = data.lemmas.map(() => []), decoded = new Map();
-    data.lemmas.forEach((lemma, index) => lemmaIds.set(normalize(lemma), index));
-    data.forms.forEach(([word, pairs], index) => {
-      const key = normalize(word);
+    const engine = await loadLanguageCompute();
+    const common = new Set(), formIds = new Map(), lemmaIds = new Map(), lemmaForms = data.lemmas.map(() => []), decoded = new Map();
+    forEachDictionaryKey(data.common, normalize, engine, key => common.add(key));
+    forEachDictionaryKey(data.lemmas, normalize, engine, (key, index) => lemmaIds.set(key, index));
+    forEachDictionaryKey(data.forms, normalize, engine, (key, index) => {
+      const pairs = data.forms[index][1];
       if (!formIds.has(key)) formIds.set(key, []);
       formIds.get(key).push(index);
       for (let i = 0; i < pairs.length; i += 2) lemmaForms[pairs[i]].push(index, pairs[i + 1]);
-    });
+    }, ([word]) => word);
     const analysis = (index, tagId, lemmaId) => {
       const tag = data.tags[tagId];
       return { word: data.forms[index][0], lemma: data.lemmas[lemmaId], tag, ...features(tag, language) };
@@ -59,7 +62,9 @@ async function dictionary(language) {
       return result;
     } };
     const membership = createDictionaryMembership(Uint8Array.from(atob(data.membership.encoded), value => value.charCodeAt(0)));
-    return { analyses, lemmas, common, membership, adverbialPhrases: (data.adverbialPhrases || []).map(phrase => phrase.split(/\s+/u).map(normalize)), properForms: new Map(data.properForms.map(word => [normalize(word), word])) };
+    const properForms = new Map();
+    forEachDictionaryKey(data.properForms, normalize, engine, (key, index) => properForms.set(key, data.properForms[index]));
+    return { analyses, lemmas, common, membership, adverbialPhrases: (data.adverbialPhrases || []).map(phrase => phrase.split(/\s+/u).map(normalize)), properForms, engine };
   })());
   return dictionaries.get(language);
 }
@@ -175,8 +180,10 @@ export async function checkLanguageText(text, options = {}) {
   const requested = options.requestedWords && new Set([...options.requestedWords].map(normalize));
   const tokens = [...text.matchAll(wordPattern)].map(match => {
     const lookupKey = normalizeTypoToken(match[0].normalize('NFC'));
-    return { raw: match[0], word: normalize(match[0]), lookupKey, start: match.index, end: match.index + match[0].length, analyses: authorRule(lookupKey) ? [] : data.analyses.get(normalize(match[0])) || [] };
+    const word = lookupKey.replaceAll('’', "'");
+    return { raw: match[0], word, lookupKey, start: match.index, end: match.index + match[0].length, analyses: authorRule(lookupKey) ? [] : data.analyses.get(word) || [] };
   });
+  const context = language === 'en' ? null : tokenContext(text, tokens, data.engine);
   const issues = [], identifiers = new Set();
   const opaque = [...text.matchAll(/https?:\/\/[^\s]+|\b[\w.+-]+@[\w.-]+\.[\p{L}]+|`[^`]*`/gu)].map(match => [match.index, match.index + match[0].length]);
   const blocked = (start, end, allowAuthor) => opaque.some(([a, b]) => start < b && end > a) || tokens.some(token => (ignored.has(token.word) || !allowAuthor && authorRule(token.lookupKey)) && start < token.end && end > token.start);
@@ -218,17 +225,20 @@ export async function checkLanguageText(text, options = {}) {
     }
     if (authorRule(token.lookupKey)) continue;
     if (previous && previous.word === token.word && spaceGap(previous, token) && !(language === 'en' && ['had', 'that', 'is'].includes(token.word))) add(previous.end, token.end, [''], 'repetition', 'repeated-adjacent-word');
-    const before = text.slice(0, token.start);
+    // Keep the previous word's final code unit so the regex's ^ cannot match at the slice boundary.
+    const before = text.slice(previous ? previous.end - 1 : 0, token.start);
     const dialogueAttribution = contextualPunctuation?.authorStarts.has(token.start) || language !== 'en' && /[.!?…][»”]?\s+[—–]\s*$/u.test(before) && token.analyses.some(item => item.pos === 'verb') && subjectPronouns[language][next?.word];
-    if (!dialogueAttribution && token.analyses.length && (options.sentenceStart !== false || before.trim()) && token.raw[0] === token.raw[0].toLowerCase() && /(?:^|[.!?…]\s+|\n)\s*(?:[—–«“]\s*)?$/u.test(before)) replaceToken(token, [token.raw[0].toUpperCase() + token.raw.slice(1)], 'capitalization', 'sentence-capitalization');
+    if (!dialogueAttribution && token.analyses.length && (options.sentenceStart !== false || previous || before.trim()) && token.raw[0] === token.raw[0].toLowerCase() && /(?:^|[.!?…]\s+|\n)\s*(?:[—–«“]\s*)?$/u.test(before)) replaceToken(token, [token.raw[0].toUpperCase() + token.raw.slice(1)], 'capitalization', 'sentence-capitalization');
     const proper = data.properForms.get(token.word);
     if (language === 'ru' && token.raw[0] === token.raw[0].toLowerCase()) {
       const personalName = token.analyses.some(item => /:(?:Name|Patr|Fam):/u.test(item.tag));
       const ordinaryReading = token.analyses.some(item => !/:(?:Name|Patr|Fam):/u.test(item.tag));
       if (personalName && !ordinaryReading) {
-        const clauseStart = Math.max(...['.', '!', '?', ';', ':', '\n'].map(mark => text.lastIndexOf(mark, token.start - 1))) + 1;
-        const verbalContext = next?.analyses.some(item => item.pos === 'verb' && item.tense !== 'infinitive')
-          || tokens.slice(0, index).some(item => item.start >= clauseStart && item.analyses.some(analysis => analysis.pos === 'verb' && analysis.tense !== 'infinitive'));
+        const clauseStart = context ? tokens[context[index * 2 + 1]].start
+          : Math.max(...['.', '!', '?', ';', ':', '\n'].map(mark => text.lastIndexOf(mark, token.start - 1))) + 1;
+        const isFiniteVerb = item => item.analyses.some(analysis => analysis.pos === 'verb' && analysis.tense !== 'infinitive');
+        let verbalContext = next && isFiniteVerb(next);
+        for (let i = index - 1; !verbalContext && i >= 0 && tokens[i].start >= clauseStart; i--) verbalContext = isFiniteVerb(tokens[i]);
         if (verbalContext) replaceToken(token, [proper || token.raw[0].toUpperCase() + token.raw.slice(1)], 'capitalization', 'personal-name-capitalization');
       }
     }
@@ -340,11 +350,17 @@ export async function checkLanguageText(text, options = {}) {
       }
     }
     if (language !== 'en' && (subjectPronouns[language][token.word] || token.analyses.some(item => item.pos === 'noun' && item.case === nominative[language]))) {
-      const sentenceStart = Math.max(text.lastIndexOf('.', token.start - 1), text.lastIndexOf('!', token.start - 1), text.lastIndexOf('?', token.start - 1), text.lastIndexOf('\n', token.start - 1)) + 1;
-      const earlier = tokens.filter(item => item.start >= sentenceStart && item.end < token.start);
-      const starters = language === 'ru' ? new Set(['когда', 'если', 'чтобы']) : new Set(['коли', 'якщо', 'щоб']);
-      const hasPredicate = earlier.some(item => item.analyses.some(analysis => analysis.pos === 'verb') || language === 'ru' && /[аеёиу]ло$/u.test(item.word));
-      if (earlier.length >= 2 && starters.has(earlier[0].word) && hasPredicate && next?.analyses.some(item => item.pos === 'verb') && !/[,;:]/u.test(text.slice(earlier[0].end, token.start))) {
+      let first = context?.[index * 2];
+      if (first === undefined) {
+        const sentenceStart = Math.max(text.lastIndexOf('.', token.start - 1), text.lastIndexOf('!', token.start - 1), text.lastIndexOf('?', token.start - 1), text.lastIndexOf('\n', token.start - 1)) + 1;
+        first = index;
+        while (first > 0 && tokens[first - 1].start >= sentenceStart) first--;
+      }
+      const end = previous?.end === token.start ? index - 1 : index;
+      const starters = language === 'ru' ? ['когда', 'если', 'чтобы'] : ['коли', 'якщо', 'щоб'];
+      if (end - first >= 2 && starters.includes(tokens[first].word) && next?.analyses.some(item => item.pos === 'verb')
+        && tokens.slice(first, end).some(item => item.analyses.some(analysis => analysis.pos === 'verb') || language === 'ru' && /[аеёиу]ло$/u.test(item.word))
+        && !/[,;:]/u.test(text.slice(tokens[first].end, token.start))) {
         const boundary = tokens[index - 1];
         if (boundary && spaceGap(boundary, token)) add(boundary.end, boundary.end, [','], 'punctuation', 'initial-subordinate-clause');
       }
