@@ -187,6 +187,9 @@
   const duration = returnEnd + .65;
   const moonStart = lastStroke.end + .26;
   const moonRevealTime = .91;
+  const moonReady = moonStart + moonRevealTime;
+  const sheenStart = moonReady + .10;
+  const sheenEnd = sheenStart + .78;
   const inkEnd = '#c5b0f6';
   const shadowDirection = { x: .84, y: .54 };
   const drips = [
@@ -410,11 +413,32 @@
   const outerEdge = arcBand(crescent.outer, t => -lerp(1.10, 1.92, t));
   const innerEdge = arcBand(crescent.inner, t => lerp(1.15, .86, t));
   const reflection = arcBand(crescent.outer, () => -6.3, () => -5.13, .55, .85);
+  const moonGlass = new Path2D(outerGlass);
+  moonGlass.addPath(innerGlass);
+
+  function paintSheen(path, time, strength) {
+    if (time <= sheenStart || time >= sheenEnd) return;
+    const progress = phase(time, sheenStart, sheenEnd);
+    const center = lerp(119, 448, smooth(progress));
+    const sheen = context.createLinearGradient(center - 157, -105, center + 133, 37);
+    sheen.addColorStop(0, '#e0c9ff1f');
+    sheen.addColorStop(.28, '#e0c9ff33');
+    sheen.addColorStop(.48, '#f3e3ffae');
+    sheen.addColorStop(.54, '#fff5fff3');
+    sheen.addColorStop(.71, '#e7d0ff47');
+    sheen.addColorStop(1, '#e0c9ff1f');
+    context.save();
+    context.globalAlpha *= strength * Math.sin(Math.PI * progress) ** 1.75;
+    context.fillStyle = sheen;
+    context.fill(path);
+    context.restore();
+  }
 
   function paintMoon(time) {
     if (time <= moonStart) return;
     context.save();
-    context.globalAlpha = .86 * smooth(phase(time, moonStart, moonStart + moonRevealTime));
+    const glassOpacity = .86 * smooth(phase(time, moonStart + .13, moonReady));
+    context.globalAlpha = glassOpacity;
     const { x, y } = moon;
     context.clip(crescent.path);
     const glassTint = context.createLinearGradient(x - 103, y - 108, x + 63, y + 120);
@@ -440,17 +464,53 @@
     edgeLight.addColorStop(0, '#c1a5fb');
     edgeLight.addColorStop(.52, '#8269af');
     edgeLight.addColorStop(1, '#594575');
+    context.globalAlpha = .86 * smooth(phase(time, moonStart, moonReady - .14));
     context.fillStyle = edgeLight;
     context.fill(outerEdge);
     context.fill(innerEdge);
+    context.globalAlpha = glassOpacity;
     context.fillStyle = '#dcc2ff54';
     context.fill(reflection);
+    paintSheen(moonGlass, time, .44);
     context.restore();
   }
 
   function variation(index, factor) {
     const value = Math.sin(index * 37.61 + factor * 91.37) * 43758.5453;
     return value - Math.floor(value);
+  }
+
+  const moonMotes = Array.from({ length: 14 }, (_, index) => {
+    const along = .17 + .77 * (index + variation(index, 9)) / 14;
+    const angle = lerp(crescent.outer.start, crescent.outer.end, along);
+    const radius = moon.radius + 3 + variation(index, 12) * 14;
+    return {
+      x: moon.x + Math.cos(angle) * radius,
+      y: moon.y + Math.sin(angle) * radius,
+      start: moonStart + .06 + (1 - along) * .52 + variation(index, 14) * .15,
+      life: .59 + variation(index, 15) * .40,
+      size: .51 + variation(index, 16) * 1.00,
+      dx: Math.cos(angle) * (6 + variation(index, 17) * 17),
+      rise: 16 + variation(index, 18) * 25,
+      brightness: .34 + variation(index, 19) * .33,
+    };
+  });
+
+  function paintMoonMotes(time) {
+    if (time <= moonStart || time >= sheenEnd) return;
+    context.save();
+    context.fillStyle = '#e3caff';
+    for (const mote of moonMotes) {
+      const progress = phase(time, mote.start, mote.start + mote.life);
+      if (progress <= 0 || progress >= 1) continue;
+      const float = 1 - (1 - progress) ** 1.35;
+      const radius = mote.size * (1 - progress * .52);
+      context.globalAlpha = Math.sin(Math.PI * progress) ** 1.45 * mote.brightness;
+      context.beginPath();
+      context.ellipse(mote.x + mote.dx * float, mote.y - mote.rise * float, radius * .80, radius, -.31, 0, Math.PI * 2);
+      context.fill();
+    }
+    context.restore();
   }
 
   const particles = Array.from({ length: 42 }, (_, index) => ({
@@ -567,6 +627,7 @@
     if (!ink.paths.length && !ink.active) return;
     context.save();
     context.translate(stage.wordX, stage.wordY);
+    paintMoonMotes(time);
     paintMoon(time);
     const tint = context.createLinearGradient(18, -128, 426, 81);
     tint.addColorStop(0, '#f1eaff');
@@ -576,6 +637,7 @@
     for (const path of ink.paths) lettering.addPath(path);
     addDrips(lettering, time);
     paintRaisedInk(lettering, tint, stage.scale);
+    paintSheen(lettering, time, .30);
 
     for (const { points, outline, elapsed } of ink.wet) {
       context.save();
