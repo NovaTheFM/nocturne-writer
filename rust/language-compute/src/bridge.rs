@@ -1,4 +1,4 @@
-use crate::{KEY_BYTES, TEXT, diff, io};
+use crate::{KEY_BYTES, TEXT, diff, io, manuscript};
 use std::cell::RefCell;
 
 thread_local! {
@@ -32,6 +32,30 @@ pub extern "C" fn result_ranges() -> *const u32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn result_bytes() -> *const u8 {
     OUTPUT.with_borrow(|buffer| buffer.as_ptr())
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn manuscript_inline_text(length: usize) -> i32 {
+    KEY_BYTES.with_borrow(|input| {
+        OUTPUT.with_borrow_mut(|output| {
+            output.clear();
+            input
+                .get(..length)
+                .and_then(|html| manuscript::inline_text(html, output))
+                .map_or(-1, |()| output.len() as i32)
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn manuscript_word_count(length: usize) -> i32 {
+    KEY_BYTES.with_borrow(|input| {
+        input
+            .get(..length)
+            .and_then(|bytes| std::str::from_utf8(bytes).ok())
+            .and_then(manuscript::word_count)
+            .unwrap_or(-1)
+    })
 }
 
 #[unsafe(no_mangle)]

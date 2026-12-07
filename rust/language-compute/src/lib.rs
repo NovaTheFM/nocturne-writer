@@ -4,6 +4,7 @@ mod bridge;
 mod diff;
 mod docx;
 mod io;
+mod manuscript;
 mod spelling;
 
 use std::cell::RefCell;

@@ -1,14 +1,36 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import JSZip from 'jszip';
-import { bytesFromBase64, bytesToBase64, buildDocxRuns, buildStoredZip, searchBatch } from '../src/core/compute.js';
+import { bytesFromBase64, bytesToBase64, buildDocxRuns, buildStoredZip, countManuscriptWords, extractManuscriptText, searchBatch } from '../src/core/compute.js';
 import { loadLanguageCompute } from '../src/core/language-data/language-compute.js';
+import { countWords } from '../src/core/utils.js';
 import { diffText } from '../src/features/manuscript-search.js';
 import { compareBackup } from '../src/features/backup-comparison.js';
 import { planPageBreaks } from '../src/editor/page-break-compute.js';
 
 const engine = await loadLanguageCompute();
 assert.ok(engine?.make_zip && engine.text_diff && engine.backup_equal && engine.search_batch);
+
+test('manuscript text keeps the HTML textContent semantics of supported fragments', () => {
+  assert.equal(extractManuscriptText('<b>Ёж &amp; ґанок</b><br />&#039;😀&nbsp;<span>Місто</span>'), "Ёж & ґанок'😀\u00a0Місто");
+  assert.equal(extractManuscriptText('<br><hr />'), '');
+  assert.equal(extractManuscriptText('&amp;lt;&lt;i&gt;'), '&lt;<i>');
+  for (const html of ['<em>unclosed', '<span class="search-hit">x</span>', 'a\r\nb', 'a\0b', '&copy;', 'a\ud800b']) {
+    assert.equal(extractManuscriptText(html), null);
+  }
+});
+
+test('word counts keep hyphens, apostrophes, combining marks and Unicode fallback', () => {
+  const legacy = text => (text.trim().match(/[\p{L}0-9]+(?:[’'\-][\p{L}0-9]+)?/gu) || []).length;
+  const chapter = "\uFEFFХто-небудь, 19-й рок. Rock'n'roll, can’t, x--y, и\u0301мя, п’ять.\u00a0".repeat(430);
+  assert.equal(countManuscriptWords(chapter), legacy(chapter));
+  assert.equal(countWords(chapter), legacy(chapter));
+  for (const suffix of [' 𐐀 日本語', '\ud800', ' ß é', ' ١ ²']) {
+    const text = chapter + suffix;
+    assert.equal(countManuscriptWords(text), null);
+    assert.equal(countWords(text), legacy(text));
+  }
+});
 
 test('history comparison preserves UTF-16 and exact edit order for distant changes', () => {
   let seed = 23898;

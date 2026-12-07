@@ -4,6 +4,31 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
 void loadLanguageCompute();
 
+const manuscriptWordFallback = /[^\u0000-\u007f\u00a0\u00ab\u00bb\u0300-\u036f\u0400-\u052f\u2000-\u206f\ufeff]/;
+
+function writeManuscriptText(engine, value) {
+  const capacity = value.length * 3;
+  const address = engine.prepare_keys(capacity);
+  return encoder.encodeInto(value, new Uint8Array(engine.memory.buffer, address, capacity)).written;
+}
+
+export function extractManuscriptText(html) {
+  const engine = languageCompute();
+  if (!engine?.manuscript_inline_text || typeof html !== 'string' || html.length > 1048576
+      || !(html.isWellFormed?.() ?? !/[\uD800-\uDFFF]/u.test(html))) return null;
+  const length = engine.manuscript_inline_text(writeManuscriptText(engine, html));
+  if (length < 0) return null;
+  return decoder.decode(new Uint8Array(engine.memory.buffer, engine.result_bytes(), length));
+}
+
+export function countManuscriptWords(text) {
+  const engine = languageCompute();
+  if (!engine?.manuscript_word_count || typeof text !== 'string' || text.length < 8192
+      || text.length > 4194304 || manuscriptWordFallback.test(text)) return null;
+  const count = engine.manuscript_word_count(writeManuscriptText(engine, text));
+  return count < 0 ? null : count;
+}
+
 export function diffRanges(left, right, limit) {
   const engine = languageCompute();
   if (!engine?.text_diff || !Number.isInteger(limit) || limit < 0 || limit > 256 || left.length + right.length < 512) return null;

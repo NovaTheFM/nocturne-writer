@@ -1,3 +1,5 @@
+import { countManuscriptWords, extractManuscriptText } from './compute.js';
+
 export const uid = (prefix = 'id') => `${prefix}-${Math.random().toString(36).slice(2, 9)}-${Date.now().toString(36)}`;
 
 export function debounce(fn, wait = 250) {
@@ -78,6 +80,8 @@ export function sanitizeHtmlTree(root) {
 }
 
 export function textFromHtml(html = '') {
+  const text = typeof document === 'undefined' ? null : extractManuscriptText(html);
+  if (text !== null) return cleanAnalysisResidue(text);
   const div = document.createElement('div');
   div.innerHTML = html;
   sanitizeHtmlTree(div);
@@ -123,7 +127,7 @@ export function docText(ast) {
 }
 
 export function countWords(text = '') {
-  return (text.trim().match(/[\p{L}0-9]+(?:[’'\-][\p{L}0-9]+)?/gu) || []).length;
+  return countManuscriptWords(text) ?? (text.trim().match(/[\p{L}0-9]+(?:[’'\-][\p{L}0-9]+)?/gu) || []).length;
 }
 
 export function buildSummary(ast) {
