@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#08080a">
   <title>Nocturne · Прелоадер</title>
+  <link rel="stylesheet" href="../../src/css/ink-preloader.css">
   <style>
     :root {
       color-scheme: dark;
@@ -14,52 +15,7 @@
 
     body { margin: 0; }
 
-    main {
-      --controls-bottom: max(26px, env(safe-area-inset-bottom, 0px) + 12px, min(6svh, 56px));
-      position: fixed;
-      inset: 0;
-      display: grid;
-      place-items: center;
-      overflow: hidden;
-      isolation: isolate;
-      background: radial-gradient(ellipse at 48% 68%, #8b5cf61c, transparent 64%), #08080a;
-    }
-
-    main.ink-atmosphere {
-      background:
-        radial-gradient(ellipse at 24% 22%, #31234377, transparent 60%),
-        radial-gradient(ellipse at 78% 73%, #2d1b4166, transparent 55%),
-        linear-gradient(153deg, #100c19 0%, #0f0b18 51%, #08070e 100%);
-    }
-
-    main.ink-atmosphere::before {
-      content: "";
-      position: absolute;
-      inset: 0;
-      background-image: var(--surface-grain, none);
-      opacity: .14;
-      pointer-events: none;
-    }
-
-    canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
     [hidden] { display: none !important; }
-
-    .fallback { position: absolute; margin: 0; color: #eaeaea; font: italic clamp(52px, 11vw, 120px)/1.15 Georgia, serif; }
-    .sr-only { width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-
-    .loading-status {
-      --status-ink: #c5b8d4;
-      position: absolute;
-      bottom: calc(var(--controls-bottom) + 59px);
-      margin: 0;
-      color: var(--status-ink);
-      font: 500 clamp(13px, 1.5vw, 15px)/1.45 system-ui, sans-serif;
-      text-align: center;
-      white-space: nowrap;
-      pointer-events: none;
-    }
-
-    .loading-status.painted { color: transparent; }
 
     button {
       --replay-reveal: calc(.35s / var(--playback-rate, 1));
@@ -93,14 +49,18 @@
       button { transition: none; }
     }
   </style>
-  <script src="scene.js" defer></script>
 </head>
 <body>
-  <main class="ink-atmosphere" aria-label="Nocturne">
-    <h1 class="fallback">Nocturne</h1>
-    <canvas aria-hidden="true" hidden></canvas>
-    <p class="loading-status" role="status">Готовим ваше рабочее место…</p>
-    <button type="button" hidden><span aria-hidden="true">↻</span>Повторить</button>
+  <main class="ink-preloader ink-atmosphere" aria-label="Nocturne">
+    <h1 class="ink-preloader-title">Nocturne</h1>
+    <canvas class="ink-preloader-canvas" aria-hidden="true" hidden></canvas>
+    <p class="ink-preloader-status" role="status">Готовим ваше рабочее место…</p>
+    <button class="ink-preloader-replay" type="button" hidden><span aria-hidden="true">↻</span>Повторить</button>
   </main>
+  <script type="module">
+    import { mountInkPreloader } from '../../src/ui/ink-preloader.js';
+    const archiveMode = new URLSearchParams(location.search).get('status') === 'wave';
+    mountInkPreloader(document.querySelector('main'), { archiveMode });
+  </script>
 </body>
 </html>

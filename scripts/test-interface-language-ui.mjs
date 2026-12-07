@@ -43,7 +43,7 @@ async function scenario(name, mobile, action, options = {}) {
       await page.route('**/src/main.js*', route => route.fulfill({ contentType: 'text/javascript', body: 'window.__legacyProfileSeed = true;' }));
       await page.goto(url);
       if (firstPaint) {
-        assert.equal(await page.locator('#preloader .preloader-subtitle').textContent(), 'Inspiration and focus', 'The first paint must already be English before JavaScript starts');
+        assert.equal(await page.locator('#preloader .ink-preloader-status').textContent(), 'Preparing your workspace…', 'The first paint must already be English before the app starts');
         assert.equal(await page.locator('html').getAttribute('lang'), 'en');
       }
       if (legacy) legacyRows = await page.evaluate(seedLegacyProfile);
@@ -71,7 +71,7 @@ try {
   for (let attempt = 0; attempt < 80; attempt++) { try { if ((await fetch(url)).ok) break; } catch {} await new Promise(resolve => setTimeout(resolve, 100)); }
   for (const mobile of [false, true]) {
     await scenario('first choice is centered, blurred, keyboard accessible, and remembered', mobile, async page => {
-      assert.equal(await page.locator('#preloader .preloader-subtitle').textContent(), 'Inspiration and focus', 'An unconfirmed preference must not switch the startup screen back to Russian');
+      assert.equal(await page.locator('#preloader .ink-preloader-status').textContent(), 'Preparing your workspace…', 'An unconfirmed preference must keep the startup screen in English');
       await page.waitForFunction(() => Math.abs(document.querySelector('.language-welcome').getBoundingClientRect().y + document.querySelector('.language-welcome').getBoundingClientRect().height / 2 - innerHeight / 2) < 1);
       const geometry = await page.locator('.language-welcome').evaluate(element => {
         const rect = element.getBoundingClientRect();
@@ -101,7 +101,7 @@ try {
       assert.equal(await page.locator('#language-onboarding').count(), 0);
       assert.equal(await page.evaluate(() => document.documentElement.lang), 'uk');
       assert.equal(await page.evaluate(() => window.nocturneApp.state.settings.smartDictionaryLang), 'auto');
-      assert.equal(await page.locator('#preloader .preloader-subtitle').textContent(), 'Натхнення й зосередженість');
+      assert.equal(await page.locator('#preloader .ink-preloader-status').textContent(), 'Готуємо ваше робоче місце…');
     }, { firstPaint: true });
 
     await scenario('switching under an opaque preloader preserves live editor, text, selection and Undo', mobile, async page => {
@@ -124,7 +124,7 @@ try {
       assert.equal(await page.locator('#language-preloader').evaluate(element => getComputedStyle(element).backdropFilter), 'none');
       assert.equal(await page.locator('#language-preloader').getAttribute('lang'), 'en');
       assert.equal(await page.locator('#language-preloader .preloader-subtitle').textContent(), 'Applying interface language…');
-      assert.equal(await page.locator('#language-preloader .preloader-logo-img').count(), 1, 'Reuse the application preloader design');
+      assert.equal(await page.locator('#language-preloader .preloader-logo-img').count(), 1, 'Keep the compact language-change design');
       await page.waitForSelector('#language-preloader', { state: 'detached' });
       const state = await page.evaluate(() => {
         const a = window.nocturneApp, editor = a.nocturneEditor.get('primary');

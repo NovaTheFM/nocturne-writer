@@ -1,5 +1,6 @@
 import { getLocale, t } from '../core/i18n.js';
 import { tutorialContext, notifyTutorialParent } from '../core/tutorial-context.js';
+import { createLoadingCover } from './loading-cover.js';
 
 const visualSettings = ['theme', 'accent', 'fontFamily', 'uiFontFamily', 'fontSize', 'lineHeight', 'letterSpacing', 'paragraphSpacing', 'paragraphIndent', 'customFonts', 'compactPanels', 'compactKbSidebar', 'compactToolbar', 'compactSettings', 'compactNotes', 'cardView', 'cursorGlow', 'reduceMobileAnimations', 'autoPaginate', 'showPageRulers', 'showZenButton', 'caretStyle', 'caretBlink', 'caretBreath', 'textContrast', 'writingAnimation'];
 
@@ -23,9 +24,8 @@ export class LunaPractice {
     this.frame.src = new URL('index.html', document.baseURI).href;
     const titlebar = this.app.runtime.isElectron && document.getElementById('electron-titlebar');
     if (titlebar) this.host.style.top = `${titlebar.getBoundingClientRect().height}px`;
-    const loading = document.getElementById('preloader').cloneNode(true);
-    loading.removeAttribute('id'); loading.className = 'luna-practice-loading';
-    loading.querySelectorAll('[id]').forEach(element => element.removeAttribute('id'));
+    const loading = createLoadingCover('luna-practice-loading');
+    loading.querySelector('.preloader-subtitle').textContent = t('Вдохновение и сосредоточенность');
     loading.querySelector('.preloader-progress-fill').style.width = '65%';
     const close = document.createElement('button'); close.type = 'button'; close.className = 'pill-btn luna-practice-close'; close.setAttribute('aria-label', t('Пропустить обучение')); close.innerHTML = '<i class="bx bx-x" aria-hidden="true"></i>';
     close.onclick = () => this.finish('skipped');
@@ -41,7 +41,7 @@ export class LunaPractice {
       else if (event.data.type === 'luna-practice-load-error') {
         this.retry ||= document.createElement('button'); this.retry.className = 'luna-startup-retry pill-btn'; this.retry.textContent = t('Повторить загрузку Луны');
         this.retry.onclick = () => this.send('luna-practice-retry');
-        (this.opened ? this.host.querySelector('.preloader-content') : document.querySelector('#preloader .preloader-content'))?.append(this.retry);
+        (this.opened ? this.host.querySelector('.preloader-content') : document.getElementById('preloader'))?.append(this.retry);
       }
     };
     window.addEventListener('message', this.onMessage);

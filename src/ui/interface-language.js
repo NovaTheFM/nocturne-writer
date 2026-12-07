@@ -1,6 +1,7 @@
 import { getLocale, setLocale, supportedLocales, loadLocalePreference, saveLocalePreference, t } from '../core/i18n.js';
 import { platformFiles } from '../platform/file-adapter.js';
 import { tutorialContext } from '../core/tutorial-context.js';
+import { createLoadingCover } from './loading-cover.js';
 
 export const LANGUAGE_OPTIONS = [['en', 'English'], ['uk', 'Українська'], ['ru', 'Русский']];
 export function languageFlag(locale) {
@@ -121,14 +122,11 @@ export class InterfaceLanguage {
     let preferenceSaved = false;
     try {
       if (!welcome) {
-        cover = document.getElementById('preloader').cloneNode(true);
+        cover = createLoadingCover('language-preloader', { particles: true });
         cover.id = 'language-preloader';
-        cover.className = 'language-preloader';
         cover.lang = value;
         cover.setAttribute('role', 'status');
-        cover.querySelectorAll('[id]').forEach(element => element.removeAttribute('id'));
         const subtitle = cover.querySelector('.preloader-subtitle');
-        subtitle.removeAttribute('data-i18n');
         subtitle.textContent = t('Применяем язык интерфейса…', value);
         const progress = cover.querySelector('.preloader-progress-fill');
         progress.style.width = '0%'; progress.style.transition = 'none';

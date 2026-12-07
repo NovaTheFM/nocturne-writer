@@ -372,19 +372,11 @@ class NocturneWriter {
     });
   }
 
-  setStartupProgress(percent) {
-    const fill = document.querySelector('#preloader .preloader-progress-fill');
-    if (fill) {
-      fill.style.transition = 'width 260ms cubic-bezier(0.16, 1, 0.3, 1)';
-      fill.style.width = `${percent}%`;
-    }
-  }
-
   async init() {
-    this.setStartupProgress(20);
     this.clearLegacyStorage();
     await this.db.open({ initialSettings: this.validateSettings({}) });
     await this.interfaceLanguage.load();
+    document.getElementById('preloader')?.inkScene?.refresh();
     this.state.sessionPassword = safeGetStorageItem(sessionStorage, 'nocturne-master-password', '');
     const settings = await this.db.get('settings', 'app');
     this.state.settings = this.validateSettings(settings?.value || {});
@@ -414,7 +406,6 @@ class NocturneWriter {
     if (!safeGetStorageItem(localStorage, 'nocturne-writing-animation-choice', '') && this.state.settings.writingAnimation === 'off') {
       this.state.settings.writingAnimation = defaultSettings.writingAnimation;
     }
-    this.setStartupProgress(45);
     this.state.folders = this.validateFolders(await this.db.getAll('folders'));
     this.state.docs = await this.loadDocs();
     // Only calculate word baseline for active document on startup to avoid startup lag
@@ -432,7 +423,6 @@ class NocturneWriter {
     // Check daily goal streak on startup
     await this.checkStreakOnStartup();
 
-    this.setStartupProgress(70);
     this.state.lore = await this.loadLore();
     await this.loadFloatingNotes();
     await this.loadTypoRules();
@@ -447,9 +437,11 @@ class NocturneWriter {
     this.showStorageWarnings();
     await this.syncRustWritingEngine();
     this.applySettings();
-    this.setStartupProgress(90);
+    if (tutorialContext || (this.isMobileLayout() && this.state.settings.reduceMobileAnimations)) {
+      document.getElementById('preloader')?.inkScene?.finish();
+    }
     this.renderAll();
-    this.startupReveal = this.startPreloader(this.lunaTutorial.prepareIfNeeded());
+    const startupReveal = this.startPreloader(this.lunaTutorial.prepareIfNeeded());
     this.bindGlobalEvents();
     this.installModalFocus();
     if (!tutorialContext) {
@@ -471,7 +463,7 @@ class NocturneWriter {
       this.backups = new ProjectBackups({ db: this.db, files: { writeBackup: async () => ({ external: false }) }, buildDump: () => this.buildNocturneDump(), enabled: () => false });
       this.history.start();
     }
-    await this.startupReveal;
+    await startupReveal;
     await this.interfaceLanguage.welcomeIfNeeded();
     await this.lunaTutorial.welcomeIfNeeded();
     this.startupInteractionReady = true;
@@ -3780,41 +3772,20 @@ class NocturneWriter {
     this.renderMobileTopbarStatus();
   }
 
-  startPreloader(ready = Promise.resolve()) {
-    const particles = document.getElementById('particles-container');
-    if (particles) {
-      particles.innerHTML = '';
-      for (let i = 0; i < 50; i += 1) {
-        const p = document.createElement('div');
-        p.className = 'particle';
-        const size = Math.random() * 3 + 1;
-        p.style.left = `${Math.random() * 100}vw`;
-        p.style.width = `${size}px`;
-        p.style.height = `${size}px`;
-        p.style.animationDelay = `${Math.random() * 2}s`;
-        p.style.animationDuration = `${Math.random() * 3 + 2}s`;
-        particles.appendChild(p);
-      }
+  async startPreloader(ready) {
+    const preloader = document.getElementById('preloader');
+    await Promise.all([preloader?.inkScene?.finished, ready]);
+    if (document.body.classList.contains('boot-error')) return;
+    preloader?.inkScene?.dispose();
+    preloader?.classList.add('hidden');
+    document.getElementById('app-shell')?.classList.add('ready');
+    if (window.nocturneElectron) {
+      const titlebar = document.getElementById('electron-titlebar');
+      if (titlebar) titlebar.style.display = 'flex';
     }
-    const progressFill = document.querySelector('.preloader-progress-fill');
-    if (progressFill) {
-      progressFill.style.transition = 'width 1500ms cubic-bezier(0.22, 1, 0.36, 1)';
-      progressFill.style.width = '95%';
-    }
-    return Promise.all([new Promise(resolve => setTimeout(resolve, 1800)), ready]).then(async () => {
-      if (progressFill) { progressFill.style.transitionDuration = '260ms'; progressFill.style.width = '100%'; }
-      const preloader = document.getElementById('preloader');
-      if (preloader) preloader.classList.add('hidden');
-      const appShell = document.getElementById('app-shell');
-      if (appShell) appShell.classList.add('ready');
-      if (window.nocturneElectron) {
-        const titlebar = document.getElementById('electron-titlebar');
-        if (titlebar) titlebar.style.display = 'flex';
-      }
-      await Promise.allSettled((preloader?.getAnimations() || []).map(animation => animation.finished));
-      preloader?.classList.add('startup-complete');
-      if (!this.isMobileLayout() && this.interfaceLanguage.confirmed) document.querySelector('.page-content')?.focus();
-    });
+    await Promise.allSettled((preloader?.getAnimations() || []).map(animation => animation.finished));
+    preloader?.classList.add('startup-complete');
+    if (!this.isMobileLayout() && this.interfaceLanguage.confirmed) document.querySelector('.page-content')?.focus();
   }
 
   installModalFocus() {
@@ -26744,6 +26715,9 @@ window.nocturneApp = app;
 app.init().catch((error) => {
   console.error(error);
   notifyTutorialParent('luna-practice-load-error');
+  const preloader = document.getElementById('preloader');
+  preloader?.inkScene?.dispose();
+  preloader?.classList.add('hidden', 'startup-complete');
   const appRoot = document.getElementById('app') || document.body.appendChild(document.createElement('div'));
   document.body.classList.add('boot-error');
   appRoot.innerHTML = ui`

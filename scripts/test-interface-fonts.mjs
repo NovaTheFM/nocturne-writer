@@ -13,13 +13,19 @@ let browser;
 const results = [];
 
 async function appearance(page) {
-  return page.evaluate(() => {
+  return page.evaluate(async () => {
     const a = window.nocturneApp, editor = a.nocturneEditor.get('primary');
     const family = selector => { const node = document.querySelector(selector); return node && getComputedStyle(node).fontFamily; };
+    const { createLoadingCover } = await import('/src/ui/loading-cover.js');
+    const cover = createLoadingCover('language-preloader');
+    cover.hidden = true;
+    document.body.append(cover);
+    const preloader = getComputedStyle(cover.querySelector('.preloader-brand')).fontFamily;
+    cover.remove();
     return {
       ui: a.state.settings.uiFontFamily, document: a.state.settings.fontFamily,
       body: family('body'), brand: family('.brand'), heading: family('.settings-header h2, .mobile-settings-content .mobile-panel-title'),
-      notes: family('#notes-input'), preloader: family('.preloader-brand'),
+      notes: family('#notes-input'), preloader,
       text: getComputedStyle(editor.view.dom.querySelector('p')).fontFamily,
       json: editor.getJSON(), selection: editor.state.selection.from, sameEditor: editor === window.__separateFontEditor,
       icon: family('.bx'),

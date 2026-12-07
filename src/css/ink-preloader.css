@@ -1,0 +1,80 @@
+.ink-preloader {
+  --controls-bottom: max(26px, env(safe-area-inset-bottom, 0px) + 12px, min(6svh, 56px));
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  isolation: isolate;
+  background: radial-gradient(ellipse at 48% 68%, #8b5cf61c, transparent 64%), #08080a;
+}
+
+.ink-preloader.ink-atmosphere {
+  background:
+    radial-gradient(ellipse at 24% 22%, #31234377, transparent 60%),
+    radial-gradient(ellipse at 78% 73%, #2d1b4166, transparent 55%),
+    linear-gradient(153deg, #100c19 0%, #0f0b18 51%, #08070e 100%);
+}
+
+.ink-preloader.ink-atmosphere::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: var(--surface-grain, none);
+  opacity: .14;
+  pointer-events: none;
+}
+
+.ink-preloader-canvas:not([hidden]) {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.ink-preloader-title {
+  position: absolute;
+  margin: 0;
+  color: #eaeaea;
+  font: italic clamp(52px, 11vw, 120px)/1.15 Georgia, serif;
+}
+
+.ink-preloader-title-painted {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.ink-preloader-status {
+  --status-ink: #c5b8d4;
+  position: absolute;
+  bottom: calc(var(--controls-bottom) + 59px);
+  margin: 0;
+  color: var(--status-ink);
+  font: 500 clamp(13px, 1.5vw, 15px)/1.45 system-ui, sans-serif;
+  text-align: center;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.ink-preloader-status.painted { color: transparent; }
+
+.ink-preloader-startup {
+  --startup-exit-duration: 850ms;
+  z-index: 99999;
+  transition: opacity var(--startup-exit-duration) cubic-bezier(.4, 0, .2, 1),
+    visibility 0s linear var(--startup-exit-duration);
+}
+
+.ink-preloader-startup.hidden { opacity: 0; visibility: hidden; pointer-events: none; }
+.ink-preloader-startup.startup-complete { display: none; }
+.ink-preloader-startup .luna-startup-retry { position: absolute; bottom: var(--controls-bottom); }
+
+body.mobile-shell-active.reduce-mobile-animations .ink-preloader-startup { --startup-exit-duration: 120ms; }
+@media (prefers-reduced-motion: reduce) {
+  .ink-preloader-startup { --startup-exit-duration: 120ms; }
+}

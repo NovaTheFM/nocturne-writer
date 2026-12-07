@@ -1,16 +1,17 @@
-(() => {
-  'use strict';
-
-  const canvas = document.querySelector('canvas');
-  const fallback = document.querySelector('.fallback');
-  const statusLabel = document.querySelector('.loading-status');
-  const replay = document.querySelector('button');
+export function mountInkPreloader(scene, { archiveMode = false, startup = false } = {}) {
+  const canvas = scene.querySelector('.ink-preloader-canvas');
+  const fallback = scene.querySelector('.ink-preloader-title');
+  const statusLabel = scene.querySelector('.ink-preloader-status');
+  const replay = scene.querySelector('.ink-preloader-replay');
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const context = canvas.getContext('2d', { alpha: true });
-  if (!context) return;
+  if (!context || typeof Path2D !== 'function') return;
 
-  const archiveMode = new URLSearchParams(location.search).get('status') === 'wave';
   const playbackRate = archiveMode ? 1 : 1.06;
+  const listeners = new AbortController();
+  const { signal } = listeners;
+  let complete;
+  const finished = new Promise(resolve => { complete = resolve; });
 
   const touch = 62;
   const corner = 176;
@@ -719,10 +720,11 @@
     if (!sketch) return null;
     const label = statusLabel.textContent.trim();
     const bounds = statusLabel.getBoundingClientRect();
+    const viewport = canvas.getBoundingClientRect();
     const style = getComputedStyle(statusLabel);
     const font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
     const color = style.getPropertyValue('--status-ink').trim();
-    const layout = { label, font, color, x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 };
+    const layout = { label, font, color, x: bounds.left - viewport.left + bounds.width / 2, y: bounds.top - viewport.top + bounds.height / 2 };
     if (archiveMode) {
       layout.wave = waveStatus(sampleStatusText(mask, sketch, label, font, bounds.height));
     } else {
@@ -1204,6 +1206,7 @@
   }
 
   function resize() {
+    if (signal.aborted) return;
     viewWidth = canvas.clientWidth;
     viewHeight = canvas.clientHeight;
     pixelRatio = Math.min(devicePixelRatio || 1, 2);
@@ -1216,10 +1219,13 @@
   }
 
   function finish(now) {
+    if (signal.aborted) return;
+    cancelAnimationFrame(frameId);
     frameId = 0;
     playhead = duration;
     paint(playhead, now);
-    if (reducedMotion.matches) return;
+    complete();
+    if (reducedMotion.matches || !replay) return;
     replay.hidden = false;
     requestAnimationFrame(() => replay.classList.add('ready'));
     queueBackdrop();
@@ -1240,9 +1246,11 @@
     cancelAnimationFrame(frameId);
     cancelAnimationFrame(backdropFrame);
     backdropFrame = 0;
-    replay.hidden = true;
-    replay.classList.remove('ready');
-    if (reducedMotion.matches) {
+    if (replay) {
+      replay.hidden = true;
+      replay.classList.remove('ready');
+    }
+    if (reducedMotion.matches || (startup && document.hidden)) {
       backdrop.x = backdrop.y = backdrop.toX = backdrop.toY = 0;
       backdrop.timestamp = null;
       finish();
@@ -1254,20 +1262,38 @@
     frameId = requestAnimationFrame(advance);
   }
 
+  function dispose() {
+    listeners.abort();
+    cancelAnimationFrame(frameId);
+    cancelAnimationFrame(backdropFrame);
+    complete();
+  }
+
   canvas.hidden = false;
-  const scene = canvas.closest('main');
   scene.classList.toggle('ink-atmosphere', !archiveMode);
   if (!archiveMode) {
     scene.style.setProperty('--playback-rate', playbackRate);
     addBackdropGrain(scene);
-    addEventListener('pointermove', moveBackdrop, { passive: true });
-    addEventListener('blur', resetBackdrop);
-    document.documentElement.addEventListener('pointerleave', resetBackdrop);
+    addEventListener('pointermove', moveBackdrop, { passive: true, signal });
+    addEventListener('blur', resetBackdrop, { signal });
+    document.documentElement.addEventListener('pointerleave', resetBackdrop, { signal });
   }
   resize();
-  fallback.classList.add('sr-only');
-  addEventListener('resize', resize);
-  reducedMotion.addEventListener('change', play);
-  replay.addEventListener('click', play);
+  fallback.classList.add('ink-preloader-title-painted');
+  addEventListener('resize', resize, { signal });
+  reducedMotion.addEventListener('change', startup ? () => {
+    if (reducedMotion.matches) finish();
+  } : play, { signal });
+  if (startup) document.addEventListener('visibilitychange', () => {
+    if (document.hidden && frameId) finish();
+  }, { signal });
+  canvas.addEventListener('contextlost', () => {
+    dispose();
+    canvas.hidden = true;
+    fallback.classList.remove('ink-preloader-title-painted');
+    statusLabel.classList.remove('painted');
+  }, { signal });
+  replay?.addEventListener('click', play, { signal });
   play();
-})();
+  return { finished, finish, refresh: resize, dispose };
+}

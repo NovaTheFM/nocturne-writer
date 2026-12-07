@@ -38,9 +38,12 @@ try {
     let release; const pending = new Promise(resolve => { release = resolve; });
     await page.route('**/luna-rig/assets/manifest.json', async route => { await pending; await route.continue(); });
     try {
-      await page.goto(url); await page.waitForFunction(() => window.nocturneApp?.interfaceLanguage);
-      await page.waitForTimeout(3000);
-      assert.equal(await page.locator('#preloader.hidden').count(), 0, 'The boot loader must remain until Luna finishes loading');
+      await page.goto(url);
+      await page.locator('#preloader .ink-preloader-canvas').waitFor();
+      await page.screenshot({ path: `${output}/ink-preloader.png` });
+      assert.equal(await page.locator('#preloader button').count(), 0);
+      await page.locator('#preloader').evaluate(preloader => preloader.inkScene.finished);
+      assert.equal(await page.locator('#preloader.hidden').count(), 0, 'The cover must outlast the animation while Luna is still loading');
       assert.equal(await page.locator('#language-onboarding.active').count(), 0);
       assert.equal(await page.locator('#luna-tutorial').count(), 0);
       release(); await page.locator('#language-onboarding.active').waitFor({ timeout: 20000 });
@@ -59,6 +62,19 @@ try {
       await page.keyboard.press('Escape');
     } finally { release(); }
   });
+  await scenario('a static startup remains usable without a canvas context', async page => {
+    await page.addInitScript(() => {
+      const getContext = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (...options) {
+        return this.classList.contains('ink-preloader-canvas') ? null : getContext.apply(this, options);
+      };
+    });
+    await page.goto(url);
+    assert.equal(await page.locator('#preloader .ink-preloader-canvas').isVisible(), false);
+    assert.equal(await page.locator('#preloader .ink-preloader-title').textContent(), 'Nocturne');
+    await page.locator('[data-confirm-language]').waitFor();
+    assert.equal(await page.locator('#preloader').isVisible(), false);
+  }, { reducedMotion: 'reduce' });
   await scenario('larger Luna uses a supersampled drawing buffer', async page => {
     await welcome(page);
     const size = await page.locator('#luna-tutorial canvas').evaluate(canvas => ({ width: canvas.getBoundingClientRect().width, height: canvas.getBoundingClientRect().height, bufferWidth: canvas.width, bufferHeight: canvas.height }));

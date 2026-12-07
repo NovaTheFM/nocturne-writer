@@ -1,0 +1,163 @@
+.preloader-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  z-index: 10;
+  text-align: center;
+  gap: 16px;
+}
+.preloader-logo-wrapper {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+}
+.preloader-logo-img {
+  width: 120px;
+  height: 120px;
+  background-color: var(--accent, #8b5cf6);
+  -webkit-mask-image: url('../assets/in_app_icon.png');
+  mask-image: url('../assets/in_app_icon.png');
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  z-index: 2;
+  animation: preloader-orb-pulse 4s ease-in-out infinite alternate;
+}
+.preloader-glow-orb {
+  position: absolute;
+  width: 200px;
+  height: 200px;
+  background: radial-gradient(circle, rgba(var(--accent-rgb, 139, 92, 246), 0.25) 0%, transparent 70%);
+  filter: blur(25px);
+  animation: preloader-orb-pulse 4s ease-in-out infinite alternate;
+  z-index: 1;
+  pointer-events: none;
+}
+.preloader-brand {
+  position: relative;
+  z-index: 2;
+  font-family: var(--font-ui-override, 'Lora', Georgia, serif);
+  font-size: clamp(2.4rem, 8vw, 3.8rem);
+  letter-spacing: 0.35em;
+  font-weight: 500;
+  color: #ffffff;
+  margin: 0;
+  padding-left: 0.35em;
+  text-shadow: 0 0 20px rgba(255, 255, 255, 0.1);
+  animation: preloader-text-fade 1.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.preloader-subtitle {
+  font-family: var(--font-ui, 'Manrope', sans-serif);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.5em;
+  color: rgba(255, 255, 255, 0.4);
+  padding-left: 0.5em;
+  text-transform: uppercase;
+  opacity: 0;
+  animation: preloader-fade-in 1.2s ease-out 0.6s forwards;
+}
+.preloader-progress-track {
+  width: 160px;
+  height: 2px;
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 2px;
+  overflow: hidden;
+  position: relative;
+  margin-top: 10px;
+  opacity: 0;
+  animation: preloader-fade-in 1s ease-out 0.8s forwards;
+}
+.preloader-progress-fill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, var(--accent, #8b5cf6), var(--accent-hover, #a78bfa));
+  box-shadow: 0 0 8px var(--accent, #8b5cf6);
+  border-radius: 2px;
+}
+.preloader-particles {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+.particle {
+  position: absolute;
+  bottom: -20px;
+  border-radius: 50%;
+  background: var(--accent, #8b5cf6);
+  box-shadow: 0 0 8px var(--accent, #8b5cf6);
+  opacity: 0;
+  animation: preloader-float-up 4s infinite linear;
+}
+@keyframes preloader-orb-pulse {
+  0% { transform: scale(0.9); opacity: 0.7; }
+  100% { transform: scale(1.1); opacity: 1; }
+}
+@keyframes preloader-text-fade {
+  0% { opacity: 0; transform: translateY(10px); filter: blur(5px); }
+  100% { opacity: 1; transform: translateY(0); filter: blur(0); }
+}
+@keyframes preloader-fade-in {
+  0% { opacity: 0; transform: translateY(5px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+@keyframes preloader-float-up {
+  0% { transform: translateY(0) scale(1); opacity: 0; }
+  10% { opacity: 0.4; }
+  80% { opacity: 0.4; }
+  100% { transform: translateY(-105vh) scale(0.5); opacity: 0; }
+}
+
+.preloader-brand {
+  position: relative;
+  z-index: 2;
+  font-family: var(--font-ui-override, 'Lora', serif);
+  max-width: calc(100vw - 32px);
+  font-size: clamp(2.1rem, 7vw, 3.5rem);
+  letter-spacing: clamp(5px, 1.4vw, 12px);
+  font-weight: 400;
+  line-height: 1.08;
+  text-align: center;
+  white-space: nowrap;
+  overflow-wrap: anywhere;
+  animation: breathe 3s ease-in-out infinite alternate, blur-reveal 1.5s ease-out forwards;
+}
+.preloader-particles { position: absolute; inset: 0; }
+.particle {
+  position: absolute;
+  bottom: -10px;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 10px var(--accent);
+  opacity: 0;
+  animation: float-up 3s infinite ease-in;
+}
+
+
+
+
+@media (max-width: 480px) {
+  .preloader-brand {
+    max-width: min(92vw, 320px);
+    font-size: clamp(1.85rem, 11.5vw, 2.8rem);
+    letter-spacing: clamp(2px, 1.15vw, 6px);
+  }
+}
+
+@media (max-width: 360px) {
+  .preloader-brand {
+    font-size: clamp(1.55rem, 10.8vw, 2.25rem);
+    letter-spacing: 2px;
+  }
+}
