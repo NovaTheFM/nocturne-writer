@@ -269,8 +269,12 @@ async function desktop(page) {
   });
   await query.fill('защищённый пример');
   await query.press('Enter');
-  await page.waitForFunction(async () => !!(await window.nocturneApp.db.getRaw('settings', 'translator-history'))?.protectedStore);
-  const record = await page.evaluate(() => window.nocturneApp.db.getRaw('settings', 'translator-history'));
+  await page.waitForFunction(() => window.nocturneApp.translator.history[0] === 'защищённый пример');
+  const record = await page.evaluate(async () => {
+    const app = window.nocturneApp;
+    await app.translator.writes;
+    return app.db.getRaw('settings', 'translator-history');
+  });
   assert.equal(record.protectedStore, 'settings');
   assert.ok(!JSON.stringify(record).includes('защищённый пример'));
   await saveVariants(page, card(0), 'moon');

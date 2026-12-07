@@ -146,11 +146,13 @@ export class TranslatorPage {
           </div>
         </form>
         <div class="translator-workbench">
-          <section class="translator-results" aria-labelledby="translator-results-title">
+          <section class="knowledge-result-group translator-results" aria-labelledby="translator-results-title">
             <header class="translator-results-header">
-              <h2 id="translator-results-title">Переводы</h2>
-              ${this.app.renderFormSelect('translator-preset', [['', t('Свой набор')], ...presets], '', { id: 'translator-preset', label: t('Набор языков') })}
-              ${action('copy-all', 'Копировать всё', 'copy-alt')}
+              <h2 id="translator-results-title">${icon('globe')} Переводы</h2>
+              <div class="translator-results-tools">
+                <div class="bookmark-status-control">${this.app.renderFormSelect('translator-preset', [['', t('Свой набор')], ...presets], '', { id: 'translator-preset', label: t('Набор языков') })}</div>
+                ${action('copy-all', 'Копировать всё', 'copy-alt')}
+              </div>
             </header>
             <div class="translator-grid">
               ${this.slots.map((_, index) => `
@@ -171,15 +173,14 @@ export class TranslatorPage {
                 </article>`).join('')}
             </div>
           </section>
-          <aside class="translator-glossary" aria-labelledby="translator-glossary-title">
+          <aside class="knowledge-result-group translator-glossary" aria-labelledby="translator-glossary-title">
             <header class="translator-glossary-header">
-              <h2 id="translator-glossary-title">${icon('book-bookmark')} Сохранённые</h2>
-              <span class="translator-glossary-count" data-glossary-count aria-live="polite"></span>
+              <h2 id="translator-glossary-title">${icon('bookmark')} Сохранённые <span data-glossary-count aria-live="polite"></span></h2>
             </header>
-            <div class="translator-language-search" data-glossary-filter>
-              ${icon('search-alt')}
+            <label class="bookmark-search translator-glossary-search" data-glossary-filter>
+              ${icon('search')}
               <input type="search" class="form-control" data-glossary-search aria-label="Найти сохранённый перевод" placeholder="Поиск по словам и переводам">
-            </div>
+            </label>
             <div class="utility-list translator-glossary-list" data-glossary-list></div>
           </aside>
         </div>`;
@@ -420,12 +421,15 @@ export class TranslatorPage {
         : this.glossaryState === 'error' ? t('Не удалось открыть словарь')
           : this.glossary.length ? t('Совпадений нет') : t('Нажмите на закладку рядом с переводом, чтобы сохранить его.');
     const markup = groups.slice(0, this.glossaryLimit).map(group => `
-      <article class="translator-glossary-group" data-surface-key="${escapeHtml(group.source)}">
-        <h3><button type="button" class="translator-glossary-source" data-translate="recall-saved" title="${escapeHtml(t('Перевести снова'))}">${escapeHtml(group.source)}</button></h3>
+      <article class="bookmark-manager-row translator-glossary-group" data-surface-key="${escapeHtml(group.source)}">
+        <h3>
+          <button type="button" class="bookmark-manager-main translator-glossary-source" data-translate="recall-saved" title="${escapeHtml(t('Перевести снова'))}"><span class="bookmark-row-icon"><i class="bx bxs-bookmark" aria-hidden="true"></i></span><span class="bookmark-row-copy"><strong dir="auto">${escapeHtml(group.source)}</strong></span></button>
+        </h3>
         ${group.translations.map(entry => `<div class="translator-glossary-row" data-entry-id="${escapeHtml(entry.id)}" data-surface-key="${escapeHtml(entry.id)}">
-          <div><strong dir="auto">${escapeHtml(entry.text)}</strong><small>${escapeHtml(this.labels.get(entry.language) || entry.language)}${entry.native ? ` · <bdi>${escapeHtml(entry.native)}</bdi>` : ''}</small></div>
-          ${action('copy-saved', 'Копировать перевод', 'copy-alt')}
-          ${action('remove-saved', 'Удалить сохранённый перевод', 'trash')}
+          <div class="bookmark-row-copy"><strong dir="auto">${escapeHtml(entry.text)}</strong><small>${escapeHtml(this.labels.get(entry.language) || entry.language)}${entry.native ? ` · <bdi>${escapeHtml(entry.native)}</bdi>` : ''}</small></div>
+          <div class="bookmark-row-actions">
+            ${action('copy-saved', 'Копировать перевод', 'copy-alt')}${action('remove-saved', 'Удалить сохранённый перевод', 'trash')}
+          </div>
         </div>`).join('')}
       </article>`).join('');
     this.app.updateSurfaceHTML(list, markup
