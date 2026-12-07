@@ -920,6 +920,21 @@ export class NocturneEditorBridge {
     return !viewport || (editor.state.selection.head >= viewport.from && (editor.state.selection.head < viewport.to || viewport.to === editor.state.doc.content.size - 1));
   }
 
+  visiblePaginationCaret(editable, range, viewport) {
+    if (!this.getSettings?.()?.autoPaginate) return null;
+    const view = this.getByElement(editable)?.view;
+    if (!view?.dom.contains(range.startContainer)) return null;
+    const pos = view.posAtDOM(range.startContainer, range.startOffset);
+    if (!paginationPluginKey.getState(view.state)?.pageBreaks.some(item => item.pos === pos)) return null;
+    // A break position belongs to both sheets. Keep the native affinity while it is visible.
+    for (const side of [1, -1]) {
+      const rect = view.coordsAtPos(pos, side);
+      if (rect.top >= viewport.top && rect.bottom <= viewport.bottom
+        && rect.left >= viewport.left && rect.right <= viewport.right) return rect;
+    }
+    return null;
+  }
+
   getByDocId(docId) {
     return [...this.instances.values()].find((instance) => instance.docId === docId)?.editor || null;
   }

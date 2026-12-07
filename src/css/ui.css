@@ -1738,35 +1738,42 @@ body.resizing-workspace .note-card {
 }
 .glow-enabled .page:focus-within .cursor-light { opacity: .52; }
 .custom-caret {
+  display: none;
   position: fixed;
   z-index: 200;
   width: 2px;
-  height: 26px;
+  height: var(--caret-height, var(--font-size-editor, 16px));
   background: var(--accent);
   border-radius: 2px;
   pointer-events: none;
-  box-shadow: 0 0 16px var(--accent-glow);
-  animation: caret-blink var(--caret-speed, 760ms) steps(1) infinite;
+  box-shadow: 0 0 8px var(--accent-glow);
+  opacity: var(--caret-peak-opacity, 1);
+  animation: var(--caret-pulse, caret-blink) var(--caret-speed, 760ms) ease-in-out infinite;
   transition: opacity 120ms ease;
 }
 .custom-caret.block {
-  width: 10px; /* adjusted dynamically in js */
+  --caret-peak-opacity: .6;
+  width: var(--caret-glyph-width, 9px);
   border-radius: 2px;
-  background: var(--accent);
-  opacity: .6;
   mix-blend-mode: difference;
 }
 .custom-caret.underline {
+  width: var(--caret-glyph-width, 9px);
   height: 2px;
   border-radius: 1px;
-  box-shadow: 0 0 10px var(--accent-glow);
-  transform: translateY(calc(var(--font-size-editor) + 4px));
+  transform: translateY(calc(var(--caret-height, var(--font-size-editor, 16px)) - 2px));
 }
-.custom-caret.breath { animation: caret-blink var(--caret-speed, 760ms) steps(1) infinite, caret-breath 1.8s ease-in-out infinite; }
+.custom-caret.breath {
+  animation: var(--caret-pulse, caret-blink) var(--caret-speed, 760ms) ease-in-out infinite, caret-breath 1.8s ease-in-out infinite;
+}
+.custom-caret.steady { --caret-pulse: none; }
 .custom-caret.inactive {
   animation: none !important;
   opacity: 0.55 !important;
   box-shadow: 0 0 6px var(--accent-glow) !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .custom-caret, .custom-caret.breath { animation: none; transition: none; }
 }
 
 

@@ -16665,7 +16665,7 @@ class NocturneWriter {
     }
     
     let activeEditable = document.activeElement?.closest?.('.page-content');
-    let isFocused = !!activeEditable;
+    const isFocused = !!activeEditable;
     if (!activeEditable && sel.rangeCount) {
       const range = sel.getRangeAt(0);
       const containerNode = range.commonAncestorContainer;
@@ -16688,35 +16688,52 @@ class NocturneWriter {
       if (caret.style.display !== 'none') caret.style.display = 'none';
       return;
     }
-    const rect = this.rangeRect(range);
-    if (!rect) return;
-
-    // Check if the caret is within the scroll container's viewport bounds
+    const container = range.startContainer;
+    const fontElement = container.nodeType === Node.ELEMENT_NODE ? container : container.parentElement;
+    const fontSize = Math.max(4, parseFloat(getComputedStyle(fontElement || activeEditable).fontSize) || this.state.settings.fontSize);
+    let rect = this.rangeRect(range);
+    if (rect?.height > fontSize * 2) {
+      rect = Array.from(range.getClientRects()).find(item => item.height > 0 && item.height <= fontSize * 2)
+        || this.caretRectFromContext(range);
+    }
     const scrollContainer = activeEditable.closest('.editor-scroll-area, #workspace-stage, .workspace-pane') || activeEditable;
     const scrollRect = scrollContainer.getBoundingClientRect();
-    
-    // Caret is out of bounds if coordinates are exactly 0,0 (hidden/detached state)
-    // or if the caret is scrolled out of the scroll container's visible bounds.
-    if ((rect.left === 0 && rect.top === 0) ||
-        rect.top < scrollRect.top ||
-        rect.bottom > scrollRect.bottom ||
-        rect.left < scrollRect.left ||
-        rect.right > scrollRect.right) {
+    const visible = item => item && (item.left !== 0 || item.top !== 0)
+      && item.height <= fontSize * 2
+      && item.top >= scrollRect.top && item.bottom <= scrollRect.bottom
+      && item.left >= scrollRect.left && item.right <= scrollRect.right;
+    if (!visible(rect)) {
+      const edge = this.nocturneEditor?.visiblePaginationCaret(activeEditable, range, scrollRect);
+      rect = edge && this.rectLike(edge.left, edge.top, edge.bottom - edge.top);
+    }
+    if (!visible(rect)) {
       if (caret.style.display !== 'none') caret.style.display = 'none';
       return;
     }
 
+    const height = Math.max(4, Math.min(rect.height || fontSize, fontSize));
+    const pixelRatio = window.devicePixelRatio || 1;
+    const left = Math.round(rect.left * pixelRatio) / pixelRatio;
+    const top = Math.round((rect.top + ((rect.height || height) - height) / 2) * pixelRatio) / pixelRatio;
+    // CSSOM rounds fractional coordinates when it serializes the inline styles.
+    const leftChanged = !(Math.abs(parseFloat(caret.style.left) - left) < .01);
+    const topChanged = !(Math.abs(parseFloat(caret.style.top) - top) < .01);
+    const moved = caret.style.display !== 'block' || leftChanged || topChanged || caret.classList.contains('inactive');
     if (caret.style.display !== 'block') caret.style.display = 'block';
 
-    const targetLeft = `${rect.left}px`;
-    const targetTop = `${rect.top}px`;
-    const targetHeight = `${Math.max(4, rect.height || this.state.settings.fontSize * this.state.settings.lineHeight)}px`;
-
-    if (caret.style.left !== targetLeft) caret.style.left = targetLeft;
-    if (caret.style.top !== targetTop) caret.style.top = targetTop;
-    if (caret.style.height !== targetHeight) caret.style.height = targetHeight;
+    if (leftChanged) caret.style.left = `${left}px`;
+    if (topChanged) caret.style.top = `${top}px`;
+    const targetHeight = `${Number(height.toFixed(2))}px`;
+    const glyphWidth = `${Number((fontSize * .55).toFixed(2))}px`;
+    if (caret.style.getPropertyValue('--caret-height') !== targetHeight) caret.style.setProperty('--caret-height', targetHeight);
+    if (caret.style.getPropertyValue('--caret-glyph-width') !== glyphWidth) caret.style.setProperty('--caret-glyph-width', glyphWidth);
 
     caret.classList.toggle('inactive', !isFocused);
+    if (isFocused && moved) {
+      caret.classList.add('steady');
+      clearTimeout(this.caretSteadyTimer);
+      this.caretSteadyTimer = setTimeout(() => caret.classList.remove('steady'), Math.min(400, this.state.settings.caretBlink / 2));
+    }
     this.updateCursorLight(activeEditable);
   }
 

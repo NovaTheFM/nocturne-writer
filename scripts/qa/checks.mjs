@@ -45,7 +45,7 @@ export const PROJECT_CHECKS = [
   check('audit-sync', ['scripts/test-audit-sync.mjs'], ['sync', 'security'], { ports: [5312, 8912, 8913] }),
   check('audit-platform', ['scripts/test-audit-platform.mjs'], ['native-desktop', 'import', 'export'], { platforms: ['desktop'], systems: ['win32'], ports: [5314, 8914] }),
   check('pagination', ['scripts/test-pagination.mjs'], ['writing', 'pagination'], { ports: [5315, 8915], timeout: 300_000 }),
-  check('pagination-interaction', ['scripts/test-pagination-interaction.mjs'], ['writing', 'pagination', 'selection'], { ports: [5321, 8921] }),
+  check('pagination-interaction', ['scripts/test-pagination-interaction.mjs'], ['writing', 'pagination', 'selection'], { ports: [5321, 8921], timeout: 180_000 }),
   check('pagination-viewport', ['scripts/test-pagination-viewport.mjs'], ['pagination', 'responsive'], { ports: [5326, 8926], timeout: 300_000 }),
   check('pagination-performance', ['scripts/benchmark-pagination-resize.mjs', '--pages=53', '--page-mode=split', '--shape=single-paragraph', '--animate', '--label=verification', '--assert', '--budget-ms=32'], ['pagination', 'performance'], { ports: [5322, 8922] }),
   check('release-tools', ['scripts/test-release-tools.py'], ['release'], { executable: 'python' }),

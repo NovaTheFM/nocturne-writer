@@ -165,6 +165,93 @@ async function waitForCaretAtEnd() {
   }, null, { timeout: 5000 });
 }
 
+async function caretEvidence() {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  return page.evaluate(async () => {
+    const app = window.nocturneApp;
+    const { editor, pageShell } = app.nocturneEditor.instances.get('primary');
+    const { configureWritingEngine } = await import('./src/editor/rust-writing-engine.js');
+    const { paginationPluginKey } = await import('./src/editor/pagination-state.js');
+    const settings = app.state.settings;
+    const scroll = pageShell.closest('.editor-scroll-area');
+    scroll.style.scrollBehavior = 'auto';
+    Object.assign(settings, { fontFamily: 'Lora', fontSize: 16, lineHeight: 1.5, caretBreath: true, autoPaginate: true });
+    editor.commands.setContent('<p>The first line stays still.</p><p></p><p>'
+      + 'The next page should keep the writing caret beside the text. '.repeat(100) + '</p>');
+    const element = document.getElementById('custom-caret');
+    const results = {};
+    const dimensions = () => {
+      const rect = element.getBoundingClientRect();
+      return { width: rect.width, height: rect.height, top: rect.top, bottom: rect.bottom, display: getComputedStyle(element).display };
+    };
+    const refresh = () => {
+      app.nocturneEditor.flushVisualPages('primary');
+      app.updateCustomCaret();
+    };
+    try {
+      for (const mode of ['standard', 'rust', 'canvas']) {
+        const rust = mode !== 'standard';
+        Object.assign(settings, { experimentalRustWritingEngine: rust, experimentalCanvasManuscript: mode === 'canvas', caretStyle: 'line' });
+        await configureWritingEngine(rust);
+        app.applySettings();
+        await document.fonts.ready;
+        scroll.scrollTop = 0;
+        editor.commands.setTextSelection(7);
+        editor.view.focus();
+        refresh();
+        const line = dimensions();
+        if (line.width !== 2 || line.height !== 16 || !element.classList.contains('steady')) throw Error(mode + ' line ' + JSON.stringify(line));
+        await new Promise(resolve => setTimeout(resolve, Math.min(400, settings.caretBlink / 2) + 60));
+        const blink = element.getAnimations().find(animation => animation.animationName === 'caret-blink');
+        if (!blink) throw Error(mode + ' has no idle caret pulse');
+        blink.pause();
+        const opacity = [.30, .43, .55, .68, .85].map(phase => {
+          blink.currentTime = settings.caretBlink * phase;
+          return Number(getComputedStyle(element).opacity);
+        });
+        blink.play();
+        if (!(opacity[0] > opacity[1] && opacity[1] > opacity[2]
+          && opacity[2] > opacity[3] && opacity[3] > .2 && opacity[4] > opacity[3])) {
+          throw Error(mode + ' caret does not fade ' + JSON.stringify(opacity));
+        }
+        settings.caretStyle = 'underline';
+        app.applySettings();
+        refresh();
+        const underline = dimensions();
+        if (underline.height !== 2 || underline.width <= line.width || Math.abs(underline.bottom - line.bottom) > .1) {
+          throw Error(mode + ' underline ' + JSON.stringify(underline));
+        }
+        settings.caretStyle = 'block';
+        app.applySettings();
+        refresh();
+        const block = dimensions();
+        if (block.height !== line.height || block.width !== underline.width) throw Error(mode + ' block ' + JSON.stringify(block));
+        settings.caretStyle = 'line';
+        app.applySettings();
+        refresh();
+        const gap = paginationPluginKey.getState(editor.state).pageBreaks[0];
+        if (!gap) throw Error(mode + ' did not produce a page break');
+        editor.commands.setTextSelection(gap.pos);
+        const next = editor.view.coordsAtPos(gap.pos, 1);
+        scroll.scrollTop += next.top - scroll.getBoundingClientRect().top - 85;
+        refresh();
+        const pageEdge = dimensions();
+        const viewport = scroll.getBoundingClientRect();
+        if (pageEdge.height !== line.height || pageEdge.top < viewport.top || pageEdge.bottom > viewport.bottom) {
+          throw Error(mode + ' caret disappeared at the visible page edge ' + JSON.stringify(pageEdge));
+        }
+        results[mode] = { line, opacity, underline, block, pageEdge };
+      }
+      return results;
+    } finally {
+      Object.assign(settings, { experimentalRustWritingEngine: false, experimentalCanvasManuscript: false, caretStyle: 'line' });
+      await configureWritingEngine(false);
+      app.applySettings();
+      refresh();
+    }
+  });
+}
+
 async function operations() {
   await page.evaluate(content => {
     const editor = window.nocturneApp.nocturneEditor.get('primary');
@@ -392,7 +479,8 @@ try {
   const canvas = await canvasEvidence();
   await mode(false);
   assert.equal((await status(page)).enabled, false);
-  results.push({ status: 'PASS', name: 'Opt-in, editing, wrapping, pagination, history and matching pixels', rustSteps: after.applied, layout, inputCommands, history, canvas });
+  const caret = await caretEvidence();
+  results.push({ status: 'PASS', name: 'Opt-in, editing, wrapping, pagination, caret, history and matching pixels', rustSteps: after.applied, layout, inputCommands, history, canvas, caret });
   console.log(`PASS ${native ? 'Electron' : 'browser'}: ${after.applied} Rust edits, identical manuscript screenshots, bookmarks and persisted documents`);
 } catch (error) {
   results.push({ status: 'FAIL', name: 'Writing engine parity', error: error.stack });
