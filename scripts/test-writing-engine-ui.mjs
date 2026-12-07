@@ -1,0 +1,186 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { _electron, chromium } from 'playwright';
+import { chooseDefaultInterfaceLanguage } from './qa/first-run-language.mjs';
+
+const native = process.argv.includes('--electron');
+const output = resolve(process.env.NOCTURNE_QA_OUTPUT || 'release/qa/writing-engine-ui');
+const url = 'http://localhost:5363';
+const results = [];
+await mkdir(output, { recursive: true });
+let server, browser, electron, page;
+
+const status = page => page.evaluate(async () => {
+  const { writingEngineStatus } = await import('./src/editor/rust-writing-engine.js');
+  return writingEngineStatus();
+});
+
+async function mode(enabled) {
+  await page.evaluate(() => window.nocturneApp.openSettingsTab('editor'));
+  const toggle = page.locator('#settings-overlay [data-setting="experimentalRustWritingEngine"]');
+  assert.equal(await toggle.getAttribute('aria-checked'), String(!enabled));
+  await toggle.click();
+  await page.waitForFunction(async expected => {
+    const { writingEngineStatus } = await import('./src/editor/rust-writing-engine.js');
+    return writingEngineStatus().enabled === expected
+      && (await window.nocturneApp.db.get('settings', 'app')).value.experimentalRustWritingEngine === expected;
+  }, enabled);
+  await page.locator('[data-action="close-settings"]').click();
+}
+
+const docContent = {
+  type: 'doc',
+  content: [
+    { type: 'heading', attrs: { level: 2, blockId: 'heading' }, content: [{ type: 'text', text: 'Ніч над містом' }] },
+    { type: 'paragraph', attrs: { blockId: 'body' }, content: [{ type: 'text', text: 'Луна 🌙 светит.' }] },
+    { type: 'paragraph', attrs: { blockId: 'notes' }, content: [{ type: 'text', text: 'Последний абзац.' }] },
+  ],
+};
+
+async function operations() {
+  await page.evaluate(content => {
+    const editor = window.nocturneApp.nocturneEditor.get('primary');
+    editor.commands.setContent(content);
+    editor.commands.focus('end');
+  }, docContent);
+  await page.locator('.page-content-prosemirror[data-pane-id="primary"]').focus();
+  await page.keyboard.insertText(' Élan.');
+  await page.keyboard.press('Enter');
+  await page.keyboard.insertText('Новый абзац 🧩');
+  await page.waitForFunction(() => window.nocturneApp.nocturneEditor.get('primary').getText().includes('Новый абзац 🧩'));
+  const state = await page.evaluate(async () => {
+    const app = window.nocturneApp;
+    const editor = app.nocturneEditor.get('primary');
+    const { closeHistory } = await import('./src/vendor/tiptap/nocturne-tiptap.bundle.js');
+    const end = editor.state.doc.content.size - 1;
+    editor.view.dispatch(closeHistory(editor.state.tr).setMeta('addToHistory', false));
+    editor.commands.setTextSelection({ from: end - 'Новый абзац 🧩'.length, to: end });
+    if (!editor.commands.toggleBold()) throw Error('Bold command failed');
+    const formatted = editor.getHTML();
+    if (!editor.commands.undo()) throw Error('Undo failed');
+    const undone = editor.getHTML();
+    if (!editor.commands.redo()) throw Error('Redo failed');
+    editor.commands.setTextSelection(end);
+    editor.view.dom.blur();
+    await document.fonts.ready;
+    const doc = structuredClone(editor.getJSON());
+    const ids = new Set(doc.content.map(node => node.attrs?.blockId));
+    if (ids.has(null) || ids.has(undefined) || ids.size !== doc.content.length) throw Error('Block IDs are missing or duplicated');
+    for (const node of doc.content) delete node.attrs.blockId;
+    const normalizedHtml = value => value.replace(/ data-block-id="[^"]*"/g, '');
+    const style = getComputedStyle(editor.view.dom);
+    return {
+      doc, formatted: normalizedHtml(formatted), undone: normalizedHtml(undone),
+      html: normalizedHtml(editor.getHTML()), selection: editor.state.selection.toJSON(),
+      appearance: [style.fontFamily, style.fontSize, style.lineHeight, style.color],
+    };
+  });
+  assert.match(state.formatted, /<strong>Новый абзац 🧩<\/strong>/u);
+  assert.doesNotMatch(state.undone, /<strong>/);
+  return state;
+}
+
+try {
+  if (native) {
+    const env = { ...process.env, NOCTURNE_TEST_PROFILE: await mkdtemp(resolve(output, 'profile-')) };
+    delete env.NOCTURNE_DEV_URL;
+    delete env.ELECTRON_DEV_URL;
+    delete env.ELECTRON_RUN_AS_NODE;
+    electron = await _electron.launch({ args: ['electron/main.cjs'], executablePath: resolve('node_modules/electron/dist/electron.exe'), env });
+    page = await electron.firstWindow();
+    await electron.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].maximize());
+  } else {
+    server = spawn(process.execPath, ['server.mjs'], { env: { ...process.env, PORT: '5363' }, windowsHide: true, stdio: 'ignore' });
+    for (let attempt = 0; ; attempt++) {
+      try { if ((await fetch(url)).ok) break; } catch {}
+      if (attempt >= 60) throw new Error('Development server did not start');
+      await delay(100);
+    }
+    browser = await chromium.launch();
+    page = await browser.newPage({ viewport: { width: 1440, height: 960 }, reducedMotion: 'reduce' });
+  }
+
+  const assets = [];
+  page.on('request', request => { if (request.url().includes('writing-engine.wasm.mjs')) assets.push(request.url()); });
+  if (!native) await page.goto(url);
+  await chooseDefaultInterfaceLanguage(page);
+  await page.waitForFunction(() => window.nocturneApp.startupInteractionReady);
+  if (native) await page.locator('#whats-new-overlay [data-action="close-whats-new"]').click();
+  assert.equal((await status(page)).enabled, false);
+  assert.equal(assets.length, 0);
+  const docId = await page.evaluate(async () => {
+    const app = window.nocturneApp;
+    Object.assign(app.state.settings, { automaticBackups: false, autoPaginate: false, writerSyntax: false });
+    await app.createDoc(app.defaultFolderId(), 'Writing engine parity', '');
+    window.__writingEngineEditor = app.nocturneEditor.get('primary');
+    return app.getFocusedDoc().id;
+  });
+
+  const baseline = await operations();
+  const manuscript = page.locator('.page-content-prosemirror[data-pane-id="primary"]');
+  const baselineImage = await manuscript.screenshot({ animations: 'disabled', caret: 'hide', path: resolve(output, 'standard.png') });
+  await mode(true);
+  const candidate = await operations();
+  const rustImage = await manuscript.screenshot({ animations: 'disabled', caret: 'hide', path: resolve(output, 'rust.png') });
+  assert.deepEqual(candidate, baseline);
+  assert.ok(rustImage.equals(baselineImage), 'Manuscript screenshots differ');
+  const after = await status(page);
+  assert.ok(after.applied >= 7, JSON.stringify(after));
+  assert.equal(after.fallbacks, 0);
+
+  const bookmark = await page.evaluate(async () => {
+    const editor = window.nocturneApp.nocturneEditor.get('primary');
+    const { anchorAt, editorIndex, makeBookmark } = await import('./src/features/bookmark-model.js');
+    const { bookmarkPluginKey, bookmarkTransaction } = await import('./src/editor/bookmark-plugin.js');
+    const { closeHistory } = await import('./src/vendor/tiptap/nocturne-tiptap.bundle.js');
+    const { doc } = editor.state;
+    const start = doc.content.size - doc.lastChild.nodeSize + 1;
+    const anchor = anchorAt(editorIndex(doc), start + 1, start + 4, 'range', (from, to) => doc.textBetween(from, to));
+    editor.view.dispatch(bookmarkTransaction(editor, [makeBookmark(anchor)]));
+    editor.view.dispatch(closeHistory(editor.state.tr).insertText('X', start));
+    const shifted = bookmarkPluginKey.getState(editor.state)[0].parts[0].anchor.from;
+    return { from: anchor.from, shifted };
+  });
+  assert.equal(bookmark.shifted, bookmark.from + 1);
+  await mode(false);
+  const undoneAndRedone = await page.evaluate(async () => {
+    const editor = window.nocturneApp.nocturneEditor.get('primary');
+    const { bookmarkPluginKey } = await import('./src/editor/bookmark-plugin.js');
+    const position = () => bookmarkPluginKey.getState(editor.state)[0].parts[0].anchor.from;
+    if (!editor.commands.undo()) throw Error('Undo after disabling Rust failed');
+    const undone = position();
+    if (!editor.commands.redo()) throw Error('Redo after disabling Rust failed');
+    return [undone, position()];
+  });
+  assert.deepEqual(undoneAndRedone, [bookmark.from, bookmark.shifted]);
+  await mode(true);
+
+  const saved = await page.evaluate(async () => {
+    const app = window.nocturneApp;
+    if (app.nocturneEditor.get('primary') !== window.__writingEngineEditor) throw Error('Switch replaced the open editor');
+    const id = app.getFocusedDoc().id;
+    await app.saveDocById(id, { silent: true });
+    return app.getFocusedDoc().pmJson;
+  });
+  await page.reload();
+  await page.waitForFunction(() => window.nocturneApp?.startupInteractionReady);
+  assert.equal((await status(page)).enabled, true);
+  const reopened = await page.evaluate(async id => (await window.nocturneApp.db.get('docs', id)).pmJson, docId);
+  assert.deepEqual(reopened, saved);
+  await mode(false);
+  assert.equal((await status(page)).enabled, false);
+  results.push({ status: 'PASS', name: 'Opt-in, live editing, bookmarks, matching pixels, restart and rollback', rustSteps: after.applied });
+  console.log(`PASS ${native ? 'Electron' : 'browser'}: ${after.applied} Rust edits, identical manuscript screenshots, bookmarks and persisted documents`);
+} catch (error) {
+  results.push({ status: 'FAIL', name: 'Writing engine parity', error: error.stack });
+  await page?.screenshot({ path: resolve(output, 'failure.png') }).catch(() => {});
+  throw error;
+} finally {
+  await browser?.close();
+  await electron?.close();
+  server?.kill();
+  await writeFile(resolve(output, 'results.json'), JSON.stringify(results, null, 2));
+}

@@ -7,5 +7,5 @@ export { default as HorizontalRule } from '@tiptap/extension-horizontal-rule';
 export { Plugin, PluginKey, TextSelection } from 'prosemirror-state';
 export { Decoration, DecorationSet } from 'prosemirror-view';
 export { closeHistory } from 'prosemirror-history';
-export { Step, StepResult, StepMap } from 'prosemirror-transform';
-export { DOMSerializer } from 'prosemirror-model';
+export { Step, StepResult, StepMap, Transform } from 'prosemirror-transform';
+export { DOMSerializer, Fragment } from 'prosemirror-model';

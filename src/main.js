@@ -52,6 +52,7 @@ import { BookmarkController } from './features/bookmark-controller.js';
 import { KnowledgeWorkspaceController } from './features/knowledge-workspace/controller.js';
 import { bookmarkDefaults, cloneBookmarks, normalizeBookmarks, textIndex, jsonEditorIndex, mapBookmarksBetweenBlocks } from './features/bookmark-model.js';
 import { NocturneEditorBridge } from './editor/nocturne-editor.js';
+import { configureWritingEngine } from './editor/rust-writing-engine.js';
 import { closeHistory } from './vendor/tiptap/nocturne-tiptap.bundle.js';
 import { legacyAstToHtml, plainTextFromTiptapJson, textToLegacyAst } from './editor/document-adapter.js';
 import { aiIcon, iconSvg } from './ui/icons.js';
@@ -444,6 +445,7 @@ class NocturneWriter {
     this.renderShell();
     this.initElectronTitlebar();
     this.showStorageWarnings();
+    await this.syncRustWritingEngine();
     this.applySettings();
     this.setStartupProgress(90);
     this.renderAll();
@@ -553,6 +555,7 @@ class NocturneWriter {
   validateSettings(raw = {}) {
     const source = isPlainObject(raw) ? raw : {};
     const merged = { ...defaultSettings, ...source };
+    merged.experimentalRustWritingEngine = source.experimentalRustWritingEngine === true;
     if (this.isMobileLayout()) {
       if (!Object.hasOwn(source, 'fontSize')) merged.fontSize = 18;
       if (!Object.hasOwn(source, 'lineHeight')) merged.lineHeight = 1.7;
@@ -20607,6 +20610,7 @@ class NocturneWriter {
         </div>`,
       editor: ui`
         <div class="tab-content active">
+          ${row(t('Правки на Rust · эксперимент'), t('Включает модель правок на WebAssembly. Можно отключить прямо во время работы.'), ui`<button type="button" class="toggle ${s.experimentalRustWritingEngine ? 'on' : ''}" data-setting="experimentalRustWritingEngine" data-kind="toggle" role="switch" aria-label="${t('Правки на Rust · эксперимент')}" aria-checked="${s.experimentalRustWritingEngine}"></button>`)}
           ${row(t('Шрифт интерфейса'), t('Меняет шрифт меню, панелей и заметок. Рукопись использует свой шрифт.'), select('uiFontFamily', this.fontOptions(true)))}
           ${row(t('Шрифт рукописи'), t('Меняет семейство шрифта только в рабочей рукописи, не в интерфейсе.'), select('fontFamily', this.fontOptions()))}
           <div class="setting-row">
@@ -21977,8 +21981,24 @@ class NocturneWriter {
     styleEl.textContent = css;
   }
 
+  async syncRustWritingEngine() {
+    const enabled = this.state.settings.experimentalRustWritingEngine;
+    if ((this.rustWritingEnginePreference ?? false) === enabled) return;
+    this.rustWritingEnginePreference = enabled;
+    if (await configureWritingEngine(enabled)) return;
+    if (!this.state.settings.experimentalRustWritingEngine) return;
+    this.rustWritingEnginePreference = false;
+    this.state.settings.experimentalRustWritingEngine = false;
+    const control = this.settingsSurfaceRoot().querySelector('[data-setting="experimentalRustWritingEngine"]');
+    control?.classList.remove('on', 'active');
+    control?.setAttribute('aria-checked', 'false');
+    this.toast(t('Модуль правок на Rust не загрузился.'));
+    await this.persistSettings();
+  }
+
   applySettings() {
     const s = this.state.settings;
+    this.syncRustWritingEngine().catch(error => this.toast(error.message));
     const root = document.documentElement;
     root.dataset.cardView = s.cardView === 'list' ? 'list' : 'grid';
     const rgb = hexToRgb(s.accent);

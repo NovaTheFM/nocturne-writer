@@ -7,6 +7,9 @@ const scenarioReports = {
 const check = (id, args, areas, options = {}) => ({ id, args, areas, platforms: shared, executable: process.execPath, timeout: 120_000, modes: ['full'], ports: [], scenarioReport:scenarioReports[id], ...options });
 
 export const PROJECT_CHECKS = [
+  check('writing-engine-model', ['--test', 'scripts/test-writing-engine-model.mjs'], ['writing', 'keyboard']),
+  check('writing-engine-browser', ['scripts/test-writing-engine-ui.mjs'], ['settings', 'writing', 'database', 'visual'], { ports: [5363], ownScenarioReport: 'results.json' }),
+  check('writing-engine-electron', ['scripts/test-writing-engine-ui.mjs', '--electron'], ['native-desktop', 'settings', 'writing', 'database', 'visual'], { platforms: ['desktop'], systems: ['win32'], ownScenarioReport: 'results.json' }),
   check('translator-model', ['--test', 'scripts/test-translator-model.mjs'], ['source', 'offline'], { modes: ['smoke', 'full'] }),
   check('translator-page', ['scripts/test-translator-page.mjs'], ['navigation', 'responsive', 'keyboard', 'motion', 'database', 'security', 'visual'], { ports: [5362], ownScenarioReport: 'results.json', modes: ['smoke', 'full'] }),
   check('translator-electron', ['scripts/test-translator-page.mjs', '--electron'], ['native-desktop', 'navigation', 'visual'], { platforms: ['desktop'], systems: ['win32'], ownScenarioReport: 'results.json', modes: ['smoke', 'full'] }),

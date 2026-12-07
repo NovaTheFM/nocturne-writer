@@ -34,6 +34,7 @@ export const defaultSettings = {
   baselineGrid: false,
   readability: false,
   typewriterMode: false,
+  experimentalRustWritingEngine: false,
   strictSpellcheck: true,
   smartDictionary: false,
   smartDictionaryMode: 'local',
