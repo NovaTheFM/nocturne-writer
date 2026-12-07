@@ -3,6 +3,7 @@
 
   const canvas = document.querySelector('canvas');
   const fallback = document.querySelector('.fallback');
+  const statusLabel = document.querySelector('.loading-status');
   const replay = document.querySelector('button');
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const context = canvas.getContext('2d', { alpha: true });
@@ -185,6 +186,9 @@
   const returnStart = lastStroke.end + .28;
   const returnEnd = returnStart + 1.36;
   const duration = returnEnd + .65;
+  const statusStart = 1.12;
+  const statusTextStart = 2.61;
+  const statusReady = 3.50;
   const moonStart = lastStroke.end + .26;
   const moonRevealTime = .91;
   const moonReady = moonStart + moonRevealTime;
@@ -569,6 +573,98 @@
     context.restore();
   }
 
+  function statusTargets(pixels, width, height) {
+    const points = [];
+    const cell = 4;
+    for (let y = 0; y < height; y += cell) {
+      for (let x = 0; x < width; x += cell) {
+        let best = 0;
+        let targetX = x;
+        let targetY = y;
+        for (let row = y; row < Math.min(y + cell, height); row++) {
+          for (let column = x; column < Math.min(x + cell, width); column++) {
+            const alpha = pixels[(row * width + column) * 4 + 3];
+            const score = alpha - Math.hypot(column - x - 1.5, row - y - 1.5) * 12;
+            if (score <= best) continue;
+            best = score;
+            targetX = column;
+            targetY = row;
+          }
+        }
+        if (best > 112) points.push([targetX + .5, targetY + .5]);
+      }
+    }
+    return points;
+  }
+
+  function prepareStatus() {
+    const mask = document.createElement('canvas');
+    const sketch = mask.getContext('2d', { willReadFrequently: true });
+    if (!sketch) return null;
+
+    const label = statusLabel.textContent.trim();
+    const bounds = statusLabel.getBoundingClientRect();
+    const style = getComputedStyle(statusLabel);
+    const font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    const density = 2;
+    sketch.font = font;
+    mask.width = Math.ceil((sketch.measureText(label).width + 8) * density);
+    mask.height = Math.ceil((bounds.height + 8) * density);
+    sketch.scale(density, density);
+    sketch.font = font;
+    sketch.textAlign = 'center';
+    sketch.textBaseline = 'middle';
+    sketch.fillText(label, mask.width / (2 * density), mask.height / (2 * density));
+
+    const { data } = sketch.getImageData(0, 0, mask.width, mask.height);
+    const dots = statusTargets(data, mask.width, mask.height).map(([x, y], index) => ({
+      x: (x - mask.width / 2) / density,
+      y: (y - mask.height / 2) / density,
+      start: statusStart + x / mask.width * .44 + variation(index, 20) * .38,
+      span: .88 + variation(index, 21) * .43,
+      drift: (variation(index, 22) - .5) * 64,
+      lift: 8 + variation(index, 23) * 25,
+      curve: (variation(index, 24) - .5) * 12,
+      radius: .36 + variation(index, 25) * .53,
+      brightness: .47 + variation(index, 26) * .43,
+    }));
+    const color = style.getPropertyValue('--status-ink').trim();
+    return { label, font, color, dots, x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 };
+  }
+
+  function paintStatus(time) {
+    if (!statusLayout || time <= statusStart) return;
+    const { label, font, color, dots, x, y } = statusLayout;
+    const solid = smooth(phase(time, statusTextStart, statusReady));
+    context.save();
+    context.translate(x, y);
+    if (solid < 1) {
+      context.fillStyle = '#d8bdff';
+      for (const dot of dots) {
+        const age = time - dot.start;
+        if (age <= 0) continue;
+        const progress = clamp(age / dot.span);
+        const scatter = 1 - smooth(progress);
+        const arc = Math.sin(Math.PI * progress);
+        const appear = smooth(clamp(age / .22));
+        context.globalAlpha = dot.brightness * appear * (1 - solid);
+        context.beginPath();
+        context.arc(dot.x + dot.drift * scatter + dot.curve * arc,
+          dot.y + dot.lift * scatter - 2.3 * arc, dot.radius * lerp(.84, 1, progress), 0, Math.PI * 2);
+        context.fill();
+      }
+    }
+    if (solid > 0) {
+      context.globalAlpha = solid;
+      context.fillStyle = color;
+      context.font = font;
+      context.textAlign = 'center';
+      context.textBaseline = 'middle';
+      context.fillText(label, 0, 0);
+    }
+    context.restore();
+  }
+
   function paintAtmosphere({ width, wordY }) {
     const middleX = width * .50;
     const middleY = wordY - 49;
@@ -852,6 +948,7 @@
   let viewHeight = 1;
   let pixelRatio = 1;
   let stage;
+  let statusLayout;
   let started = null;
   let frameId = 0;
   let playhead = 0;
@@ -875,6 +972,8 @@
     paintDip(stage, time);
     paintQuill(stage, pen);
     paintNearLip(stage);
+    context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+    paintStatus(time);
   }
 
   function resize() {
@@ -884,6 +983,8 @@
     canvas.width = Math.max(1, Math.round(viewWidth * pixelRatio));
     canvas.height = Math.max(1, Math.round(viewHeight * pixelRatio));
     stage = stageSize(viewWidth, viewHeight);
+    statusLayout = prepareStatus();
+    statusLabel.classList.toggle('painted', Boolean(statusLayout));
     paint(playhead);
   }
 

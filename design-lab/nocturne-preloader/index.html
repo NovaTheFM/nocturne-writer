@@ -15,6 +15,7 @@
     body { margin: 0; }
 
     main {
+      --controls-bottom: max(26px, env(safe-area-inset-bottom, 0px) + 12px, min(6svh, 56px));
       position: fixed;
       inset: 0;
       display: grid;
@@ -30,9 +31,23 @@
     .fallback { position: absolute; margin: 0; color: #eaeaea; font: italic clamp(52px, 11vw, 120px)/1.15 Georgia, serif; }
     .sr-only { width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
+    .loading-status {
+      --status-ink: #c5b8d4;
+      position: absolute;
+      bottom: calc(var(--controls-bottom) + 59px);
+      margin: 0;
+      color: var(--status-ink);
+      font: 500 clamp(13px, 1.5vw, 15px)/1.45 system-ui, sans-serif;
+      text-align: center;
+      white-space: nowrap;
+      pointer-events: none;
+    }
+
+    .loading-status.painted { color: transparent; }
+
     button {
       position: absolute;
-      bottom: max(26px, env(safe-area-inset-bottom, 0px) + 12px, min(6svh, 56px));
+      bottom: var(--controls-bottom);
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -65,6 +80,7 @@
   <main aria-label="Nocturne">
     <h1 class="fallback">Nocturne</h1>
     <canvas aria-hidden="true" hidden></canvas>
+    <p class="loading-status" role="status">Готовим ваше рабочее место…</p>
     <button type="button" hidden><span aria-hidden="true">↻</span>Повторить</button>
   </main>
 </body>
