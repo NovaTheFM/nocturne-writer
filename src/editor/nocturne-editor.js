@@ -7,6 +7,7 @@ import { beginVisualResize, calculateVisualPages, disposeVisualPagination, sched
 import { NocturneWriterAnalysis, writerAnalysisKey } from './writer-analysis.js';
 import { paginationPluginKey } from './pagination-state.js';
 import { writingLayout, writingSmartInput } from './rust-writing-engine.js';
+import { canvasManuscriptAvailable, refreshCanvasManuscript, suspendCanvasManuscript, scheduleCanvasManuscript, syncCanvasTextOverlays } from './canvas-manuscript.js';
 import { revealViewportSelection, viewportPaginationActive } from './viewport-pagination.js';
 import { normalizeTypoToken } from '../core/typos.js';
 import { uid, buildSummary, buildSummaryFromText } from '../core/utils.js';
@@ -691,6 +692,10 @@ export class NocturneEditorBridge {
             this.onFocus?.(paneId);
             return false;
           },
+          compositionstart: view => {
+            suspendCanvasManuscript(view);
+            return false;
+          },
           compositionend: () => {
             this.scheduleVisualPages(paneId);
             return false;
@@ -702,6 +707,7 @@ export class NocturneEditorBridge {
         if (transaction && !transaction.docChanged) {
           return;
         }
+        suspendCanvasManuscript(updatedEditor.view);
         doc._needsModelSync = true;
         this.onChange?.({ paneId, doc, transaction });
         this.scheduleVisualPages(paneId);
@@ -715,6 +721,8 @@ export class NocturneEditorBridge {
       onSelectionUpdate: ({ editor: selectionEditor }) => {
         const instance = [...this.instances.values()].find((inst) => inst.editor === selectionEditor);
         if (instance) {
+          if (selectionEditor.state.selection.empty) scheduleCanvasManuscript(selectionEditor.view);
+          else suspendCanvasManuscript(selectionEditor.view);
           updateActivePageHighlight(selectionEditor, instance.pageShell);
           const settings = this.getSettings?.() || {};
           if (settings.typewriterMode) {
@@ -775,6 +783,10 @@ export class NocturneEditorBridge {
       editor.view.dispatch(editor.state.tr.setMeta(writerAnalysisKey, true).setMeta('addToHistory', false));
       this.scheduleVisualPages(paneId);
     }
+  }
+
+  updateCanvasTextOverlays() {
+    for (const { editor } of this.instances.values()) syncCanvasTextOverlays(editor.view);
   }
 
   syncDocFromEditorByDocId(docId) {
@@ -882,6 +894,7 @@ export class NocturneEditorBridge {
     if (!instance) return;
     cancelAnimationFrame(this.visualPageRaf.get(paneId));
     this.visualPageRaf.delete(paneId);
+    refreshCanvasManuscript(instance.editor.view, instance.pageShell, false);
     disposeVisualPagination(instance.editor);
     instance.pageShell.closest('.editor-scroll-area')?.removeEventListener('scroll', instance.onResizeScroll);
     instance.resizeObserver?.disconnect();
@@ -969,7 +982,11 @@ export class NocturneEditorBridge {
     if (!instance) return;
     cancelAnimationFrame(this.visualPageRaf.get(paneId)); this.visualPageRaf.delete(paneId);
     if (instance.editor.isDestroyed || instance.editor.view.composing) return;
-    calculateVisualPages({ editor: instance.editor, pageShell: instance.pageShell, overlay: instance.overlay, flexible: !this.getSettings?.()?.autoPaginate, motion: this.motion });
+    const settings = this.getSettings?.() || {};
+    const canvas = settings.experimentalRustWritingEngine && settings.experimentalCanvasManuscript
+      && !!writingLayout() && canvasManuscriptAvailable(instance.editor.view);
+    calculateVisualPages({ editor: instance.editor, pageShell: instance.pageShell, overlay: instance.overlay, flexible: !settings.autoPaginate, motion: this.motion, canvas });
+    refreshCanvasManuscript(instance.editor.view, instance.pageShell, canvas);
     this.onVisualPagesCalculated?.({ paneId, editor: instance.editor });
   }
 

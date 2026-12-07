@@ -13,6 +13,7 @@ export const PROJECT_CHECKS = [
   check('writing-engine-performance', ['scripts/benchmark-writing-engine.mjs'], ['writing', 'pagination', 'performance'], { modes: [], ports: [5368], ownScenarioReport: 'results.json', timeout: 180_000 }),
   check('writing-engine-performance-diverse', ['scripts/benchmark-writing-engine.mjs', '--diverse'], ['writing', 'pagination', 'performance'], { modes: [], ports: [5368], ownScenarioReport: 'results.json', timeout: 180_000 }),
   check('writing-engine-performance-fresh', ['scripts/benchmark-writing-engine.mjs', '--diverse', '--fresh-widths'], ['writing', 'pagination', 'performance'], { modes: [], ports: [5368], ownScenarioReport: 'results.json', timeout: 180_000 }),
+  check('writing-engine-canvas-performance', ['scripts/benchmark-writing-engine.mjs', '--canvas', '--diverse', '--fresh-widths'], ['writing', 'pagination', 'performance'], { modes: [], ports: [5368], ownScenarioReport: 'results.json', timeout: 180_000 }),
   check('translator-model', ['--test', 'scripts/test-translator-model.mjs'], ['source', 'offline'], { modes: ['smoke', 'full'] }),
   check('translator-page', ['scripts/test-translator-page.mjs'], ['navigation', 'responsive', 'keyboard', 'motion', 'database', 'security', 'visual'], { ports: [5362], ownScenarioReport: 'results.json', modes: ['smoke', 'full'] }),
   check('translator-electron', ['scripts/test-translator-page.mjs', '--electron'], ['native-desktop', 'navigation', 'visual'], { platforms: ['desktop'], systems: ['win32'], ownScenarioReport: 'results.json', modes: ['smoke', 'full'] }),

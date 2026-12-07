@@ -35,6 +35,7 @@ export const defaultSettings = {
   readability: false,
   typewriterMode: false,
   experimentalRustWritingEngine: false,
+  experimentalCanvasManuscript: false,
   strictSpellcheck: true,
   smartDictionary: false,
   smartDictionaryMode: 'local',

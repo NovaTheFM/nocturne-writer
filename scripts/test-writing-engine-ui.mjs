@@ -31,6 +31,121 @@ async function mode(enabled) {
   await page.locator('[data-action="close-settings"]').click();
 }
 
+async function canvasMode(enabled) {
+  await page.evaluate(() => window.nocturneApp.openSettingsTab('editor'));
+  const toggle = page.locator('#settings-overlay [data-setting="experimentalCanvasManuscript"]');
+  assert.equal(await toggle.getAttribute('aria-checked'), String(!enabled));
+  await toggle.click();
+  await page.waitForFunction(async expected =>
+    (await window.nocturneApp.db.get('settings', 'app')).value.experimentalCanvasManuscript === expected, enabled);
+  await page.locator('[data-action="close-settings"]').click();
+}
+
+async function canvasEvidence() {
+  const text = 'Nocturne renders the manuscript with a smooth page layout. Русский и український текст. ';
+  await page.evaluate(async text => {
+    const app = window.nocturneApp;
+    Object.assign(app.state.settings, { autoPaginate: true, writerSyntax: false, readability: false });
+    app.applySettings();
+    await app.createDoc(app.defaultFolderId(), 'Canvas manuscript', '');
+    const { editor, pageShell } = app.nocturneEditor.instances.get('primary');
+    editor.commands.setContent(`<p>${text.repeat(4).trim()}</p><p style="text-align: justify">${text.repeat(5)}</p>`
+      + `<p>${text.repeat(3).trim()}</p>`.repeat(26));
+    editor.view.dom.blur();
+    pageShell.closest('.editor-scroll-area').scrollTop = 0;
+    await document.fonts.ready;
+    app.nocturneEditor.flushVisualPages('primary');
+  }, text);
+  const manuscript = page.locator('.page-content-prosemirror[data-pane-id="primary"]');
+  const paragraph = manuscript.locator(':scope > p').first();
+  const canvas = page.locator('.visual-page-shell[data-pane-id="primary"] > .canvas-manuscript');
+  const shot = name => paragraph.screenshot({ animations: 'disabled', caret: 'hide', path: resolve(output, `canvas-${name}.png`) });
+  const before = await shot('dom');
+  await canvasMode(true);
+  await canvas.waitFor({ state: 'visible' });
+  const after = await shot('ink');
+  await canvas.evaluate(element => { element.style.visibility = 'hidden'; });
+  const empty = await shot('suppressed');
+  await canvas.evaluate(element => { element.style.removeProperty('visibility'); });
+  const pixels = await page.evaluate(async images => {
+    const rasters = await Promise.all(images.map(async image => {
+      const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(image), value => value.charCodeAt(0))]));
+      const tile = document.createElement('canvas');
+      tile.width = bitmap.width; tile.height = bitmap.height;
+      const ctx = tile.getContext('2d');
+      ctx.drawImage(bitmap, 0, 0);
+      return { width: tile.width, height: tile.height, rgba: ctx.getImageData(0, 0, tile.width, tile.height).data };
+    }));
+    const [dom, canvas, empty] = rasters;
+    if (rasters.some(item => item.width !== dom.width || item.height !== dom.height)) throw Error('Canvas changed the paragraph dimensions');
+    let original = 0, painted = 0, delta = 0;
+    const luminance = (rgba, index) => .2126 * rgba[index] + .7152 * rgba[index + 1] + .0722 * rgba[index + 2];
+    for (let index = 0; index < dom.rgba.length; index += 4) {
+      const background = luminance(empty.rgba, index);
+      const baseline = luminance(dom.rgba, index);
+      const raster = luminance(canvas.rgba, index);
+      original += Math.abs(baseline - background);
+      painted += Math.abs(raster - background);
+      delta += Math.abs(baseline - raster);
+    }
+    return { original, painted, relativeDifference: delta / Math.max(original, 1) };
+  }, [before, after, empty].map(image => image.toString('base64')));
+  assert.ok(pixels.original > 5000 && pixels.painted > 5000, JSON.stringify(pixels));
+  assert.ok(pixels.relativeDifference < .2, JSON.stringify(pixels));
+
+  await page.evaluate(() => {
+    const app = window.nocturneApp;
+    app.state.settings.readability = true;
+    app.updateReadabilityHighlights();
+  });
+  await canvas.waitFor({ state: 'hidden' });
+  await page.evaluate(() => {
+    const app = window.nocturneApp;
+    app.state.settings.readability = false;
+    app.updateReadabilityHighlights();
+  });
+  await canvas.waitFor({ state: 'visible' });
+
+  await page.evaluate(() => {
+    const view = window.nocturneApp.nocturneEditor.get('primary').view;
+    view.dom.closest('.editor-scroll-area').scrollTop = view.dom.closest('.editor-scroll-area').scrollHeight;
+  });
+  await page.waitForFunction(() => {
+    const ranges = CSS.highlights.get('nocturne-canvas-ink');
+    const editor = window.nocturneApp.nocturneEditor.get('primary');
+    return ranges?.size && [...ranges].some(range => editor.view.dom.lastElementChild.contains(range.startContainer));
+  });
+  const scrollChange = await page.evaluate(() => {
+    const bridge = window.nocturneApp.nocturneEditor;
+    const scroll = bridge.get('primary').view.dom.closest('.editor-scroll-area');
+    const before = scroll.scrollTop;
+    bridge.flushVisualPages('primary');
+    return { before, after: scroll.scrollTop };
+  });
+  assert.ok(scrollChange.before > 0 && Math.abs(scrollChange.before - scrollChange.after) <= 1, JSON.stringify(scrollChange));
+  await page.evaluate(() => {
+    const editor = window.nocturneApp.nocturneEditor.get('primary');
+    editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+    editor.view.focus();
+  });
+  await waitForCaretAtEnd();
+  await page.keyboard.insertText(' Новый текст.');
+  await page.waitForFunction(() => window.nocturneApp.nocturneEditor.get('primary').getText().endsWith(' Новый текст.'));
+  await canvas.waitFor({ state: 'visible' });
+  await page.keyboard.press('Shift+ArrowLeft');
+  await canvas.waitFor({ state: 'hidden' });
+  await page.keyboard.press('ArrowRight');
+  await canvas.waitFor({ state: 'visible' });
+  assert.equal(await page.evaluate(() => {
+    const { editor } = window.nocturneApp.nocturneEditor.instances.get('primary');
+    return editor.commands.undo() && !editor.getText().endsWith(' Новый текст.')
+      && editor.commands.redo() && editor.getText().endsWith(' Новый текст.');
+  }), true);
+  await canvasMode(false);
+  await canvas.waitFor({ state: 'detached' });
+  return pixels;
+}
+
 const docContent = {
   type: 'doc',
   content: [
@@ -274,9 +389,10 @@ try {
   assert.equal((await status(page)).enabled, true);
   const reopened = await page.evaluate(async id => (await window.nocturneApp.db.get('docs', id)).pmJson, docId);
   assert.deepEqual(reopened, saved);
+  const canvas = await canvasEvidence();
   await mode(false);
   assert.equal((await status(page)).enabled, false);
-  results.push({ status: 'PASS', name: 'Opt-in, editing, wrapping, pagination, history and matching pixels', rustSteps: after.applied, layout, inputCommands, history });
+  results.push({ status: 'PASS', name: 'Opt-in, editing, wrapping, pagination, history and matching pixels', rustSteps: after.applied, layout, inputCommands, history, canvas });
   console.log(`PASS ${native ? 'Electron' : 'browser'}: ${after.applied} Rust edits, identical manuscript screenshots, bookmarks and persisted documents`);
 } catch (error) {
   results.push({ status: 'FAIL', name: 'Writing engine parity', error: error.stack });

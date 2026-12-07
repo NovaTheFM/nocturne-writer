@@ -556,6 +556,7 @@ class NocturneWriter {
     const source = isPlainObject(raw) ? raw : {};
     const merged = { ...defaultSettings, ...source };
     merged.experimentalRustWritingEngine = source.experimentalRustWritingEngine === true;
+    merged.experimentalCanvasManuscript = source.experimentalCanvasManuscript === true;
     if (this.isMobileLayout()) {
       if (!Object.hasOwn(source, 'fontSize')) merged.fontSize = 18;
       if (!Object.hasOwn(source, 'lineHeight')) merged.lineHeight = 1.7;
@@ -12055,7 +12056,10 @@ class NocturneWriter {
     if (!CSS.highlights || typeof Highlight === 'undefined') return;
     CSS.highlights.delete('sentence-short');
     CSS.highlights.delete('sentence-long');
-    if (!this.state.settings.readability) return;
+    if (!this.state.settings.readability) {
+      this.nocturneEditor.updateCanvasTextOverlays();
+      return;
+    }
 
     const active = options.skipActiveSentence ? this.getCaretSnapshot() : null;
     const shortRanges = [];
@@ -12099,6 +12103,7 @@ class NocturneWriter {
     });
     if (shortRanges.length) CSS.highlights.set('sentence-short', new Highlight(...shortRanges));
     if (longRanges.length) CSS.highlights.set('sentence-long', new Highlight(...longRanges));
+    this.nocturneEditor.updateCanvasTextOverlays();
   }
 
   updateTypoHighlights() {
@@ -12799,6 +12804,7 @@ class NocturneWriter {
       if (!CSS.highlights || typeof Highlight === 'undefined') return;
       ['orthography', 'punctuation', 'grammar', 'style', 'repetition', 'lore', 'continuity', 'logic', 'plot', 'current'].forEach((key) => CSS.highlights.delete(`review-${key}`));
       if (this.state.reviewMode === 'write') {
+        this.nocturneEditor.updateCanvasTextOverlays();
         this.updateBookmarkHighlights();
         return;
       }
@@ -12812,6 +12818,7 @@ class NocturneWriter {
       Object.entries(rangesByCategory).forEach(([key, ranges]) => {
         if (ranges.length) CSS.highlights.set(`review-${key}`, new Highlight(...ranges));
       });
+      this.nocturneEditor.updateCanvasTextOverlays();
       this.updateBookmarkHighlights();
     }, 0);
   }
@@ -13944,6 +13951,7 @@ class NocturneWriter {
     if (CSS.highlights) {
       CSS.highlights.delete('search-hit');
       CSS.highlights.delete('search-hit-active');
+      this.nocturneEditor.updateCanvasTextOverlays();
     }
   }
 
@@ -13988,6 +13996,7 @@ class NocturneWriter {
     if (activeRanges.length) {
       CSS.highlights.set('search-hit-active', new Highlight(...activeRanges));
     }
+    this.nocturneEditor.updateCanvasTextOverlays();
   }
 
   renderSearchNavigator() {
@@ -20611,6 +20620,9 @@ class NocturneWriter {
       editor: ui`
         <div class="tab-content active">
           ${row(t('Rust в редакторе · эксперимент'), t('Набор, операции с абзацами и пагинация на Rust. Можно отключить во время работы.'), ui`<button type="button" class="toggle ${s.experimentalRustWritingEngine ? 'on' : ''}" data-setting="experimentalRustWritingEngine" data-kind="toggle" role="switch" aria-label="${t('Rust в редакторе · эксперимент')}" aria-checked="${s.experimentalRustWritingEngine}"></button>`)}
+          <div data-rust-canvas-setting ${s.experimentalRustWritingEngine ? '' : 'hidden'}>
+            ${row(t('Canvas в рукописи'), t('Экспериментальная отрисовка текста в режиме Rust.'), ui`<button type="button" class="toggle ${s.experimentalCanvasManuscript ? 'on' : ''}" data-setting="experimentalCanvasManuscript" data-kind="toggle" role="switch" aria-label="${t('Canvas в рукописи')}" aria-checked="${s.experimentalCanvasManuscript}"></button>`)}
+          </div>
           ${row(t('Шрифт интерфейса'), t('Меняет шрифт меню, панелей и заметок. Рукопись использует свой шрифт.'), select('uiFontFamily', this.fontOptions(true)))}
           ${row(t('Шрифт рукописи'), t('Меняет семейство шрифта только в рабочей рукописи, не в интерфейсе.'), select('fontFamily', this.fontOptions()))}
           <div class="setting-row">
@@ -21995,12 +22007,14 @@ class NocturneWriter {
     const control = this.settingsSurfaceRoot().querySelector('[data-setting="experimentalRustWritingEngine"]');
     control?.classList.remove('on', 'active');
     control?.setAttribute('aria-checked', 'false');
+    this.settingsSurfaceRoot().querySelector('[data-rust-canvas-setting]')?.setAttribute('hidden', '');
     this.toast(t('Модуль правок на Rust не загрузился.'));
     await this.persistSettings();
   }
 
   applySettings() {
     const s = this.state.settings;
+    this.settingsSurfaceRoot().querySelector('[data-rust-canvas-setting]')?.toggleAttribute('hidden', !s.experimentalRustWritingEngine);
     this.syncRustWritingEngine().catch(error => this.toast(error.message));
     const root = document.documentElement;
     root.dataset.cardView = s.cardView === 'list' ? 'list' : 'grid';

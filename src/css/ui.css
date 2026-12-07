@@ -8943,6 +8943,22 @@ body.theme-paper .accent-preset.active {
   z-index: 0;
 }
 
+.canvas-manuscript {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+  contain: strict;
+}
+
+.page-content-prosemirror ::highlight(nocturne-canvas-ink) {
+  color: transparent;
+}
+
+@media print, (forced-colors: active) {
+  .canvas-manuscript { display: none; }
+  .page-content-prosemirror ::highlight(nocturne-canvas-ink) { color: currentColor; }
+}
+
 .page-sheet-bg {
   position: absolute;
   left: 0;
@@ -9809,6 +9825,9 @@ input:-webkit-autofill:active {
 }
 .pm-page-start-atom {
   margin-top: calc(var(--page-original-margin) + var(--page-spacer-height));
+}
+.page-content-prosemirror[data-canvas-measuring] .pm-page-start-inline::before {
+  display: none;
 }
 .page-content-prosemirror.ProseMirror [data-rust-wrap]:not([data-rust-wrap="soft"]) {
   white-space: pre;

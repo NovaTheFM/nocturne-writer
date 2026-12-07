@@ -170,7 +170,7 @@ function getMeasurement(view, persistent, resizing) {
   return measurement;
 }
 
-function measureLines(view, pageShell, consume, editorWidth = view.dom.getBoundingClientRect().width, source) {
+function measureLines(view, pageShell, consume, editorWidth = view.dom.getBoundingClientRect().width, source, planWraps = true) {
   const resizing = document.body.classList.contains('resizing-workspace');
   const layout = !resizing && writingLayout();
   const measurement = source ?? getMeasurement(view, resizing || layout, resizing);
@@ -191,7 +191,7 @@ function measureLines(view, pageShell, consume, editorWidth = view.dom.getBoundi
     const candidates = [];
     const lines = blocks.flatMap(block => {
       const found = blockLines(block.element, block.node, block.pos, origin);
-      if (layout && block.node.isTextblock && found.length > 1) candidates.push({
+      if (layout && planWraps && block.node.isTextblock && found.length > 1) candidates.push({
         ...block, lines: found, end: block.pos + block.node.nodeSize, top: found[0].top, bottom: found.at(-1).bottom,
       });
       return found;
@@ -233,7 +233,7 @@ function clearMeasurement(view) {
   measurementCache.delete(view);
 }
 
-function measuredPlan(view, pageShell, dimensions, calculate) {
+function measuredPlan(view, pageShell, dimensions, calculate, live = false) {
   if (!writingLayout()) return calculate();
   if (document.body.classList.contains('resizing-workspace') || document.fonts?.status === 'loading') return calculate();
   const app = pageShell.closest('.app-shell');
@@ -249,8 +249,8 @@ function measuredPlan(view, pageShell, dimensions, calculate) {
     && entry.states.length === states.length && entry.states.every((state, index) => state === states[index]));
   let measurement;
   if (!cached) {
-    measurement = getMeasurement(view, true, false);
-    const markup = measurement.copy.innerHTML;
+    if (!live) measurement = getMeasurement(view, true, false);
+    const markup = measurement?.copy.innerHTML;
     cached = entries.find(entry => entry.signature === signature && entry.markup === markup && entry.doc.eq(view.state.doc));
     if (cached) entries.splice(entries.indexOf(cached), 1);
     else cached = { signature, markup, widths: new Map() };
@@ -345,20 +345,67 @@ export function disposeVisualPagination(editor) {
   wrapWindows.delete(editor.view);
 }
 
-export function calculateVisualPages({ editor, pageShell, overlay, flexible = false, motion }) {
-  if (!editor || editor.isDestroyed || !pageShell?.isConnected) return [];
-  const view = editor.view;
-  if (view.composing) return [];
+function pageGeometry(view, pageShell) {
   const editorBox = view.dom.getBoundingClientRect();
-  if (!editorBox.width) return [];
   const shellBox = pageShell.getBoundingClientRect();
   const computed = getComputedStyle(pageShell), pageHeight = Math.round(shellBox.width * PAGE_RATIO);
   const paddingTop = parseFloat(computed.paddingTop) || 0, paddingBottom = parseFloat(computed.paddingBottom) || 0;
   const pageStyle = { width: computed.width, borderRadius: computed.borderRadius, boxShadow: computed.boxShadow };
+  const origin = editorBox.top - shellBox.top, stride = pageHeight + PAGE_GAP;
+  return { editorBox, shellBox, pageHeight, paddingTop, paddingBottom, pageStyle, origin, stride };
+}
+
+function measureCanvasPages(view, pageShell) {
+  const { doc } = view.state;
+  if ((view.hasFocus() && !view.state.selection.empty)
+    || paginationPluginKey.getState(view.state)?.viewport || view.dom.childElementCount !== doc.childCount
+    || doc.content.content.some(node => node.type.name !== 'paragraph' || node.childCount !== 1
+      || !node.firstChild.isText || node.firstChild.marks.length)
+    || view.dom.querySelector('p[data-rust-wrap], p :not([data-pagination-break])')) return null;
+  const scroll = pageShell.closest('.editor-scroll-area');
+  const previousAnchor = scroll?.style.overflowAnchor;
+  const previousPriority = scroll?.style.getPropertyPriority('overflow-anchor');
+  if (scroll) scroll.style.overflowAnchor = 'none';
+  view.dom.setAttribute('data-canvas-measuring', '');
+  try {
+    const geometry = pageGeometry(view, pageShell);
+    const { editorBox, shellBox, pageHeight, stride, origin, paddingTop, paddingBottom } = geometry;
+    if (!editorBox.width) return null;
+    const full = measuredPlan(view, pageShell, ['canvas-live', editorBox.width, origin, stride, paddingTop, paddingBottom], () => {
+      const lines = [];
+      doc.forEach((node, pos, index) => {
+        for (const line of blockLines(view.dom.children[index], node, pos, editorBox.top)) lines.push(line);
+      });
+      return planPageBreaks(lines, origin, 0, { stride, pageHeight, paddingTop, paddingBottom }, { includeMargin: true });
+    }, true);
+    const { $head } = view.state.selection;
+    let firstSheet = false;
+    if ($head?.depth === 1 && $head.after() <= (full.breaks[0]?.pos ?? Infinity)) {
+      try {
+        const y = view.coordsAtPos($head.pos).top - shellBox.top;
+        firstSheet = y >= 0 && y < pageHeight;
+      } catch { /* The final page highlight resolves the live selection again. */ }
+    }
+    return { geometry, full, firstSheet };
+  } finally {
+    view.dom.removeAttribute('data-canvas-measuring');
+    if (scroll) scroll.style.setProperty('overflow-anchor', previousAnchor, previousPriority);
+  }
+}
+
+export function calculateVisualPages({ editor, pageShell, overlay, flexible = false, motion, canvas = false }) {
+  if (!editor || editor.isDestroyed || !pageShell?.isConnected) return [];
+  const view = editor.view;
+  if (view.composing) return [];
+  const resizing = document.body.classList.contains('resizing-workspace');
+  const live = canvas && !flexible && !resizing ? measureCanvasPages(view, pageShell) : null;
+  const { editorBox, shellBox, pageHeight, paddingTop, paddingBottom, pageStyle, origin, stride } =
+    live?.geometry ?? pageGeometry(view, pageShell);
+  if (!editorBox.width) return [];
   let backgrounds = pageShell.querySelector('.page-sheets-bg');
   const number = pageShell.querySelector('.page-number');
   if (flexible) {
-    const wraps = measuredPlan(view, pageShell, ['flexible', editorBox.width],
+    const wraps = canvas ? null : measuredPlan(view, pageShell, ['flexible', editorBox.width],
       measurement => writingLayout() ? measureLines(view, pageShell, (_, planned) => {
         if (planned) planned.prepare(wrapWindow(view, planned.candidates, []));
         return planned;
@@ -371,14 +418,11 @@ export function calculateVisualPages({ editor, pageShell, overlay, flexible = fa
     if (overlay) overlay.style.height = '0px';
     return [{ page: 1, y: 0 }];
   }
-  const origin = editorBox.top - shellBox.top;
-  const stride = pageHeight + PAGE_GAP;
-  const resizing = document.body.classList.contains('resizing-workspace');
   const rust = !resizing && writingLayout();
   const previous = paginationPluginKey.getState(view.state);
-  const viewportBounds = rust ? wrapViewport(view, editorBox) : null;
+  const viewportBounds = rust && !canvas ? wrapViewport(view, editorBox) : null;
   let beforeFirstBreak;
-  if (rust && !previous?.viewport) {
+  if (rust && !live && !previous?.viewport) {
     const { $head } = view.state.selection;
     if ($head?.depth === 1 && $head.parent.type.name === 'paragraph'
       && $head.after() <= (previous?.pageBreaks[0]?.pos ?? Infinity)) {
@@ -399,7 +443,7 @@ export function calculateVisualPages({ editor, pageShell, overlay, flexible = fa
   }
   if (!resizing) clearViewportPagination(view);
   let window;
-  const full = partial ? null : measuredPlan(view, pageShell, ['paper', editorBox.width, origin, stride, pageHeight, paddingTop, paddingBottom],
+  const full = partial ? null : live?.full ?? measuredPlan(view, pageShell, [canvas ? 'canvas' : 'paper', editorBox.width, origin, stride, pageHeight, paddingTop, paddingBottom],
     measurement => measureLines(view, pageShell, (lines, wraps) => {
       const plan = planPageBreaks(lines, origin, 0, { stride, pageHeight, paddingTop, paddingBottom }, { includeMargin: true });
       if (wraps) {
@@ -407,7 +451,7 @@ export function calculateVisualPages({ editor, pageShell, overlay, flexible = fa
         wraps.prepare(window);
       }
       return { ...plan, wraps };
-    }, editorBox.width, measurement));
+    }, editorBox.width, measurement, !canvas));
   if (full?.wraps && !window) {
     window = wrapWindow(view, full.wraps.candidates, full.breaks, viewportBounds);
     full.wraps.prepare(window);
@@ -425,7 +469,7 @@ export function calculateVisualPages({ editor, pageShell, overlay, flexible = fa
     anchor.scroll.scrollTop += view.coordsAtPos(anchor.pos).top - anchor.top;
     anchor.scroll.style.scrollBehavior = behavior;
   }
-  const firstSheet = full && beforeFirstBreak !== undefined && beforeFirstBreak <= (full.breaks[0]?.pos ?? Infinity);
+  const firstSheet = live?.firstSheet || (full && beforeFirstBreak !== undefined && beforeFirstBreak <= (full.breaks[0]?.pos ?? Infinity));
   updateActivePageHighlight(editor, pageShell, firstSheet ? 0 : undefined);
   if (number) number.style.display = 'none';
   if (overlay) overlay.style.height = '0px';
