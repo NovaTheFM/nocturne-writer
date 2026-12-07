@@ -107,6 +107,7 @@ export class KnowledgeWorkspaceController {
     if (document.body.classList.contains('kw-immersive') === immersive) return;
     const before = new Map([...this.views.values()].map(view => [view, view.root.getBoundingClientRect()]));
     document.body.classList.toggle('kw-immersive', immersive);
+    this.app.updateTitlebarLayout();
     this.windows.syncToolbar();
     for (const [view, old] of before) {
       if (!view.root.isConnected || this.app.shouldReduceSurfaceMotion()) continue;

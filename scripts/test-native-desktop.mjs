@@ -76,6 +76,67 @@ async function checkHeader(pc) {
     console.log('Electron titlebar: shared browser controls, real clicks, anchored tools menu, Escape focus, no-drag and settings passed in both themes and toolbar sizes.');
   } finally { await context.close(); }
 }
+async function checkWorkspaceHeader(pc) {
+  const windowSize = await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getContentSize());
+  const previousPane = await pc.evaluate(async () => {
+    const app = window.nocturneApp, previous = app.clonePaneDescriptor(app.getPane('primary'));
+    const board = await app.knowledgeWorkspace.repository.create('Workspace titlebar test');
+    await app.knowledgeWorkspace.openBoard(board.id, 'primary');
+    return previous;
+  });
+  const left = pc.locator('.titlebar-left-side');
+  await pc.locator('body.kw-immersive .knowledge-workspace').waitFor();
+  await left.waitFor({ state: 'hidden' });
+  const checkGeometry = async () => {
+    const geometry = await pc.evaluate(() => {
+      const bar = document.getElementById('electron-titlebar').getBoundingClientRect();
+      const viewport = document.querySelector('.kw-viewport'), canvas = viewport.getBoundingClientRect();
+      const controls = document.querySelector('.titlebar-controls').getBoundingClientRect();
+      const button = document.getElementById('titlebar-maximize'), rect = button.getBoundingClientRect();
+      const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+      return {
+        barRight: bar.right, controlsRight: controls.right, viewportWidth: innerWidth, viewportBottom: innerHeight,
+        canvasWidth: canvas.width, canvasBottom: canvas.bottom, barBottom: bar.bottom, canvasTop: canvas.top,
+        controlsHit: button.contains(hit), canvasHit: viewport.contains(document.elementFromPoint(canvas.left + 48, canvas.top + 2))
+      };
+    });
+    assert.ok(Math.abs(geometry.barRight - geometry.controlsRight) < 1, JSON.stringify(geometry));
+    assert.ok(Math.abs(geometry.barBottom - geometry.canvasTop) < 1, JSON.stringify(geometry));
+    assert.ok(Math.abs(geometry.viewportBottom - geometry.canvasBottom) < 1, JSON.stringify(geometry));
+    assert.ok(Math.abs(geometry.viewportWidth - geometry.canvasWidth) < 1, JSON.stringify(geometry));
+    assert.ok(geometry.controlsHit && geometry.canvasHit, 'Window controls and the top edge of the canvas must both receive input');
+    return geometry;
+  };
+  const initial = await checkGeometry();
+  const resizedWidth = windowSize[0] === 1180 ? 1220 : 1180;
+  await desktop.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setContentSize(...size), [resizedWidth, windowSize[1]]);
+  await pc.waitForFunction(width => innerWidth === width, resizedWidth);
+  const resized = await checkGeometry();
+  const maximize = pc.locator('#titlebar-maximize');
+  await maximize.click();
+  await pc.waitForFunction(() => document.getElementById('titlebar-maximize').dataset.i18nTitle === 'Восстановить');
+  const maximized = await checkGeometry();
+  const camera = await pc.evaluate(() => ({ ...[...window.nocturneApp.knowledgeWorkspace.views.values()][0].view }));
+  await pc.mouse.move(420, 430);
+  await pc.mouse.down({ button: 'middle' });
+  try { await pc.mouse.move(465, 459, { steps: 8 }); }
+  finally { await pc.mouse.up({ button: 'middle' }); }
+  await pc.waitForFunction(({ x, y }) => {
+    const view = [...window.nocturneApp.knowledgeWorkspace.views.values()][0].view;
+    return Math.abs(view.x - x - 45) < 1 && Math.abs(view.y - y - 29) < 1;
+  }, camera);
+  await saveDesktopScreenshot('release/qa/electron-header/workspace-titlebar.png');
+  await maximize.click();
+  await pc.waitForFunction(width => innerWidth === width, resizedWidth);
+  const restored = await checkGeometry();
+  await writeFile('release/qa/electron-header/workspace-titlebar.json', JSON.stringify({ initial, resized, maximized, restored }, null, 2));
+  await desktop.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setContentSize(...size), windowSize);
+  await pc.evaluate(pane => window.nocturneApp.openInPane('primary', pane), previousPane);
+  await pc.locator('body.kw-immersive .knowledge-workspace').waitFor({ state: 'detached' });
+  await left.waitFor({ state: 'visible' });
+  console.log('Electron workspace titlebar: controls stay on the right, the canvas fills the window below the titlebar, and panning works when maximized.');
+}
+
 try {
   for (let i = 0; i < 70; i++) { try { if ((await fetch(url)).ok) break; } catch {} await new Promise(resolve => setTimeout(resolve, 100)); }
   const environment = { ...process.env, NOCTURNE_DEV_URL: url, NOCTURNE_TEST_PROFILE: profile, SYNC_PORT: String(syncPort) };
@@ -86,6 +147,7 @@ try {
   assert.equal(await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()), false);
   browser = await chromium.launch({ headless: true });
   await checkHeader(pc);
+  await checkWorkspaceHeader(pc);
   await desktop.evaluate(({ dialog }) => { global.__languageOriginalOpenDialog = dialog.showOpenDialog; dialog.showOpenDialog = async options => { global.__languageNativeDialogTitle = options.title; return { canceled: true, filePaths: [] }; }; });
   try {
     for (const [locale, title] of [['uk', 'Папка резервних копій'], ['en', 'Backup folder']]) {

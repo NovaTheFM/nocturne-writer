@@ -9,7 +9,7 @@ body.kw-active .app-shell { overflow:clip; }
 .workspace-pane:has(> .workspace-pane-body > .knowledge-workspace) > .workspace-pane-header { display:none; }
 body.kw-immersive #sidebar, body.kw-immersive .main-workspace > .toolbar, body.kw-immersive #notes-panel, body.kw-immersive #ai-panel, body.kw-immersive .mobile-topbar, body.kw-immersive .mobile-bottom-nav, body.kw-immersive .mobile-format-bar { display:none !important; }
 body.kw-immersive .main-workspace { position:fixed !important; inset:0 !important; width:100vw !important; height:100dvh !important; padding:0 !important; margin:0 !important; z-index:60; border:0; }
-body.kw-immersive.is-electron .main-workspace { top:32px !important; height:calc(100dvh - 32px) !important; }
+body.kw-immersive.is-electron .main-workspace { top:var(--electron-titlebar-height) !important; height:calc(100dvh - var(--electron-titlebar-height)) !important; }
 body.kw-immersive #workspace-stage { padding:0 !important; margin:0 !important; flex:1; min-height:0; width:100%; height:100%; border:0; }
 body.kw-immersive #workspace-stage > .primary-pane { border:0; border-radius:0; }
 .kw-viewport { position:absolute; inset:0; overflow:clip; outline:none; touch-action:none; user-select:none; }

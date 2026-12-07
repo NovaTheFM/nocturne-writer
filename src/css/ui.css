@@ -10487,7 +10487,7 @@ body.sortable-active .doc-item {
 /* --- Electron Custom Title Bar --- */
 #electron-titlebar {
   display: flex;
-  height: 38px;
+  height: var(--electron-titlebar-height);
   width: 100%;
   flex-shrink: 0;
   box-sizing: border-box;
@@ -10724,6 +10724,8 @@ body.theme-paper .titlebar-title .title-separator {
 
 .titlebar-controls {
   display: flex;
+  flex-shrink: 0;
+  margin-inline-start: auto;
   align-items: center;
   gap: 7px;
   padding-right: 14px;
@@ -10834,6 +10836,7 @@ body.is-electron .sidebar-header {
 
 /* Electron layout adjustments */
 body.is-electron {
+  --electron-titlebar-height: 38px;
   display: flex;
   flex-direction: column;
   height: 100vh;
@@ -10854,11 +10857,11 @@ body.is-electron .app-shell {
 }
 
 body.is-electron .sidebar {
-  padding-top: 38px;
+  padding-top: var(--electron-titlebar-height);
 }
 
 body.is-electron .main-workspace {
-  padding-top: 38px;
+  padding-top: var(--electron-titlebar-height);
 }
 
 body.is-electron .side-panel {
@@ -10867,8 +10870,8 @@ body.is-electron .side-panel {
 }
 
 body.is-electron .kb-modal {
-  top: 38px;
-  height: calc(100% - 38px);
+  top: var(--electron-titlebar-height);
+  height: calc(100% - var(--electron-titlebar-height));
 }
 
 body.compact-kb-sidebar .kb-sidebar {
