@@ -358,7 +358,7 @@
     context.restore();
   }
 
-  const moon = { x: 555, y: 58, radius: 68, innerRadius: 65, offset: 26, opening: -2.85 };
+  const moon = { x: 298, y: -63, radius: 142, innerRadius: 137, offset: 52, opening: -.58 };
 
   function crescentGeometry({ x, y, radius, innerRadius, offset, opening }) {
     const insetX = x + Math.cos(opening) * offset;
@@ -368,7 +368,8 @@
     const end = opening - intersection + Math.PI * 2;
     const innerAngle = angle => Math.atan2(y + Math.sin(angle) * radius - insetY, x + Math.cos(angle) * radius - insetX);
     const innerStart = innerAngle(end);
-    const innerEnd = innerAngle(start);
+    const innerEndAngle = innerAngle(start);
+    const innerEnd = innerEndAngle > innerStart ? innerEndAngle - Math.PI * 2 : innerEndAngle;
     const path = new Path2D();
     path.arc(x, y, radius, start, end);
     path.arc(insetX, insetY, innerRadius, innerStart, innerEnd, true);
@@ -380,48 +381,70 @@
     };
   }
 
-  function arcBand({ x, y, radius, start, end }, thickness) {
+  function arcBand({ x, y, radius, start, end }, far, near = () => 0, from = 0, to = 1) {
     const band = new Path2D();
-    band.arc(x, y, radius, start, end, end < start);
-    for (let point = 64; point >= 0; point--) {
-      const t = point / 64;
+    const pointOn = (t, depth) => {
       const angle = lerp(start, end, t);
       const taper = Math.sin(Math.PI * t) ** .72;
-      const edge = radius + thickness(t) * taper;
-      band.lineTo(x + Math.cos(angle) * edge, y + Math.sin(angle) * edge);
+      const edge = radius + depth(t) * taper;
+      return [x + Math.cos(angle) * edge, y + Math.sin(angle) * edge];
+    };
+    band.moveTo(...pointOn(from, near));
+    for (let index = 1; index <= 64; index++) {
+      band.lineTo(...pointOn(lerp(from, to, index / 64), near));
+    }
+    for (let index = 64; index >= 0; index--) {
+      band.lineTo(...pointOn(lerp(from, to, index / 64), far));
     }
     band.closePath();
     return band;
   }
 
   const crescent = crescentGeometry(moon);
-  const outerGlass = arcBand(crescent.outer, t => -lerp(8.4, 4.15, t));
-  const innerGlass = arcBand(crescent.inner, t => lerp(3.0, 3.9, t));
-  const outerEdge = arcBand(crescent.outer, t => -lerp(1.85, 1.0, t));
-  const innerEdge = arcBand(crescent.inner, t => lerp(.70, 1.12, t));
+  const outerDepth = t => -lerp(23, 27, t);
+  const outerGlass = arcBand(crescent.outer, outerDepth);
+  const upperFacet = arcBand(crescent.outer, outerDepth, t => outerDepth(t) * .31, .44, .94);
+  const lowerFacet = arcBand(crescent.outer, outerDepth, t => outerDepth(t) * .52, .07, .44);
+  const innerGlass = arcBand(crescent.inner, t => lerp(7.4, 5.2, t));
+  const facetEdge = arcBand(crescent.outer, outerDepth, t => outerDepth(t) * .87, .19, .91);
+  const outerEdge = arcBand(crescent.outer, t => -lerp(1.10, 1.92, t));
+  const innerEdge = arcBand(crescent.inner, t => lerp(1.15, .86, t));
+  const reflection = arcBand(crescent.outer, () => -6.3, () => -5.13, .55, .85);
 
-  function paintMoon(stage, time) {
+  function paintMoon(time) {
     if (time <= moonStart) return;
     context.save();
-    context.globalAlpha = smooth(phase(time, moonStart, moonStart + moonRevealTime));
-    if (stage.portrait) context.translate(-6, 7);
+    context.globalAlpha = .86 * smooth(phase(time, moonStart, moonStart + moonRevealTime));
     const { x, y } = moon;
     context.clip(crescent.path);
-    const glassTint = context.createLinearGradient(x + 4, y - 65, x + 52, y + 66);
-    glassTint.addColorStop(0, '#876ab7');
-    glassTint.addColorStop(.48, '#51396f');
-    glassTint.addColorStop(1, '#2c2141');
+    const glassTint = context.createLinearGradient(x - 103, y - 108, x + 63, y + 120);
+    glassTint.addColorStop(0, '#5d4879');
+    glassTint.addColorStop(.48, '#352746');
+    glassTint.addColorStop(1, '#21182d');
     context.fillStyle = glassTint;
     context.fill(outerGlass);
     context.fill(innerGlass);
 
-    const edgeLight = context.createLinearGradient(x + 5, y - 67, x + 60, y + 64);
-    edgeLight.addColorStop(0, '#e0cbff');
-    edgeLight.addColorStop(.54, '#a68bcf');
-    edgeLight.addColorStop(1, '#675482');
+    const facetTint = context.createLinearGradient(x - 130, y - 94, x + 20, y + 107);
+    facetTint.addColorStop(0, '#876ab7');
+    facetTint.addColorStop(.47, '#51396f');
+    facetTint.addColorStop(1, '#2c2141');
+    context.fillStyle = facetTint;
+    context.fill(upperFacet);
+    context.fillStyle = '#1d142c88';
+    context.fill(lowerFacet);
+    context.fillStyle = '#a184cd4a';
+    context.fill(facetEdge);
+
+    const edgeLight = context.createLinearGradient(x - 112, y - 86, x + 86, y + 111);
+    edgeLight.addColorStop(0, '#c1a5fb');
+    edgeLight.addColorStop(.52, '#8269af');
+    edgeLight.addColorStop(1, '#594575');
     context.fillStyle = edgeLight;
     context.fill(outerEdge);
     context.fill(innerEdge);
+    context.fillStyle = '#dcc2ff54';
+    context.fill(reflection);
     context.restore();
   }
 
@@ -544,6 +567,7 @@
     if (!ink.paths.length && !ink.active) return;
     context.save();
     context.translate(stage.wordX, stage.wordY);
+    paintMoon(time);
     const tint = context.createLinearGradient(18, -128, 426, 81);
     tint.addColorStop(0, '#f1eaff');
     tint.addColorStop(.52, '#e5d9fe');
@@ -552,7 +576,6 @@
     for (const path of ink.paths) lettering.addPath(path);
     addDrips(lettering, time);
     paintRaisedInk(lettering, tint, stage.scale);
-    paintMoon(stage, time);
 
     for (const { points, outline, elapsed } of ink.wet) {
       context.save();
