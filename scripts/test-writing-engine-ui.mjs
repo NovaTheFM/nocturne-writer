@@ -200,32 +200,32 @@ async function caretEvidence() {
         editor.view.focus();
         refresh();
         const line = dimensions();
-        if (line.width !== 2 || line.height !== 16 || !element.classList.contains('steady')) throw Error(mode + ' line ' + JSON.stringify(line));
-        await new Promise(resolve => setTimeout(resolve, Math.min(400, settings.caretBlink / 2) + 60));
+        const textHeight = getSelection().getRangeAt(0).getBoundingClientRect().height;
+        if (line.width !== 2 || line.height !== textHeight) throw Error(mode + ' line ' + JSON.stringify(line));
         const blink = element.getAnimations().find(animation => animation.animationName === 'caret-blink');
-        if (!blink) throw Error(mode + ' has no idle caret pulse');
+        const breath = element.getAnimations().find(animation => animation.animationName === 'caret-breath');
+        if (!blink || !breath) throw Error(mode + ' missing original caret animations');
         blink.pause();
-        const opacity = [.30, .43, .55, .68, .85].map(phase => {
+        const opacity = [.25, .75].map(phase => {
           blink.currentTime = settings.caretBlink * phase;
           return Number(getComputedStyle(element).opacity);
         });
         blink.play();
-        if (!(opacity[0] > opacity[1] && opacity[1] > opacity[2]
-          && opacity[2] > opacity[3] && opacity[3] > .2 && opacity[4] > opacity[3])) {
-          throw Error(mode + ' caret does not fade ' + JSON.stringify(opacity));
+        if (opacity[0] !== 1 || Math.abs(opacity[1] - .15) > .01) {
+          throw Error(mode + ' caret differs from the original blinking cycle ' + JSON.stringify(opacity));
         }
         settings.caretStyle = 'underline';
         app.applySettings();
         refresh();
         const underline = dimensions();
-        if (underline.height !== 2 || underline.width <= line.width || Math.abs(underline.bottom - line.bottom) > .1) {
+        if (underline.width !== line.width || underline.height !== line.height || Math.abs(underline.top - line.top - 20) > .1) {
           throw Error(mode + ' underline ' + JSON.stringify(underline));
         }
         settings.caretStyle = 'block';
         app.applySettings();
         refresh();
         const block = dimensions();
-        if (block.height !== line.height || block.width !== underline.width) throw Error(mode + ' block ' + JSON.stringify(block));
+        if (block.height !== line.height || block.width !== 10) throw Error(mode + ' block ' + JSON.stringify(block));
         settings.caretStyle = 'line';
         app.applySettings();
         refresh();

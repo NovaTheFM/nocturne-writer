@@ -16711,29 +16711,15 @@ class NocturneWriter {
       return;
     }
 
-    const height = Math.max(4, Math.min(rect.height || fontSize, fontSize));
-    const pixelRatio = window.devicePixelRatio || 1;
-    const left = Math.round(rect.left * pixelRatio) / pixelRatio;
-    const top = Math.round((rect.top + ((rect.height || height) - height) / 2) * pixelRatio) / pixelRatio;
     // CSSOM rounds fractional coordinates when it serializes the inline styles.
-    const leftChanged = !(Math.abs(parseFloat(caret.style.left) - left) < .01);
-    const topChanged = !(Math.abs(parseFloat(caret.style.top) - top) < .01);
-    const moved = caret.style.display !== 'block' || leftChanged || topChanged || caret.classList.contains('inactive');
+    const height = Math.max(4, rect.height || fontSize * this.state.settings.lineHeight);
     if (caret.style.display !== 'block') caret.style.display = 'block';
 
-    if (leftChanged) caret.style.left = `${left}px`;
-    if (topChanged) caret.style.top = `${top}px`;
-    const targetHeight = `${Number(height.toFixed(2))}px`;
-    const glyphWidth = `${Number((fontSize * .55).toFixed(2))}px`;
-    if (caret.style.getPropertyValue('--caret-height') !== targetHeight) caret.style.setProperty('--caret-height', targetHeight);
-    if (caret.style.getPropertyValue('--caret-glyph-width') !== glyphWidth) caret.style.setProperty('--caret-glyph-width', glyphWidth);
+    if (!(Math.abs(parseFloat(caret.style.left) - rect.left) < .01)) caret.style.left = `${rect.left}px`;
+    if (!(Math.abs(parseFloat(caret.style.top) - rect.top) < .01)) caret.style.top = `${rect.top}px`;
+    if (!(Math.abs(parseFloat(caret.style.height) - height) < .01)) caret.style.height = `${height}px`;
 
     caret.classList.toggle('inactive', !isFocused);
-    if (isFocused && moved) {
-      caret.classList.add('steady');
-      clearTimeout(this.caretSteadyTimer);
-      this.caretSteadyTimer = setTimeout(() => caret.classList.remove('steady'), Math.min(400, this.state.settings.caretBlink / 2));
-    }
     this.updateCursorLight(activeEditable);
   }
 
