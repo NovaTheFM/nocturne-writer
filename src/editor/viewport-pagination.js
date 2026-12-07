@@ -1,3 +1,4 @@
+import { planPageBreaks } from './page-break-compute.js';
 import { Decoration } from '../vendor/tiptap/nocturne-tiptap.bundle.js';
 import { paginationPluginKey, PAGE_GAP } from './pagination-state.js';
 
@@ -85,26 +86,14 @@ function measure(view, shell, blocks, from, to, paragraph, indent, scan, consume
   } finally { wrapper.remove(); }
 }
 
-function paginate(lines, origin, initialPage, { stride, pageHeight, paddingTop, paddingBottom }) {
-  const breaks = []; let shift = 0, page = initialPage;
-  for (const line of lines) {
-    const top = origin + line.top + shift, bottom = origin + line.bottom + shift;
-    if (top < page * stride + paddingTop - .5 || bottom > page * stride + pageHeight - paddingBottom + .5) {
-      if (bottom > page * stride + pageHeight - paddingBottom + .5) page++;
-      const height = Math.max(0, page * stride + paddingTop - origin - line.top - shift);
-      if (height > .5) { breaks.push({ pos: typeof line.pos === 'function' ? line.pos() : line.pos, type: line.type, height }); shift += height; }
-    }
-  }
-  return { breaks, shift, page };
-}
-
 export function calculateViewportPagination(view, shell, dimensions, scan) {
   const session = sessions.get(view);
   if (!session) return null;
   if (session.doc !== view.state.doc || session.signature !== typography(view)) { sessions.delete(view); return null; }
-  const scroll = shell.closest('.editor-scroll-area'), viewport = scroll.getBoundingClientRect(), origin = view.dom.getBoundingClientRect().top - shell.getBoundingClientRect().top;
+  const scroll = shell.closest('.editor-scroll-area'), viewport = scroll.getBoundingClientRect(), shellTop = shell.getBoundingClientRect().top;
+  const origin = view.dom.getBoundingClientRect().top - shellTop;
   const { pageHeight, paddingTop, paddingBottom } = dimensions, stride = pageHeight + PAGE_GAP;
-  const viewportTop = viewport.top - shell.getBoundingClientRect().top;
+  const viewportTop = viewport.top - shellTop;
   const firstPage = Math.max(0, Math.floor(viewportTop / stride) - 2), lastPage = Math.ceil((viewportTop + viewport.height) / stride) + 2;
   const extra = [];
   let from, to, blocks, base, first, last;
@@ -126,7 +115,7 @@ export function calculateViewportPagination(view, shell, dimensions, scan) {
     if (first) extra.push(placeholder(0, prefix, 'prefix'));
   }
   const indent = first ? '0px' : shell.closest('.indent-paragraphs') ? '2.2em' : getComputedStyle(blocks[0].element).textIndent;
-  const layout = measure(view, shell, blocks, from, to, session.mode === 'paragraph', indent, scan, (lines, naturalHeight) => ({ ...paginate(lines, base, Math.max(0, Math.floor(base / stride)), { stride, pageHeight, paddingTop, paddingBottom }), naturalHeight }));
+  const layout = measure(view, shell, blocks, from, to, session.mode === 'paragraph', indent, scan, (lines, naturalHeight) => ({ ...planPageBreaks(lines, base, Math.max(0, Math.floor(base / stride)), { stride, pageHeight, paddingTop, paddingBottom }, { checkTop: true }), naturalHeight }));
   let count;
   if (session.mode === 'paragraph') {
     const boundaries = layout.breaks.map(item => item.pos).filter(pos => pos > from && pos < to);

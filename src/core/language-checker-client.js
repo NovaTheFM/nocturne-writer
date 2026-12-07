@@ -1,12 +1,23 @@
 import { checkLanguageText } from './language-checker.js';
+import { checkLanguageFragments } from './language-checker-batch.js';
 import { t } from './i18n.js';
 
 let worker, nextId = 0;
 const requests = new Map();
 
 export function checkLanguageTextAsync(text, options = {}) {
+  return requestLanguageCheck({ text }, options);
+}
+
+export function checkLanguageFragmentsAsync(fragments, options = {}) {
+  return requestLanguageCheck({ fragments }, options);
+}
+
+function requestLanguageCheck(request, options) {
   options.signal?.throwIfAborted();
-  if (typeof window === 'undefined' || typeof Worker === 'undefined') return checkLanguageText(text, options);
+  if (typeof window === 'undefined' || typeof Worker === 'undefined') {
+    return request.fragments ? checkLanguageFragments(request.fragments, options) : checkLanguageText(request.text, options);
+  }
   if (!worker) {
     worker = new Worker(new URL('./language-checker-worker.js', import.meta.url), { type: 'module' });
     worker.onmessage = ({ data }) => {
@@ -26,6 +37,6 @@ export function checkLanguageTextAsync(text, options = {}) {
     const abort = () => { release(); worker?.postMessage({ cancel: id }); reject(signal.reason); };
     requests.set(id, { resolve, reject, release });
     signal?.addEventListener('abort', abort, { once: true });
-    worker.postMessage({ id, text, options: settings });
+    worker.postMessage({ id, ...request, options: settings });
   });
 }

@@ -1,3 +1,11 @@
+mod backup;
+mod batch;
+mod bridge;
+mod diff;
+mod docx;
+mod io;
+mod spelling;
+
 use std::cell::RefCell;
 
 thread_local! {

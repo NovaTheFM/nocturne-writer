@@ -1,3 +1,4 @@
+import { planPageBreaks } from './page-break-compute.js';
 import { Decoration, DecorationSet } from '../vendor/tiptap/nocturne-tiptap.bundle.js';
 import { paginationPluginKey, PAGE_GAP, PAGE_RATIO } from './pagination-state.js';
 import { beginViewportPagination, calculateViewportPagination, clearViewportPagination, normalizePaginationCopy, viewportPaginationActive } from './viewport-pagination.js';
@@ -75,13 +76,20 @@ function blockLines(element, node, pos, origin) {
     if (dom.nodeType === Node.TEXT_NODE) {
       const length = dom.length, startPos = pos + 1 + offset;
       range.selectNodeContents(dom);
+      let measuredBottoms;
       for (const rect of range.getClientRects()) {
         add(() => {
           let left = 0, right = length;
           while (left < right) {
             const middle = Math.floor((left + right) / 2);
-            range.setStart(dom, middle); range.setEnd(dom, Math.min(length, middle + 1));
-            if (range.getBoundingClientRect().bottom <= rect.top + 2) left = middle + 1;
+            measuredBottoms ??= new Map();
+            let bottom = measuredBottoms.get(middle);
+            if (bottom === undefined) {
+              range.setStart(dom, middle); range.setEnd(dom, Math.min(length, middle + 1));
+              bottom = range.getBoundingClientRect().bottom;
+              measuredBottoms.set(middle, bottom);
+            }
+            if (bottom <= rect.top + 2) left = middle + 1;
             else right = middle;
           }
           return startPos + left;
@@ -194,8 +202,11 @@ export function disposeVisualPagination(editor) { if (editor && !editor.isDestro
 export function calculateVisualPages({ editor, pageShell, overlay, flexible = false, motion }) {
   if (!editor || editor.isDestroyed || !pageShell?.isConnected) return [];
   const view = editor.view;
-  if (view.composing || !view.dom.getBoundingClientRect().width) return [];
-  const computed = getComputedStyle(pageShell), pageHeight = Math.round(pageShell.getBoundingClientRect().width * PAGE_RATIO);
+  if (view.composing) return [];
+  const editorBox = view.dom.getBoundingClientRect();
+  if (!editorBox.width) return [];
+  const shellBox = pageShell.getBoundingClientRect();
+  const computed = getComputedStyle(pageShell), pageHeight = Math.round(shellBox.width * PAGE_RATIO);
   const paddingTop = parseFloat(computed.paddingTop) || 0, paddingBottom = parseFloat(computed.paddingBottom) || 0;
   const pageStyle = { width: computed.width, borderRadius: computed.borderRadius, boxShadow: computed.boxShadow };
   let backgrounds = pageShell.querySelector('.page-sheets-bg');
@@ -209,8 +220,8 @@ export function calculateVisualPages({ editor, pageShell, overlay, flexible = fa
     if (overlay) overlay.style.height = '0px';
     return [{ page: 1, y: 0 }];
   }
-  const origin = view.dom.getBoundingClientRect().top - pageShell.getBoundingClientRect().top;
-  const stride = pageHeight + PAGE_GAP, pageBreaks = [];
+  const origin = editorBox.top - shellBox.top;
+  const stride = pageHeight + PAGE_GAP;
   const resizing = document.body.classList.contains('resizing-workspace');
   const partial = resizing ? calculateViewportPagination(view, pageShell, { pageHeight, paddingTop, paddingBottom }, blockLines) : null;
   let anchor;
@@ -221,25 +232,15 @@ export function calculateVisualPages({ editor, pageShell, overlay, flexible = fa
     if (point && point.pos >= viewport.from && point.pos <= viewport.to) anchor = { scroll, pos: point.pos, top: view.coordsAtPos(point.pos).top };
   }
   if (!resizing) clearViewportPagination(view);
-  let shift = 0, pageIndex = 0;
-  if (!partial) measureLines(view, pageShell, lines => {
-    for (const line of lines) {
-      const bottom = origin + line.bottom + shift;
-      if (bottom > pageIndex * stride + pageHeight - paddingBottom + .5) {
-        pageIndex++;
-        const height = Math.max(0, pageIndex * stride + paddingTop - origin - line.top - shift);
-        if (height > .5) { pageBreaks.push({ pos: typeof line.pos === 'function' ? line.pos() : line.pos, type: line.type, height, ...(line.type === 'block' ? { marginTop: line.marginTop } : {}) }); shift += height; }
-      }
-    }
-  });
+  const full = partial ? null : measureLines(view, pageShell, lines => planPageBreaks(lines, origin, 0, { stride, pageHeight, paddingTop, paddingBottom }, { includeMargin: true }));
   if (!backgrounds) {
     backgrounds = document.createElement('div'); backgrounds.className = 'page-sheets-bg'; backgrounds.setAttribute('aria-hidden', 'true');
     pageShell.prepend(backgrounds);
   }
-  const count = partial ? partial.count : pageIndex + 1;
+  const count = partial ? partial.count : full.page + 1;
   pageShell.style.minHeight = `${count * pageHeight + (count - 1) * PAGE_GAP}px`;
   updatePaperSheets(backgrounds, count, { pageHeight, gap: PAGE_GAP, pageStyle, motion });
-  setBreaks(view, partial ? partial.pageBreaks : pageBreaks, partial?.decorations, partial?.viewport);
+  setBreaks(view, partial ? partial.pageBreaks : full.breaks, partial?.decorations, partial?.viewport);
   if (anchor) {
     const behavior = anchor.scroll.style.scrollBehavior; anchor.scroll.style.scrollBehavior = 'auto';
     anchor.scroll.scrollTop += view.coordsAtPos(anchor.pos).top - anchor.top;

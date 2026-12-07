@@ -1,3 +1,4 @@
+import { bytesToBase64, textToBase64 } from '../core/compute.js';
 import { t, ui, msg } from '../core/i18n.js';
 import { detectRuntime, getRuntimeInfo, nativePlugins } from './runtime.js';
 
@@ -40,7 +41,7 @@ async function saveWithCapacitor(data, suggestedName, mime) {
   const fs = nativePlugins.Filesystem;
   const share = nativePlugins.Share;
   if (!fs) return false;
-  const encoded = btoa(unescape(encodeURIComponent(String(data || ''))));
+  const encoded = textToBase64(String(data || ''));
   const fileName = suggestedName || `nocturne-${Date.now()}.txt`;
   const directory = 'CACHE';
   const saved = await fs.writeFile({ path: fileName, data: encoded, directory });
@@ -58,10 +59,8 @@ async function saveWithCapacitor(data, suggestedName, mime) {
 export async function saveBlobFile(blob, suggestedName) {
   if (detectRuntime().isCapacitor) {
     const bytes = new Uint8Array(await blob.arrayBuffer());
-    let binary = '';
-    for (let i = 0; i < bytes.length; i += 32768) binary += String.fromCharCode(...bytes.subarray(i, i + 32768));
     const fileName = String(suggestedName).replace(/[\\/:*?"<>|]/g, '_');
-    const saved = await nativePlugins.Filesystem.writeFile({ path: `exports/${fileName}`, data: btoa(binary), directory: 'CACHE', recursive: true });
+    const saved = await nativePlugins.Filesystem.writeFile({ path: `exports/${fileName}`, data: bytesToBase64(bytes), directory: 'CACHE', recursive: true });
     await nativePlugins.Share.share({ title: fileName, url: saved.uri, dialogTitle: t('Сохранить или отправить файл') });
     return { path: saved.uri };
   }

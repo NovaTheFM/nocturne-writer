@@ -1,6 +1,6 @@
 import { normalizeTypoToken, TYPO_LOOKUP } from './typos.js';
 import { dictionaryContains, createDictionaryMembership } from './language-data/membership.js';
-import { forEachDictionaryKey, loadLanguageCompute, tokenContext } from './language-data/language-compute.js';
+import { forEachDictionaryKey, loadLanguageCompute, registerSpellingDictionary, spellingEdits, tokenContext } from './language-data/language-compute.js';
 import { inferLanguage } from './language-detection.js';
 import { russianContextPunctuation } from './russian-punctuation.js';
 
@@ -61,10 +61,12 @@ async function dictionary(language) {
       for (let i = 0; i < pairs.length; i += 2) result.push(analysis(pairs[i], pairs[i + 1], id));
       return result;
     } };
-    const membership = createDictionaryMembership(Uint8Array.from(atob(data.membership.encoded), value => value.charCodeAt(0)));
+    const membershipBytes = Uint8Array.from(atob(data.membership.encoded), value => value.charCodeAt(0));
+    const membership = createDictionaryMembership(membershipBytes);
+    const spellingIndex = registerSpellingDictionary(membershipBytes, language, engine);
     const properForms = new Map();
     forEachDictionaryKey(data.properForms, normalize, engine, (key, index) => properForms.set(key, data.properForms[index]));
-    return { analyses, lemmas, common, membership, adverbialPhrases: (data.adverbialPhrases || []).map(phrase => phrase.split(/\s+/u).map(normalize)), properForms, engine };
+    return { analyses, lemmas, common, membership, adverbialPhrases: (data.adverbialPhrases || []).map(phrase => phrase.split(/\s+/u).map(normalize)), properForms, engine, spellingIndex, spellingCache: new Map() };
   })());
   return dictionaries.get(language);
 }
@@ -95,16 +97,32 @@ function englishContraction(word, data) {
   return data.analyses.get(base)?.some(item => item.tag === 'MD' || ['be', 'do', 'have'].includes(normalize(item.lemma))) || false;
 }
 
+function cachedSpellingCandidates(word, language, data) {
+  const cache = data.spellingCache;
+  if (cache.has(word)) return cache.get(word);
+  const options = spellingCandidates(word, language, data);
+  if (cache.size >= 1024) cache.delete(cache.keys().next().value);
+  cache.set(word, options);
+  return options;
+}
+
 function spellingCandidates(word, language, data) {
   if (word.length < 3 || word.length > 40 || !/^\p{L}+(?:['\-]\p{L}+)*$/u.test(word)) return [];
   const alphabet = (language === 'ru' ? 'абвгдежзийклмнопрстуфхцчшщъыьэюя' : language === 'uk' ? 'абвгґдеєжзиіїйклмнопрстуфхцчшщьюя' : 'abcdefghijklmnopqrstuvwxyz') + "'-";
   const found = new Set();
   const consider = candidate => { if (containsWord(data, candidate) || language === 'en' && englishContraction(candidate, data)) found.add(candidate); };
-  if (word.length === 3) {
+  const edits = spellingEdits(word, data.spellingIndex, data.engine);
+  if (edits) {
+    for (const edit of edits) {
+      const candidate = edit.slice(1);
+      if (edit[0] === '1' || data.analyses.has(candidate) || language === 'en' && englishContraction(candidate, data)) found.add(candidate);
+    }
+    if (word.length === 3) return [...found].filter(candidate => data.common.has(candidate));
+  } else if (word.length === 3) {
     for (let index = 0; index < 2; index++) consider(word.slice(0, index) + word[index + 1] + word[index] + word.slice(index + 2));
     return [...found].filter(candidate => data.common.has(candidate));
   }
-  for (let i = 0; i <= word.length; i++) {
+  if (!edits) for (let i = 0; i <= word.length; i++) {
     consider(word.slice(0, i) + word.slice(i + 1));
     if (i < word.length - 1) consider(word.slice(0, i) + word[i + 1] + word[i] + word.slice(i + 2));
     for (const letter of alphabet) { consider(word.slice(0, i) + letter + word.slice(i)); if (i < word.length) consider(word.slice(0, i) + letter + word.slice(i + 1)); }
@@ -169,6 +187,16 @@ function russianGerundCommas(text, tokens, phrases) {
   return positions;
 }
 
+function overlaps(ranges, start, end) {
+  let low = 0, high = ranges.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (ranges[middle][1] <= start) low = middle + 1;
+    else high = middle;
+  }
+  return low < ranges.length && ranges[low][0] < end;
+}
+
 export async function checkLanguageText(text, options = {}) {
   text = String(text || '');
   const language = ['ru', 'uk', 'en'].includes(options.lang) ? options.lang : inferLanguage(text);
@@ -186,7 +214,12 @@ export async function checkLanguageText(text, options = {}) {
   const context = language === 'en' ? null : tokenContext(text, tokens, data.engine);
   const issues = [], identifiers = new Set();
   const opaque = [...text.matchAll(/https?:\/\/[^\s]+|\b[\w.+-]+@[\w.-]+\.[\p{L}]+|`[^`]*`/gu)].map(match => [match.index, match.index + match[0].length]);
-  const blocked = (start, end, allowAuthor) => opaque.some(([a, b]) => start < b && end > a) || tokens.some(token => (ignored.has(token.word) || !allowAuthor && authorRule(token.lookupKey)) && start < token.end && end > token.start);
+  const ignoredRanges = [], authorRanges = [];
+  for (const token of tokens) {
+    if (ignored.has(token.word)) ignoredRanges.push([token.start, token.end]);
+    if (authorRule(token.lookupKey)) authorRanges.push([token.start, token.end]);
+  }
+  const blocked = (start, end, allowAuthor) => overlaps(opaque, start, end) || overlaps(ignoredRanges, start, end) || !allowAuthor && overlaps(authorRanges, start, end);
   const add = (start, end, replacements, category, ruleId, message, requiresChoice = false) => {
     if (blocked(start, end, ruleId === 'author-typo-dictionary')) return;
     let suggestions = [...new Set(replacements)].filter(value => typeof value === 'string' && value !== text.slice(start, end) && value.length <= 256);
@@ -371,7 +404,7 @@ export async function checkLanguageText(text, options = {}) {
     const titleCase = token.raw[0] === token.raw[0].toUpperCase() && token.raw.slice(1) === token.raw.slice(1).toLowerCase();
     const allCaps = token.raw.length >= 5 && token.raw === token.raw.toUpperCase();
     if (alphabetMatches && (!requested || requested.has(token.word)) && !token.analyses.length && !containsWord(data, token.word) && !(language === 'en' && englishContraction(token.word, data)) && !lookup[token.lookupKey] && !proper && (ordinaryCase || titleCase || allCaps)) {
-      const candidates = spellingCandidates(token.word, language, data).filter(candidate => ordinaryCase || data.common.has(candidate));
+      const candidates = cachedSpellingCandidates(token.word, language, data).filter(candidate => ordinaryCase || data.common.has(candidate));
       const precedingAdjective = previous?.analyses.find(item => item.pos === 'adjective' && item.case);
       candidates.sort((a, b) => {
         const suitable = value => data.analyses.get(value)?.some(item => precedingAdjective && item.pos === 'noun' && item.case === precedingAdjective.case && item.number === precedingAdjective.number && (item.number === 'p' || item.gender === precedingAdjective.gender)

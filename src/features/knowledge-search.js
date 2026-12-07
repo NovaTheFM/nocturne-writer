@@ -1,3 +1,4 @@
+import { searchBatch } from '../core/compute.js';
 import { t, ui, msg, localizedLabels, localizedOptions } from '../core/i18n.js';
 import { escapeHtml } from '../core/utils.js';
 
@@ -71,28 +72,38 @@ function collectFields(value, label = '', fields = [], seen = new Set()) {
 export function searchKnowledge(worlds, query, { docs = [], floatingNotes = [] } = {}) {
   const terms = queryTerms(query), normalized = terms.map(fold);
   if (!terms.length) return [];
-  const results = [];
+  const results = [], notesById = new Map();
+  for (const note of floatingNotes) {
+    if (note.locked || note.protectedStore || !['character', 'location', 'note'].includes(note.scope)) continue;
+    if (!notesById.has(note.linkedId)) notesById.set(note.linkedId, []);
+    notesById.get(note.linkedId).push(note);
+  }
+  const indexRecords = records => {
+    const index = new Map();
+    for (const record of records || []) if (!index.has(record.id)) index.set(record.id, record);
+    return index;
+  };
+  let docIndex;
   for (const world of worlds) {
     if (!world || world.locked || world.protectedStore) continue;
+    docIndex ??= indexRecords(docs);
+    const links = [
+      ['characterIds', indexRecords(world.characters), t('Связанные персонажи')],
+      ['locationIds', indexRecords(world.locations), t('Связанные локации')],
+      ['noteIds', indexRecords(world.notes), t('Связанные записи')],
+      ['chapterIds', docIndex, t('Связанные главы')],
+      ['documentIds', docIndex, t('Связанные документы')],
+    ];
+    const items = [];
     const add = (type, item, parent = null) => {
       if (!item || item.locked || item.protectedStore) return;
       const fields = collectFields(item);
-      for (const [key, records, label] of [['characterIds', world.characters, t('Связанные персонажи')], ['locationIds', world.locations, t('Связанные локации')], ['noteIds', world.notes, t('Связанные записи')], ['chapterIds', docs, t('Связанные главы')], ['documentIds', docs, t('Связанные документы')]]) {
-        const names = (item[key] || []).map(id => (records || []).find(record => record.id === id)).filter(Boolean).map(record => record.displayName || record.name || record.title || '').join(', ');
+      for (const [key, records, label] of links) {
+        const names = (item[key] || []).map(id => records.get(id)).filter(Boolean).map(record => record.displayName || record.name || record.title || '').join(', ');
         if (names) fields.push({ label, text: names });
       }
-      for (const note of floatingNotes) {
-        if (!note.locked && !note.protectedStore && note.linkedId === item.id && ['character', 'location', 'note'].includes(note.scope)) {
-          fields.push(...collectFields({ title: note.title, body: note.body }, t('Плавающая заметка')));
-        }
-      }
-      const haystack = fold(fields.map(field => field.text).join('\n'));
-      if (!normalized.every(term => haystack.includes(term))) return;
-      const matchingFields = fields.filter(field => normalized.some(term => fold(field.text).includes(term)));
-      const title = item.displayName || item.name || item.title || (type === 'rules' ? t('Правило мира') : t('Без названия'));
-      results.push({ worldId: world.id, worldTitle: world.title || t('Произведение'), type, id: item.id, parentId: parent?.id,
-        parentTitle: parent?.title, title, fields: matchingFields,
-        score: normalized.filter(term => fold(title).includes(term)).length * 10 + matchingFields.length });
+      for (const note of notesById.get(item.id) || []) fields.push(...collectFields({ title: note.title, body: note.body }, t('Плавающая заметка')));
+      items.push({ type, item, parent, fields });
     };
     for (const type of ['characters', 'locations', 'timeline', 'notes']) {
       for (const item of world[type] || []) {
@@ -103,6 +114,20 @@ export function searchKnowledge(worlds, query, { docs = [], floatingNotes = [] }
     (world.rules || []).forEach((rule, index) => add('rules', typeof rule === 'string' ? { id: String(index), text: rule } : { ...rule, id: rule.id || String(index) }));
     const { characters, locations, timeline, notes, rules, ...metadata } = world;
     add('world', { ...metadata, id: world.id });
+    const haystacks = items.map(({ fields }) => fold(fields.map(field => field.text).join('\n')));
+    const matches = searchBatch(haystacks, normalized, true) || haystacks.flatMap((text, index) => normalized.every(term => text.includes(term)) ? [index] : []);
+    for (const index of matches) {
+      const { type, item, parent, fields } = items[index];
+      const matchingFields = fields.filter(field => {
+        const text = fold(field.text);
+        return normalized.some(term => text.includes(term));
+      });
+      const title = item.displayName || item.name || item.title || (type === 'rules' ? t('Правило мира') : t('Без названия'));
+      const foldedTitle = fold(title);
+      results.push({ worldId: world.id, worldTitle: world.title || t('Произведение'), type, id: item.id, parentId: parent?.id,
+        parentTitle: parent?.title, title, fields: matchingFields,
+        score: normalized.filter(term => foldedTitle.includes(term)).length * 10 + matchingFields.length });
+    }
   }
   return results.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title, 'ru'));
 }

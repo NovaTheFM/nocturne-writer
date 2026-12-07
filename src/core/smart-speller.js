@@ -1,5 +1,5 @@
 import { normalizeTypoToken, TYPO_LOOKUP } from './typos.js';
-import { checkLanguageTextAsync } from './language-checker-client.js';
+import { checkLanguageFragmentsAsync } from './language-checker-client.js';
 import { CLASSICAL_LANGUAGE_RULES } from './language-data/classical-rules.js';
 import { inferLanguage } from './language-detection.js';
 
@@ -158,8 +158,13 @@ function sharedRequest(text, lang, consumerSignal, url) {
 }
 
 async function localContext(text, options) {
-  const issues = [];
-  let offset = 0;
+  const issues = [], fragments = [];
+  let offset = 0, characters = 0;
+  const flush = async () => {
+    const batch = fragments.splice(0);
+    characters = 0;
+    for (const issue of await checkLanguageFragmentsAsync(batch, options)) issues.push(issue);
+  };
   for (const paragraph of text.split('\n')) {
     let start = 0;
     while (start < paragraph.length) {
@@ -171,12 +176,14 @@ async function localContext(text, options) {
         else { const space = paragraph.lastIndexOf(' ', end); if (space > start) end = space; }
       }
       const fragment = paragraph.slice(start, end);
-      for (const issue of await checkLanguageTextAsync(fragment, { ...options, sentenceStart: start === 0 || /[.!?…]\s*$/u.test(paragraph.slice(0, start)) })) issues.push({ ...issue, start: offset + start + issue.start, end: offset + start + issue.end });
+      fragments.push({ text: fragment, offset: offset + start, sentenceStart: start === 0 || /[.!?…]\s*$/u.test(paragraph.slice(0, start)) });
+      characters += fragment.length;
+      if (fragments.length >= 64 || characters >= 16000) await flush();
       start = end;
-      if (paragraph.length > 4000) await new Promise(resolve => setTimeout(resolve, 0));
     }
     offset += paragraph.length + 1;
   }
+  if (fragments.length) await flush();
   return issues;
 }
 

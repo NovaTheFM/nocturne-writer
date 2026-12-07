@@ -1,3 +1,4 @@
+import { bytesFromBase64, bytesToBase64 } from './compute.js';
 import { t } from './i18n.js';
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -13,19 +14,9 @@ async function keyFromPassword(password, salt) {
   );
 }
 
-function bytesToBase64(bytes) {
-  const view = new Uint8Array(bytes);
-  let binary = '';
-  const chunkSize = 0x8000;
-  for (let i = 0; i < view.length; i += chunkSize) {
-    binary += String.fromCharCode(...view.subarray(i, i + chunkSize));
-  }
-  return btoa(binary);
-}
-
 function base64ToBytes(value) {
   if (typeof value !== 'string' || !value) throw new Error(t('Зашифрованные данные неполны.'));
-  return Uint8Array.from(atob(value), (c) => c.charCodeAt(0));
+  return bytesFromBase64(value);
 }
 
 export async function encryptJson(payload, password) {
@@ -34,7 +25,7 @@ export async function encryptJson(payload, password) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const key = await keyFromPassword(password, salt);
   const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, enc.encode(JSON.stringify(payload)));
-  return { salt: bytesToBase64(salt), iv: bytesToBase64(iv), data: bytesToBase64(data) };
+  return { salt: bytesToBase64(salt), iv: bytesToBase64(iv), data: bytesToBase64(new Uint8Array(data)) };
 }
 
 export async function decryptJson(payload, password) {

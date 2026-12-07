@@ -1,3 +1,4 @@
+import { diffRanges, searchBatch } from '../core/compute.js';
 import { blockText } from '../core/utils.js';
 import { characterMentionForms } from '../core/name-inflections.js';
 
@@ -16,6 +17,29 @@ export function diffText(before = '', after = '', limit = 256) {
   const change = textChange(before, after), left = change.removed, right = change.added;
   const prefix = before.slice(0, change.start), suffix = before.slice(change.beforeEnd);
   if (!left || !right) return { segments: [{ type: 'equal', text: prefix }, { type: 'removed', text: left }, { type: 'added', text: right }, { type: 'equal', text: suffix }].filter(part => part.text), added: right.length, removed: left.length, approximate: false };
+  const ranges = diffRanges(left, right, limit);
+  if (ranges) {
+    if (!ranges.length) {
+      return { segments: [{ type: 'equal', text: prefix }, { type: 'removed', text: left }, { type: 'added', text: right }, { type: 'equal', text: suffix }].filter(part => part.text), added: right.length, removed: left.length, approximate: true };
+    }
+    const segments = [], types = ['equal', 'removed', 'added'];
+    const append = (type, text) => {
+      if (!text) return;
+      const previous = segments.at(-1);
+      if (previous?.type === type) previous.text += text;
+      else segments.push({ type, text });
+    };
+    append('equal', prefix);
+    let added = 0, removed = 0;
+    for (let index = 0; index < ranges.length; index += 3) {
+      const type = ranges[index], start = ranges[index + 1], length = ranges[index + 2];
+      append(types[type], (type === 2 ? right : left).slice(start, start + length));
+      if (type === 1) removed += length;
+      if (type === 2) added += length;
+    }
+    append('equal', suffix);
+    return { segments, added, removed, approximate: false };
+  }
   const vector = new Map([[1, 0]]), trace = [];
   const get = (map, key) => map.get(key) ?? -Infinity;
   let distance = -1;
@@ -72,6 +96,40 @@ export function findManuscriptText(text, query, options = {}) {
   return [...new Map(found.map(match => [`${match.start}:${match.end}`, match])).values()].sort((a, b) => a.start - b.start);
 }
 
+const searchBlocks = new WeakMap();
+
+function searchBlock(block) {
+  let cached = searchBlocks.get(block);
+  if (!cached || cached.html !== block.html) {
+    cached = { html: block.html, text: blockText(block), modes: new Map() };
+    searchBlocks.set(block, cached);
+  }
+  return cached;
+}
+
+function preparedBlock(block, options) {
+  const mode = (options.caseSensitive ? 1 : 0) | (options.foldYo ? 2 : 0);
+  let prepared = block.modes.get(mode);
+  if (!prepared) {
+    prepared = { source: fold(block.text, options) };
+    block.modes.set(mode, prepared);
+  }
+  return prepared;
+}
+
+function inflectionRanges(block, root) {
+  if (!block.stems) {
+    block.stems = new Map();
+    for (const token of block.source.matchAll(/[\p{L}\p{N}’'-]+/gu)) {
+      const key = stem(token[0]);
+      if (key.length < 3) continue;
+      if (!block.stems.has(key)) block.stems.set(key, []);
+      block.stems.get(key).push({ start: token.index, end: token.index + token[0].length });
+    }
+  }
+  return block.stems.get(root) || [];
+}
+
 export function collectManuscriptMatches(doc, query, options = {}, entities = []) {
   if (!doc || doc.locked || !String(query).trim()) return [];
   const mode = query.includes(';') ? 'all' : options.mode || 'phrase';
@@ -85,10 +143,33 @@ export function collectManuscriptMatches(doc, query, options = {}, entities = []
     }) : [];
     return [...new Set([term, ...names])];
   });
-  const blocks = (doc.ast?.blocks || []).map((block, blockIndex) => ({ text: blockText(block), blockId: block.id, blockIndex }));
-  if (doc.docType === 'book-chapter') blocks.unshift({ text: [doc.workTitle, doc.volume, doc.chapterNumber, doc.bookStatus].filter(Boolean).join(' '), blockId: 'meta', blockIndex: -1 });
-  return blocks.flatMap(block => {
-    const groups = alternatives.map(variants => variants.flatMap(term => findManuscriptText(block.text, term, options)));
+  const blocks = (doc.ast?.blocks || []).map((block, blockIndex) => ({ cached: searchBlock(block), blockId: block.id, blockIndex }));
+  if (doc.docType === 'book-chapter') {
+    const text = [doc.workTitle, doc.volume, doc.chapterNumber, doc.bookStatus].filter(Boolean).join(' ');
+    blocks.unshift({ cached: { text, modes: new Map() }, blockId: 'meta', blockIndex: -1 });
+  }
+  const needles = [...new Set(alternatives.flat().filter(term => String(term).trim()))].map(term => ({ term, folded: fold(term, options) }));
+  const byTerm = new Map(needles.map(({ term }, index) => [term, index]));
+  const roots = needles.map(({ folded }) => options.inflections && !/\s/u.test(folded) && folded.length >= 4 ? stem(folded) : '');
+  const prepared = blocks.map(block => preparedBlock(block.cached, options));
+  const exact = searchBatch(prepared.map(block => block.source), needles.map(needle => needle.folded));
+  const literal = new Map();
+  if (exact) for (let index = 0; index < exact.length; index += 3) {
+    const row = exact[index], term = exact[index + 1], start = exact[index + 2], key = row * needles.length + term;
+    const end = start + needles[term].folded.length, { text } = blocks[row].cached;
+    if (options.wholeWords && (wordChar(text[start - 1]) || wordChar(text[end]))) continue;
+    if (!literal.has(key)) literal.set(key, []);
+    literal.get(key).push({ start, end });
+  }
+  return blocks.flatMap((block, row) => {
+    const { text } = block.cached;
+    const groups = alternatives.map(variants => variants.flatMap(term => {
+      if (!exact) return findManuscriptText(text, term, options);
+      const index = byTerm.get(term);
+      if (index === undefined) return [];
+      const matches = literal.get(row * needles.length + index) || [];
+      return roots[index].length >= 3 ? matches.concat(inflectionRanges(prepared[row], roots[index])) : matches;
+    }));
     if (mode !== 'any' && groups.some(group => !group.length)) return [];
     const unique = [...new Map(groups.flat().map(match => [`${match.start}:${match.end}`, match])).values()].sort((a, b) => a.start - b.start || b.end - a.end);
     let coveredEnd = -1;
@@ -97,6 +178,6 @@ export function collectManuscriptMatches(doc, query, options = {}, entities = []
       coveredEnd = match.end;
       return true;
     });
-    return matches.map(match => ({ ...match, docId: doc.id, docTitle: doc.title, blockId: block.blockId, blockIndex: block.blockIndex, query }));
+    return matches.map(({ start, end }) => ({ start, end, text: text.slice(start, end), docId: doc.id, docTitle: doc.title, blockId: block.blockId, blockIndex: block.blockIndex, query }));
   }).sort((a, b) => a.blockIndex - b.blockIndex || a.start - b.start);
 }

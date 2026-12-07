@@ -1,3 +1,5 @@
+import { sameBackupRecords } from '../core/compute.js';
+
 const collections = ['characters', 'locations', 'timeline', 'notes', 'rules'];
 const unavailable = value => !!(value?.locked || value?.protectedStore || value?.encrypted && !value?.ast && !value?.pmJson && !value?.characters);
 
@@ -15,13 +17,27 @@ export function backupStats(payload = {}) {
   };
 }
 
+const transientFields = new Set(['updatedAt', 'createdAt', 'renderRevision', 'historyUndoId', 'encrypted', 'locked']);
+
+function retained(value, key) {
+  if (transientFields.has(key) || key.startsWith('_')) return false;
+  if ((value.pmJson || value.ast) && (key === 'summary' || key === 'body')) return false;
+  return !value.pmJson || key !== 'ast';
+}
+
+function projectRecord(value) {
+  return Object.fromEntries(Object.keys(value).filter(key => retained(value, key)).map(key => [key, value[key]]));
+}
+
 function content(value) {
   if (Array.isArray(value)) return value.map(content);
   if (!value || typeof value !== 'object') return value;
-  const ignored = new Set(['updatedAt', 'createdAt', 'renderRevision', 'historyUndoId', 'encrypted', 'locked']);
-  if (value.pmJson || value.ast) { ignored.add('summary'); ignored.add('body'); }
-  if (value.pmJson) ignored.add('ast');
-  return Object.fromEntries(Object.keys(value).sort().filter(key => !ignored.has(key) && !key.startsWith('_')).map(key => [key, content(value[key])]));
+  return Object.fromEntries(Object.keys(value).sort().filter(key => retained(value, key)).map(key => [key, content(value[key])]));
+}
+
+function equalContent(left, right) {
+  if (left === right) return true;
+  return sameBackupRecords(left, right, projectRecord) ?? JSON.stringify(content(left)) === JSON.stringify(content(right));
 }
 
 export function compareBackup(current, incoming) {
@@ -39,7 +55,7 @@ export function compareBackup(current, incoming) {
   const a = flatten(current), b = flatten(incoming), rows = [];
   for (const key of new Set([...a.keys(), ...b.keys()])) {
     const before = a.get(key), after = b.get(key), item = after || before;
-    const state = unavailable(before?.record) || unavailable(after?.record) ? 'unavailable' : !before ? 'added' : !after ? 'missing' : JSON.stringify(content(before.record)) !== JSON.stringify(content(after.record)) ? 'changed' : 'same';
+    const state = unavailable(before?.record) || unavailable(after?.record) ? 'unavailable' : !before ? 'added' : !after ? 'missing' : !equalContent(before.record, after.record) ? 'changed' : 'same';
     rows.push({ ...item, record: undefined, state });
   }
   for (const id of blocked) {

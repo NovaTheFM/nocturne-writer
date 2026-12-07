@@ -1,3 +1,4 @@
+import { canvasVisibility } from '../../core/compute.js';
 import { t } from '../../core/i18n.js';
 import { escapeHtml as esc } from '../../core/utils.js';
 import { camera, screenToWorld, zoomAt, fitCamera, createNode, ancestors, indexNodes, nodeStates, isPinned, canTransform, canArrange, selectionRoots, removeNodes } from './model.js';
@@ -103,7 +104,10 @@ export class KnowledgeCanvas extends CanvasActions {
     if (this.measureCache.has(key)) return this.measureCache.get(key);
     this.measurer.className = `kw-text-measure kw-text-${style}`; Object.assign(this.measurer.style, { width: fixed ? `${width}px` : 'max-content', maxWidth: `${width}px`, fontSize: fontSize ? `${fontSize}px` : '' }); this.measurer.textContent = node.text || t('Текст');
     const box = this.measurer.getBoundingClientRect(), minHeight = Math.max(22, box.height + 6), size = { width: Math.max(24, box.width + 6), height: Math.max(minHeight, node.textHeight || 0), minHeight };
-    if (this.measureCache.size > 400) this.measureCache.clear(); this.measureCache.set(key, size); return size;
+    const capacity = Math.max(400, this.board.nodes.length * 3);
+    if (this.measureCache.size >= capacity) this.measureCache.delete(this.measureCache.keys().next().value);
+    this.measureCache.set(key, size);
+    return size;
   }
   applyCamera(view) {
     this.freezeHover(!!this.camera.moving || ['pan', 'pinch'].includes(this.gesture?.type));
@@ -141,11 +145,17 @@ export class KnowledgeCanvas extends CanvasActions {
   renderVisible({ reuse = false } = {}) {
     this.lastCull = performance.now();
     const visible = new Set(), folders = [], zoom = this.view.zoom, width = this.viewport.clientWidth, height = this.viewport.clientHeight;
+    const mask = canvasVisibility(this.rects, this.view, width, height);
+    let index = 0;
     for (const [id, geometry] of this.rects) {
+      if (mask?.[index++] === 0) continue;
       const node = this.byId.get(id); if (!node) continue;
       if (geometry.miniHidden && !this.elements.has(id)) continue;
-      const x = geometry.worldX * zoom + this.view.x, y = geometry.worldY * zoom + this.view.y;
-      if (x > width + 260 || y > height + 260 || x + geometry.width * zoom < -260 || y + geometry.height * zoom < -260 || geometry.parentId && !visible.has(geometry.parentId)) continue;
+      if (!mask) {
+        const x = geometry.worldX * zoom + this.view.x, y = geometry.worldY * zoom + this.view.y;
+        if (x > width + 260 || y > height + 260 || x + geometry.width * zoom < -260 || y + geometry.height * zoom < -260) continue;
+      }
+      if (geometry.parentId && !visible.has(geometry.parentId)) continue;
       visible.add(id); let element = this.elements.get(id);
       if (reuse && element && !element.hidden) continue;
       if (!element) { element = this.createElement(node); this.elements.set(id, element); }

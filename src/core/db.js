@@ -140,6 +140,18 @@ export class Database {
     return result;
   }
 
+  async putDocuments(documents) {
+    if (!documents.length) return;
+    const guards = documents.filter(doc => this.documentVersions.has(doc.id))
+      .map(doc => ({ id: doc.id, value: this.documentVersions.get(doc.id) }));
+    try {
+      await this.atomicWrite({ docs: documents }, { expect: { docs: guards } });
+    } catch (error) {
+      if (error.code !== 'SYNC_RETRY') throw error;
+      for (const doc of documents) await this.put('docs', doc);
+    }
+  }
+
   async delete(name, id, { origin } = {}) {
     await this.open();
     const tx = this.db.transaction(name, 'readwrite');

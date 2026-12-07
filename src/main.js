@@ -26,6 +26,7 @@ import {
   uid,
   localDateKey,
 } from './core/utils.js';
+import { buildDocxRuns, buildStoredZip } from './core/compute.js';
 import { encryptJson, decryptJson } from './core/crypto.js';
 import { stripSecrets } from './core/record-protection.js';
 import { TYPO_LOOKUP, normalizeTypoToken } from './core/typos.js';
@@ -23246,14 +23247,17 @@ ${raw}`;
       if (pane.type === 'document' && pane.isNoteDoc && !await this.saveDocById(pane.docId, { silent: true })) throw new Error(t('Ошибка сохранения.'));
     }
     const encryptedSafe = this.state.settings.e2e && !options.plaintextE2e;
+    const pendingDocs = [];
     for (const doc of this.state.docs) {
       if (!doc.locked && (!this.state.settings.e2e || this.state.sessionPassword)) {
         this.nocturneEditor.syncDocFromEditorByDocId(doc.id);
         const record = structuredClone(doc);
         delete record.encrypted;
-        await this.db.put('docs', record);
+        if (this.state.settings.e2e || !this.db.putDocuments) await this.db.put('docs', record);
+        else pendingDocs.push(record);
       }
     }
+    if (pendingDocs.length) await this.db.putDocuments(pendingDocs);
     await this.saveLore();
     await this.persistGlobalNotes();
     const readRecords = name => encryptedSafe ? this.db.getAllRaw(name) : this.db.getAll(name);
@@ -24807,18 +24811,28 @@ ${raw}`;
     }
     if (doc.locked) throw new Error(t('Введите мастер-пароль перед экспортом.'));
     if (!docOverride) this.nocturneEditor.syncDocFromEditorByDocId(doc.id);
+    const fragments = [];
+    const queueRuns = html => { fragments.push(String(html)); return fragments.length - 1; };
     const paragraphs = (doc.ast.blocks || []).flatMap((block) => {
       const align = block.align && block.align !== 'left' ? `<w:jc w:val="${block.align === 'center' ? 'center' : block.align === 'right' ? 'right' : 'both'}"/>` : '';
       if (block.type === 'divider') return '<w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="4" w:color="999999"/></w:pBdr></w:pPr></w:p>';
       if (block.type === 'heading') {
         const level = Math.max(1, Math.min(3, Number(block.level) || 2));
-        return `<w:p><w:pPr><w:pStyle w:val="Heading${level}"/>${align}</w:pPr>${this.docxRunsFromHtml(block.html || '')}</w:p>`;
+        return { opening: `<w:p><w:pPr><w:pStyle w:val="Heading${level}"/>${align}</w:pPr>`, fragment: queueRuns(block.html || '') };
       }
       const style = block.type === 'quote' ? '<w:pStyle w:val="Quote"/>' : '';
-      const fragment = document.createElement('template'); fragment.innerHTML = block.html || '';
-      const parts = block.type === 'quote' && fragment.content.querySelector('p') ? [...fragment.content.children].map(part => part.innerHTML) : [block.html || ''];
-      return parts.map(html => `<w:p><w:pPr>${style}<w:spacing w:after="180" w:line="360" w:lineRule="auto"/>${align}</w:pPr>${this.docxRunsFromHtml(html)}</w:p>`);
-    }).join('');
+      let parts = [block.html || ''];
+      if (block.type === 'quote') {
+        const fragment = document.createElement('template');
+        fragment.innerHTML = parts[0];
+        if (fragment.content.querySelector('p')) parts = [...fragment.content.children].map(part => part.innerHTML);
+      }
+      const opening = `<w:p><w:pPr>${style}<w:spacing w:after="180" w:line="360" w:lineRule="auto"/>${align}</w:pPr>`;
+      return parts.map(html => ({ opening, fragment: queueRuns(html) }));
+    });
+    const preparedRuns = buildDocxRuns(fragments);
+    const paragraphXml = paragraphs.map(part => typeof part === 'string' ? part
+      : part.opening + (preparedRuns?.[part.fragment] ?? this.docxRunsFromHtml(fragments[part.fragment])) + '</w:p>').join('');
     const notes = (includeNotes ? [doc.description, doc.notes, this.state.globalNotes] : []).filter(Boolean).map((note, index) => (
       `<w:p><w:pPr><w:pStyle w:val="${index === 0 ? 'Subtitle' : 'Quote'}"/></w:pPr><w:r><w:t>${this.xmlEscape(note)}</w:t></w:r></w:p>`
     )).join('');
@@ -24828,7 +24842,7 @@ ${raw}`;
       'docProps/core.xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/cp:coreProperties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${this.xmlEscape(doc.title)}</dc:title><dc:creator>${this.xmlEscape(this.state.settings.authorName || 'Nocturne')}</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">${new Date().toISOString()}</dcterms:created></cp:coreProperties>`,
       'word/_rels/document.xml.rels': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>`,
       'word/styles.xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:rPr><w:rFonts w:ascii="Georgia" w:hAnsi="Georgia"/><w:sz w:val="24"/></w:rPr></w:style>${[1, 2, 3].map(level => `<w:style w:type="paragraph" w:styleId="Heading${level}"><w:name w:val="heading ${level}"/><w:basedOn w:val="Normal"/><w:pPr><w:keepNext/><w:outlineLvl w:val="${level - 1}"/></w:pPr><w:rPr><w:b/><w:sz w:val="${40 - level * 4}"/></w:rPr></w:style>`).join('')}<w:style w:type="paragraph" w:styleId="Subtitle"><w:name w:val="Subtitle"/><w:rPr><w:i/><w:color w:val="666666"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:pPr><w:ind w:left="720"/></w:pPr><w:rPr><w:i/></w:rPr></w:style></w:styles>`,
-      'word/document.xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${notes}${paragraphs}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body></w:document>`,
+      'word/document.xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${notes}${paragraphXml}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body></w:document>`,
     };
     const blob = new Blob([this.createZip(files)], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
     if (returnBlob) return blob;
@@ -25112,6 +25126,8 @@ ${raw}`;
   }
 
   createZip(files) {
+    const packed = buildStoredZip(files);
+    if (packed) return packed;
     const encoder = new TextEncoder();
     const chunks = [];
     const central = [];
