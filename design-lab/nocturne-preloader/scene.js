@@ -8,57 +8,63 @@
   const context = canvas.getContext('2d', { alpha: true });
   if (!context) return;
 
-  // Each cubic ends with nib pressure. Positions share the word's baseline.
+  const touch = 62;
+  const corner = 176;
+  const draw = 324;
+  const carry = 462;
+  const sweep = 580;
+
+  // Each cubic specifies end pressure, end speed and an optional mid-stroke push.
   const lettering = [
     { start: [-21, -18, .10], curves: [
-      [-10, 3, 7, 5, 20, -7, .53],
-      [39, -24, 48, -66, 57, -95, .75],
-      [62, -111, 67, -127, 74, -123, .25],
-      [81, -119, 78, -88, 82, -66, .83],
-      [87, -41, 96, -9, 105, -2, .69],
-      [115, 7, 127, -49, 139, -79, .30],
-      [149, -105, 157, -121, 169, -124, .57],
-      [184, -128, 187, -114, 177, -109, .11],
+      [-10, 3, 7, 5, 20, -7, .53, draw],
+      [39, -24, 48, -66, 57, -95, .75, carry, sweep],
+      [62, -111, 67, -127, 74, -123, .25, touch],
+      [81, -119, 78, -88, 82, -66, .83, carry],
+      [87, -41, 96, -9, 105, -2, .69, corner, carry],
+      [115, 7, 127, -49, 139, -79, .30, carry, sweep],
+      [149, -105, 157, -121, 169, -124, .57, corner, carry],
+      [184, -128, 187, -114, 177, -109, .11, touch, draw],
     ] },
     { start: [140, -5, .10], curves: [
-      [148, -11, 151, -40, 168, -56, .35],
-      [182, -70, 197, -66, 194, -44, .34],
-      [191, -25, 174, 3, 156, 0, .85],
-      [141, -3, 146, -29, 159, -47, .54],
-      [168, -62, 182, -68, 184, -59, .22],
-      [183, -46, 194, -42, 211, -47, .15],
-      [227, -52, 236, -65, 240, -59, .26],
-      [247, -49, 231, -68, 217, -57, .40],
-      [201, -45, 191, -10, 204, -2, .90],
-      [224, 12, 248, -18, 263, -44, .20],
-      [274, -65, 279, -89, 284, -92, .15],
-      [289, -97, 279, -76, 275, -69, .36],
-      [261, -44, 239, -9, 247, -2, .96],
-      [254, 5, 270, -2, 283, -19, .12],
+      [148, -11, 151, -40, 168, -56, .35, carry],
+      [182, -70, 197, -66, 194, -44, .34, draw],
+      [191, -25, 174, 3, 156, 0, .85, corner, carry],
+      [141, -3, 146, -29, 159, -47, .54, carry],
+      [168, -62, 182, -68, 184, -59, .22, corner],
+      [183, -46, 194, -42, 211, -47, .15, carry],
+      [227, -52, 236, -65, 240, -59, .26, touch, carry],
+      [247, -49, 231, -68, 217, -57, .40, draw],
+      [201, -45, 191, -10, 204, -2, .90, corner, carry],
+      [224, 12, 248, -18, 263, -44, .20, sweep],
+      [274, -65, 279, -89, 284, -92, .15, touch],
+      [289, -97, 279, -76, 275, -69, .36, draw],
+      [261, -44, 239, -9, 247, -2, .96, corner, carry],
+      [254, 5, 270, -2, 283, -19, .12, touch, carry],
     ] },
     { start: [238, -53, .12], curves: [
-      [257, -58, 279, -58, 299, -63, .40],
-      [306, -65, 310, -67, 309, -64, .18],
-      [301, -49, 276, -13, 283, -3, .85],
-      [291, 10, 311, -9, 320, -26, .30],
-      [329, -40, 335, -58, 340, -64, .26],
-      [345, -68, 311, -9, 320, -2, .86],
-      [332, 8, 357, -18, 369, -52, .20],
-      [372, -66, 379, -68, 379, -60, .43],
-      [373, -40, 390, -50, 400, -55, .48],
-      [396, -44, 367, -8, 380, 0, .85],
-      [393, 8, 422, -25, 435, -55, .21],
-      [442, -69, 439, -67, 432, -53, .38],
-      [427, -44, 425, -42, 424, -40, .75],
-      [415, -23, 407, -7, 402, 0, .9],
-      [422, -25, 441, -56, 456, -61, .22],
-      [475, -66, 465, -45, 452, -25, .76],
-      [434, 7, 452, 8, 476, -19, .20],
-      [490, -32, 509, -42, 509, -54, .38],
-      [508, -67, 489, -62, 475, -47, .59],
-      [457, -26, 462, -7, 478, -1, .93],
-      [495, 8, 525, -6, 548, -26, .43],
-      [559, -37, 572, -47, 584, -40, .09],
+      [257, -58, 279, -58, 299, -63, .40, draw, sweep],
+      [306, -65, 310, -67, 309, -64, .18, touch],
+      [301, -49, 276, -13, 283, -3, .85, corner, carry],
+      [291, 10, 311, -9, 320, -26, .30, sweep],
+      [329, -40, 335, -58, 340, -64, .26, touch],
+      [345, -68, 311, -9, 320, -2, .86, corner, carry],
+      [332, 8, 357, -18, 369, -52, .20, carry, sweep],
+      [372, -66, 379, -68, 379, -60, .43, corner],
+      [373, -40, 390, -50, 400, -55, .48, touch, draw],
+      [396, -44, 367, -8, 380, 0, .85, corner, carry],
+      [393, 8, 422, -25, 435, -55, .21, carry, sweep],
+      [442, -69, 439, -67, 432, -53, .38, corner],
+      [427, -44, 425, -42, 424, -40, .75, draw],
+      [415, -23, 407, -7, 402, 0, .9, corner],
+      [422, -25, 441, -56, 456, -61, .22, carry, sweep],
+      [475, -66, 465, -45, 452, -25, .76, draw],
+      [434, 7, 452, 8, 476, -19, .20, carry],
+      [490, -32, 509, -42, 509, -54, .38, corner, carry],
+      [508, -67, 489, -62, 475, -47, .59, draw],
+      [457, -26, 462, -7, 478, -1, .93, corner, carry],
+      [495, 8, 525, -6, 548, -26, .43, sweep],
+      [559, -37, 572, -47, 584, -40, .09, touch],
     ] },
   ];
 
@@ -66,16 +72,9 @@
   const lerp = (from, to, t) => from + (to - from) * t;
   const smooth = t => t * t * (3 - 2 * t);
   const glide = t => t ** 3 * (10 - 15 * t + 6 * t * t);
+  const arrive = t => t * t * (6 - 8 * t + 3 * t * t);
   const phase = (time, from, to) => clamp((time - from) / (to - from));
   const inkSettleTime = .62;
-
-  function coast(progress) {
-    const ramp = .22;
-    if (progress > 1 - ramp) return 1 - coast(1 - progress);
-    if (progress >= ramp) return (progress - ramp / 2) / (1 - ramp);
-    const t = progress / ramp;
-    return ramp * t ** 3 * (1 - t / 2) / (1 - ramp);
-  }
 
   function cubic(from, first, second, to, t) {
     const inverse = 1 - t;
@@ -84,20 +83,24 @@
 
   function sampleStroke({ start, curves }) {
     let [startX, startY, startPressure] = start;
+    let startSpeed = touch;
     let distance = 0;
-    const points = [{ x: startX, y: startY, pressure: startPressure, distance }];
-    for (const [x1, y1, x2, y2, x, y, pressure] of curves) {
+    const points = [{ x: startX, y: startY, pressure: startPressure, speed: startSpeed, distance, roll: 0 }];
+    for (const [x1, y1, x2, y2, x, y, pressure, endSpeed, peakSpeed] of curves) {
       const length = Math.hypot(x1 - startX, y1 - startY) + Math.hypot(x2 - x1, y2 - y1) + Math.hypot(x - x2, y - y2);
       const steps = Math.max(6, Math.ceil(length / 2));
+      const middle = (startSpeed + endSpeed) / 2;
+      const push = peakSpeed === undefined ? 0 : peakSpeed - middle;
       for (let step = 1; step <= steps; step++) {
         const t = step / steps;
         const nextX = cubic(startX, x1, x2, x, t);
         const nextY = cubic(startY, y1, y2, y, t);
         const previous = points.at(-1);
         distance += Math.hypot(nextX - previous.x, nextY - previous.y);
-        points.push({ x: nextX, y: nextY, pressure: lerp(startPressure, pressure, smooth(t)), distance });
+        const speed = lerp(startSpeed, endSpeed, smooth(t)) + push * (4 * t * (1 - t)) ** 1.3;
+        points.push({ x: nextX, y: nextY, pressure: lerp(startPressure, pressure, smooth(t)), speed, distance });
       }
-      [startX, startY, startPressure] = [x, y, pressure];
+      [startX, startY, startPressure, startSpeed] = [x, y, pressure, endSpeed];
     }
     let elapsed = 0;
     points[0].elapsed = elapsed;
@@ -111,12 +114,15 @@
       const outX = after.x - point.x;
       const outY = after.y - point.y;
       const turn = Math.abs(Math.atan2(inX * outY - inY * outX, inX * outX + inY * outY));
-      const edgeDistance = Math.min(point.distance, distance - previous.distance);
-      const release = lerp(.20, 1, Math.sqrt(clamp(edgeDistance / 19)));
       const pressure = (previous.pressure + point.pressure) / 2;
-      const speed = 256 * release * (1 - .38 * pressure) / (1 + turn * .84);
-      elapsed += (point.distance - previous.distance) / speed;
+      const speed = (point.speed + previous.speed) / 2 * (1 - .18 * pressure) / (1 + turn * .47);
+      const interval = (point.distance - previous.distance) / speed;
+      elapsed += interval;
       point.elapsed = elapsed;
+      // The grip follows the pull of the stroke with a little lag through reversals.
+      const length = Math.hypot(after.x - before.x, after.y - before.y) || 1;
+      const roll = (-.10 * (inX + outX) + .042 * (inY + outY)) / length * Math.min(1, speed / carry);
+      point.roll = lerp(previous.roll, roll, 1 - Math.exp(-interval / .092));
     }
     return { points, duration: elapsed };
   }
@@ -150,24 +156,24 @@
     return outline;
   }
 
-  const timings = { liftStart: .35, nibClears: .99, liftEnd: 1.59, abovePage: 2.85, writingStart: 3.24 };
+  const timings = { liftStart: .19, nibClears: .58, liftEnd: .97, abovePage: 1.62, writingStart: 1.88 };
   let nextStart = timings.writingStart;
   const strokes = lettering.map((stroke, index) => {
     const { points, duration } = sampleStroke(stroke);
     const start = nextStart;
-    const moveStart = start + .11;
+    const moveStart = start + (index === 0 ? .086 : .050);
     const end = moveStart + duration;
     const next = lettering[index + 1];
     if (next) {
       const last = points.at(-1);
-      nextStart = end + .48 + Math.hypot(next.start[0] - last.x, next.start[1] - last.y) / 210;
+      nextStart = end + .25 + Math.hypot(next.start[0] - last.x, next.start[1] - last.y) / 360;
     }
     return { points, start, moveStart, end, outline: inkOutline(points) };
   });
   const lastStroke = strokes.at(-1);
-  const returnStart = lastStroke.end + .51;
-  const returnEnd = returnStart + 2.63;
-  const duration = returnEnd + .68;
+  const returnStart = lastStroke.end + .28;
+  const returnEnd = returnStart + 1.36;
+  const duration = returnEnd + .65;
 
   function depositedPoints(stroke, elapsed) {
     if (elapsed <= 0) return stroke.points.slice(0, 1);
@@ -180,6 +186,7 @@
       x: lerp(previous.x, end.x, fraction),
       y: lerp(previous.y, end.y, fraction),
       pressure: lerp(previous.pressure, end.pressure, fraction),
+      roll: lerp(previous.roll, end.roll, fraction),
       elapsed,
     };
     return [...stroke.points.slice(0, index), point];
@@ -228,19 +235,22 @@
     const exitY = inkY - 9 * propScale;
     const hoverX = inkX - 26 * propScale;
     const hoverY = inkY - 77 * propScale;
+    const aboveMouthX = inkX - 42 * propScale;
+    const aboveMouthY = inkY - 41 * propScale;
     const idle = -.62;
     const writing = stage.portrait ? -.27 : .16;
-    const returnAngle = writing - .10;
+    const returnAngle = writing - .15;
+    const entryAngle = idle + .12;
     if (time <= timings.nibClears) {
       const lift = glide(phase(time, timings.liftStart, timings.nibClears));
       return { x: lerp(seatedX, exitX, lift), y: lerp(seatedY, exitY, lift), angle: idle };
     }
     if (time <= timings.liftEnd) {
-      const lift = glide(phase(time, timings.nibClears, timings.liftEnd));
+      const lift = arrive(phase(time, timings.nibClears, timings.liftEnd));
       return { x: lerp(exitX, hoverX, lift), y: lerp(exitY, hoverY, lift), angle: lerp(idle, -.17, lift) };
     }
     if (time < timings.abovePage) {
-      const t = coast(phase(time, timings.liftEnd, timings.abovePage));
+      const t = arrive(phase(time, timings.liftEnd, timings.abovePage));
       const targetY = wordY + first.y - 16;
       const approach = hoverY - targetY;
       return {
@@ -256,7 +266,7 @@
     if (active) {
       const { point, contact } = active;
       const pressure = point.pressure * contact;
-      return { x: wordX + point.x, y: wordY + point.y, lift: 0, pressure, angle: writing + pressure * .058 };
+      return { x: wordX + point.x, y: wordY + point.y, lift: 0, pressure, angle: writing + point.roll + pressure * .058 };
     }
     if (time < lastStroke.end) {
       const nextIndex = strokes.findIndex(stroke => stroke.start > time);
@@ -265,30 +275,40 @@
       const from = previousStroke.points.at(-1);
       const to = nextStroke.points[0];
       const t = phase(time, previousStroke.end, nextStroke.start);
-      const travel = coast(phase(t, .07, .94));
-      const lift = smooth(phase(t, 0, .31)) * (1 - glide(phase(t, .58, 1)));
-      const height = Math.min(43, 17 + Math.hypot(to.x - from.x, to.y - from.y) * .09);
+      const travel = arrive(phase(t, .09, .95));
+      const lift = smooth(phase(t, 0, .30)) * (1 - glide(phase(t, .52, 1)));
+      const height = Math.min(32, 12 + Math.hypot(to.x - from.x, to.y - from.y) * .12);
+      const releasedAngle = writing + from.roll + from.pressure * .058;
       return {
         x: wordX + lerp(from.x, to.x, travel),
         y: wordY + lerp(from.y, to.y, travel),
         lift: height * lift,
-        angle: writing - lift * .12,
+        angle: lerp(releasedAngle, writing, smooth(t)) - lift * .15,
       };
     }
     if (time < returnStart) {
-      const t = glide(phase(time, lastStroke.end, returnStart));
-      return { x: wordX + last.x + 11 * t, y: wordY + last.y, lift: 29 * t, angle: lerp(writing, returnAngle, t) };
+      const t = arrive(phase(time, lastStroke.end, returnStart));
+      const releasedAngle = writing + last.roll + last.pressure * .058;
+      return { x: wordX + last.x + 13 * t, y: wordY + last.y, lift: 24 * t, angle: lerp(releasedAngle, returnAngle, t) };
     }
     if (time < returnEnd) {
-      const t = coast(phase(time, returnStart, returnEnd));
+      const flight = phase(time, returnStart, returnEnd);
+      const t = arrive(flight);
+      const startX = wordX + last.x + 13;
+      const startY = wordY + last.y - 24;
       return {
-        x: lerp(wordX + last.x + 11, exitX, t),
-        y: cubic(wordY + last.y - 29, wordY + last.y - 88, inkY - 98, exitY, t),
-        angle: lerp(returnAngle, idle, smooth(t)),
+        x: cubic(startX, lerp(startX, aboveMouthX, .30), aboveMouthX + 52, aboveMouthX, t),
+        y: cubic(startY, startY - 73, aboveMouthY - 63, aboveMouthY, t),
+        angle: lerp(returnAngle, entryAngle, smooth(phase(flight, .14, .87))),
       };
     }
-    const t = glide(phase(time, returnEnd, duration));
-    return { x: lerp(exitX, seatedX, t), y: lerp(exitY, seatedY, t), angle: idle };
+    const landing = phase(time, returnEnd, duration);
+    const t = arrive(landing);
+    return {
+      x: lerp(aboveMouthX, seatedX, t),
+      y: lerp(aboveMouthY, seatedY, t),
+      angle: lerp(entryAngle, idle, smooth(phase(landing, .28, 1))),
+    };
   }
 
   function pool(x, y, width, height, color) {
