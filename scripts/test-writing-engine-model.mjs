@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Editor, Extension, StarterKit, Step, Transform } from '../src/vendor/tiptap/nocturne-tiptap.bundle.js';
-import { configureWritingEngine, createWritingEngine, writingCommandStatus, writingEngineStatus, writingLayout } from '../src/editor/rust-writing-engine.js';
+import { Editor, Extension, Mapping, StarterKit, Step, StepMap, Transform } from '../src/vendor/tiptap/nocturne-tiptap.bundle.js';
+import { configureWritingEngine, createWritingEngine, writingCommandStatus, writingEngineStatus, writingHistoryStatus, writingLayout } from '../src/editor/rust-writing-engine.js';
 import { planPageBreaks } from '../src/editor/page-break-compute.js';
 
 const attributes = Extension.create({
@@ -166,7 +166,32 @@ test('uses native layout for short and long manuscripts, visual line positions a
     const blocks = Array.from({ length: 65 }, (_, index) => ({ top: index * 25, height: 19 }));
     assert.deepEqual(layout.viewport({ mode: 'blocks', blocks, stride: 300 }, 800, 500, 20, 350),
       { first: 2, last: 65, prefix: 50 * (350 / 300) });
-    assert.deepEqual(layout.status(), { pagePlans: 3, lineGroups: 1, lineStarts: 1, viewportPlans: 2 });
+    assert.deepEqual(layout.wrap('abc def ghij', 6, 2, false, (from, to) => to - from), [4, 8]);
+    assert.deepEqual(layout.status(), { pagePlans: 3, lineGroups: 1, lineStarts: 1, viewportPlans: 2, wraps: 1 });
+  } finally {
+    await configureWritingEngine(false);
+  }
+});
+
+test('maps forward, inverted and mirrored selections with the same deletion flags and recovery as the baseline', async () => {
+  const deletion = new StepMap([2, 400000, 0]);
+  const mapping = new Mapping();
+  mapping.appendMap(deletion);
+  mapping.appendMap(deletion.invert(), 0);
+  mapping.appendMap(new StepMap([10, 0, 2, 50, 8, 3]));
+  const targets = [mapping, mapping.slice(1), deletion, deletion.invert()];
+  const cases = [0, 1, 2, 4, 17, 50, 58, 600, 300001, 400002, 400006];
+
+  const record = () => targets.map(target => cases.map(pos => [-1, 1].map(assoc => {
+    const result = target.mapResult(pos, assoc);
+    return [target.map(pos, assoc), result.pos, result.deletedBefore, result.deletedAfter, result.deletedAcross,
+      result.deleted, result.recover];
+  })));
+  const baseline = record();
+  assert.equal(await configureWritingEngine(true), true);
+  try {
+    assert.deepEqual(record(), baseline);
+    assert.ok(writingHistoryStatus().mapped >= cases.length * targets.length);
   } finally {
     await configureWritingEngine(false);
   }

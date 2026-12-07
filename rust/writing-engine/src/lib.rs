@@ -1,9 +1,16 @@
 mod commands;
+#[cfg(target_arch = "wasm32")]
+mod history;
 mod inline;
 mod input;
 mod layout;
+mod mapping;
 #[path = "../../page-layout.rs"]
 mod page_layout;
+#[cfg(target_arch = "wasm32")]
+mod state;
+#[cfg(any(test, target_arch = "wasm32"))]
+mod wrapping;
 
 use prosemirror::{
     binding::{model::BNode, transform::BStep},

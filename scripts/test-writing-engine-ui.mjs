@@ -107,8 +107,10 @@ async function layoutState() {
     const bridge = app.nocturneEditor;
     const { editor, pageShell } = bridge.instances.get('primary');
     const { paginationPluginKey } = await import('./src/editor/pagination-state.js');
+    const { writingLayout } = await import('./src/editor/rust-writing-engine.js');
     const paragraph = 'Рукопись 🌙 continues. Український рядок із переносами. '.repeat(38);
-    const content = `<h2>Глава</h2>${Array.from({ length: 15 }, () => `<p><strong>Луна</strong><em> світить</em><br>${paragraph}</p>`).join('')}`;
+    const plain = 'Nocturne prepares pages with matching line boundaries. '.repeat(42);
+    const content = `<h2>Глава</h2><p>${plain}</p>${Array.from({ length: 15 }, () => `<p><strong>Луна</strong><em> світить</em><br>${paragraph}</p>`).join('')}`;
     const snapshot = () => {
       const state = paginationPluginKey.getState(editor.state);
       return { breaks: state.pageBreaks, viewport: state.viewport, height: pageShell.style.minHeight };
@@ -119,6 +121,15 @@ async function layoutState() {
     await document.fonts.ready;
     bridge.flushVisualPages('primary');
     const full = snapshot();
+    const origin = editor.view.dom.getBoundingClientRect();
+    const first = editor.state.doc.firstChild.nodeSize + 1;
+    const coordinates = Array.from({ length: 18 }, (_, index) => {
+      const rect = editor.view.coordsAtPos(first + index * 31);
+      return [rect.left - origin.left, rect.top - origin.top].map(value => Math.round(value * 64) / 64);
+    });
+    if (writingLayout() && !editor.view.dom.querySelector('[data-rust-wrap-break]')) {
+      throw Error('Rust wrapping did not render an explicit line break');
+    }
     document.body.classList.add('resizing-workspace');
     bridge.beginWorkspaceResize();
     bridge.flushVisualPages('primary');
@@ -128,7 +139,7 @@ async function layoutState() {
     app.state.settings.autoPaginate = false;
     app.applySettings();
     bridge.flushVisualPages('primary');
-    return { full, viewport };
+    return { full, viewport, coordinates };
   });
 }
 
@@ -171,17 +182,25 @@ try {
   const baselineLayout = await layoutState();
   assert.ok(baselineLayout.full.breaks.length >= 10);
   assert.ok(baselineLayout.viewport.viewport);
+  const wrappedParagraph = page.locator('.page-content-prosemirror[data-pane-id="primary"] > p').first();
+  const standardWrapImage = await wrappedParagraph.screenshot({ animations: 'disabled', caret: 'hide', path: resolve(output, 'standard-wrap.png') });
   const baseline = await operations();
   const manuscript = page.locator('.page-content-prosemirror[data-pane-id="primary"]');
   const baselineImage = await manuscript.screenshot({ animations: 'disabled', caret: 'hide', path: resolve(output, 'standard.png') });
   await mode(true);
   const rustLayout = await layoutState();
   assert.deepEqual(rustLayout, baselineLayout);
+  const rustWrapImage = await wrappedParagraph.screenshot({ animations: 'disabled', caret: 'hide', path: resolve(output, 'rust-wrap.png') });
+  assert.ok(rustWrapImage.equals(standardWrapImage), 'Rendered line wrapping differs');
   const layout = await page.evaluate(async () => (await import('./src/editor/rust-writing-engine.js')).writingLayout().status());
   assert.ok(layout.pagePlans >= 2 && layout.lineGroups && layout.lineStarts && layout.viewportPlans);
   const candidate = await operations();
-  const inputCommands = await page.evaluate(async () => (await import('./src/editor/rust-writing-engine.js')).writingCommandStatus());
+  const { inputCommands, history } = await page.evaluate(async () => {
+    const engine = await import('./src/editor/rust-writing-engine.js');
+    return { inputCommands: engine.writingCommandStatus(), history: engine.writingHistoryStatus() };
+  });
   assert.ok(inputCommands.split && inputCommands.addMark, JSON.stringify(inputCommands));
+  assert.ok(history.recorded && history.replayed >= 2 && history.mapped && history.transactions, JSON.stringify(history));
   const rustImage = await manuscript.screenshot({ animations: 'disabled', caret: 'hide', path: resolve(output, 'rust.png') });
   assert.deepEqual(candidate, baseline);
   assert.ok(rustImage.equals(baselineImage), 'Manuscript screenshots differ');
@@ -230,7 +249,7 @@ try {
   assert.deepEqual(reopened, saved);
   await mode(false);
   assert.equal((await status(page)).enabled, false);
-  results.push({ status: 'PASS', name: 'Opt-in, editing, pagination, resize windows, bookmarks and matching pixels', rustSteps: after.applied, layout, inputCommands });
+  results.push({ status: 'PASS', name: 'Opt-in, editing, wrapping, pagination, history and matching pixels', rustSteps: after.applied, layout, inputCommands, history });
   console.log(`PASS ${native ? 'Electron' : 'browser'}: ${after.applied} Rust edits, identical manuscript screenshots, bookmarks and persisted documents`);
 } catch (error) {
   results.push({ status: 'FAIL', name: 'Writing engine parity', error: error.stack });

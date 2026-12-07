@@ -1,5 +1,8 @@
-import { Fragment, ReplaceStep, Slice, Step, StepResult, Transform } from '../vendor/tiptap/nocturne-tiptap.bundle.js';
+import { configureHistoryKernel, Fragment, ReplaceStep, Slice, Step, StepResult, Transform } from '../vendor/tiptap/nocturne-tiptap.bundle.js';
+import { createWritingHistory } from './rust-writing-history.js';
 import { createWritingLayout } from './rust-writing-layout.js';
+import { configureWritingMapping, createWritingMapping } from './rust-writing-mapping.js';
+import { configureWritingState, createWritingState } from './rust-writing-state.js';
 
 const stepTypes = new Set([
   'replace', 'replaceAround', 'addMark', 'removeMark', 'addNodeMark', 'removeNodeMark', 'attr', 'docAttr',
@@ -102,7 +105,11 @@ export async function createWritingEngine() {
   const binary = Uint8Array.from(atob(encoded), char => char.charCodeAt(0));
   let wasm;
   const layout = createWritingLayout(() => wasm);
-  const { instance, module } = await WebAssembly.instantiate(binary, layout.imports);
+  const history = createWritingHistory(() => wasm);
+  const mapping = createWritingMapping(() => wasm);
+  const state = createWritingState(() => wasm);
+  const imports = { ...layout.imports, ...history.imports, ...state.imports };
+  const { instance, module } = await WebAssembly.instantiate(binary, imports);
   wasm = instance.exports;
   const schemas = new WeakMap();
   let cachedDoc = null;
@@ -149,7 +156,7 @@ export async function createWritingEngine() {
   }
 
   function recover(error) {
-    if (error instanceof WebAssembly.RuntimeError) wasm = new WebAssembly.Instance(module, layout.imports).exports;
+    if (error instanceof WebAssembly.RuntimeError) wasm = new WebAssembly.Instance(module, imports).exports;
     reset();
   }
 
@@ -255,6 +262,9 @@ export async function createWritingEngine() {
 
   return {
     layout,
+    history,
+    mapping,
+    state,
     smartInput(text, before, settings) {
       if (text.length !== 1) return 0;
       const flags = Number(!!settings.smartPunctuation)
@@ -388,6 +398,9 @@ export async function configureWritingEngine(enabled) {
     if (activeEngine) {
       Transform.prototype.maybeStep = standardMaybeStep;
       Object.assign(Transform.prototype, defaults);
+      configureHistoryKernel(null);
+      configureWritingMapping(null);
+      configureWritingState(null);
       activeEngine.reset();
     }
     activeEngine = null;
@@ -402,6 +415,9 @@ export async function configureWritingEngine(enabled) {
       activeEngine = engine;
       Transform.prototype.maybeStep = rustMaybeStep;
       Object.assign(Transform.prototype, rustTransforms);
+      configureHistoryKernel(engine.history);
+      configureWritingMapping(engine.mapping);
+      configureWritingState(engine.state);
     }
     return true;
   } catch {
@@ -425,4 +441,9 @@ export function writingCommandStatus() {
 
 export function writingSmartInput(text, before, settings) {
   return activeEngine?.smartInput(text, before, settings);
+}
+
+export function writingHistoryStatus() {
+  if (!activeEngine) return null;
+  return { ...activeEngine.history.status(), mapped: activeEngine.mapping.status(), transactions: activeEngine.state.status() };
 }

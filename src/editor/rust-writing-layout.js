@@ -1,6 +1,8 @@
+const encoder = new TextEncoder();
+
 export function createWritingLayout(getWasm) {
-  let measureGlyph;
-  let pagePlans = 0, lineGroups = 0, lineStarts = 0, viewportPlans = 0;
+  let measureGlyph, measureText;
+  let pagePlans = 0, lineGroups = 0, lineStarts = 0, viewportPlans = 0, wraps = 0;
 
   function geometry(wasm, length) {
     const address = wasm.prepare_geometry(length);
@@ -8,8 +10,21 @@ export function createWritingLayout(getWasm) {
   }
 
   return {
-    imports: { nocturne_layout: { glyph_bottom: index => measureGlyph(index) } },
-    status: () => ({ pagePlans, lineGroups, lineStarts, viewportPlans }),
+    imports: { nocturne_layout: { glyph_bottom: index => measureGlyph(index), text_width: (from, to) => measureText(from, to) } },
+    status: () => ({ pagePlans, lineGroups, lineStarts, viewportPlans, wraps }),
+    wrap(text, width, indent, emergency, measure) {
+      const wasm = getWasm(), encoded = encoder.encode(text);
+      const address = wasm.prepare_wrap_text(encoded.length);
+      new Uint8Array(wasm.memory.buffer, address, encoded.length).set(encoded);
+      measureText = measure;
+      try {
+        const count = wasm.wrap_lines(width, indent, emergency);
+        wraps++;
+        return Array.from(new Uint32Array(wasm.memory.buffer, wasm.wrapped_offsets(), count));
+      } finally {
+        measureText = null;
+      }
+    },
     pages(lines, origin, initialPage, { stride, pageHeight, paddingTop, paddingBottom }, checkTop, includeMargin) {
       const wasm = getWasm(), data = geometry(wasm, 1 + lines.length * 2);
       for (let index = 0; index < lines.length; index++) {

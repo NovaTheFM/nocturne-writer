@@ -65,9 +65,13 @@ const NocturnePagination = Extension.create({
                 return brk;
               }
             });
+            const decorations = tr.docChanged && value.rustWrapped
+              ? value.decorations.remove(value.decorations.find(undefined, undefined, spec => spec.rustWrap))
+              : value.decorations;
             return {
               ...value,
-              decorations: value.decorations.map(tr.mapping, tr.doc),
+              decorations: decorations.map(tr.mapping, tr.doc),
+              rustWrapped: value.rustWrapped && !tr.docChanged,
               pageBreaks: mappedBreaks,
               viewport: value.viewport ? { from: tr.mapping.map(value.viewport.from), to: tr.mapping.map(value.viewport.to) } : null,
             };
