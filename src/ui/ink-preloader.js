@@ -173,7 +173,12 @@ export function mountInkPreloader(scene, { archiveMode = false, startup = false 
     return outline;
   }
 
-  const timings = { liftStart: .19, nibClears: .58, liftEnd: .97, abovePage: 1.62, writingStart: 1.88 };
+  const propAssemblyTime = archiveMode ? 0 : .59;
+  const leadIn = Math.max(0, propAssemblyTime - .16);
+  const timings = {
+    liftStart: .19 + leadIn, nibClears: .58 + leadIn, liftEnd: .97 + leadIn,
+    abovePage: 1.62 + leadIn, writingStart: 1.88 + leadIn,
+  };
   let nextStart = timings.writingStart;
   const strokes = lettering.map((stroke, index) => {
     const { points, duration } = sampleStroke(stroke);
@@ -1010,116 +1015,116 @@ export function mountInkPreloader(scene, { archiveMode = false, startup = false 
   const nib = new Path2D('M 0 0 Q 0 -5 -2 -10 L 1 -17 Q 3 -20 7 -17 L 8 -14 L 6 -8 Q 2 -4 0 0 Z');
   const nibSlit = new Path2D('M .6 -2.6 L 3.3 -10.3');
 
-  function paintWell(stage) {
-    context.save();
-    context.translate(stage.inkX, stage.inkY);
-    context.scale(stage.propScale, stage.propScale);
-    const body = context.createLinearGradient(-48, 26, 46, 64);
+  function paintWell(stage, painter = context) {
+    painter.save();
+    painter.translate(stage.inkX, stage.inkY);
+    painter.scale(stage.propScale, stage.propScale);
+    const body = painter.createLinearGradient(-48, 26, 46, 64);
     body.addColorStop(0, '#302443');
     body.addColorStop(.43, '#20172e');
     body.addColorStop(1, '#110e1c');
-    const edge = context.createLinearGradient(-48, 3, 51, 53);
+    const edge = painter.createLinearGradient(-48, 3, 51, 53);
     edge.addColorStop(0, '#c1a5fb');
     edge.addColorStop(.52, '#6f579b');
     edge.addColorStop(1, '#3d3056');
-    context.fillStyle = body;
-    context.fill(glass);
+    painter.fillStyle = body;
+    painter.fill(glass);
 
-    const upper = context.createLinearGradient(-34, 16, 10, 45);
+    const upper = painter.createLinearGradient(-34, 16, 10, 45);
     upper.addColorStop(0, '#584273');
     upper.addColorStop(.58, '#36264e');
     upper.addColorStop(1, '#21192e');
-    context.fillStyle = upper;
-    context.fill(shoulder);
+    painter.fillStyle = upper;
+    painter.fill(shoulder);
 
-    const ink = context.createLinearGradient(0, 46, 0, 66);
+    const ink = painter.createLinearGradient(0, 46, 0, 66);
     ink.addColorStop(0, '#130f1d');
     ink.addColorStop(.60, '#221736');
     ink.addColorStop(1, '#453167');
-    context.fillStyle = ink;
-    context.fill(face);
-    context.fillStyle = '#8f71bc29';
-    context.fill(foot);
+    painter.fillStyle = ink;
+    painter.fill(face);
+    painter.fillStyle = '#8f71bc29';
+    painter.fill(foot);
 
-    context.strokeStyle = edge;
-    context.lineWidth = 1.25;
-    context.stroke(glass);
-    context.lineCap = 'round';
-    context.strokeStyle = '#ad8cf166';
-    context.lineWidth = .9;
-    context.stroke(bevels);
-    context.strokeStyle = '#c9b2f18c';
-    context.lineWidth = 1.1;
-    context.stroke(shoulderLight);
-    context.fillStyle = '#0c0912';
-    context.strokeStyle = edge;
-    context.lineWidth = 1.6;
-    context.fill(opening);
-    context.stroke(opening);
-    context.restore();
+    painter.strokeStyle = edge;
+    painter.lineWidth = 1.25;
+    painter.stroke(glass);
+    painter.lineCap = 'round';
+    painter.strokeStyle = '#ad8cf166';
+    painter.lineWidth = .9;
+    painter.stroke(bevels);
+    painter.strokeStyle = '#c9b2f18c';
+    painter.lineWidth = 1.1;
+    painter.stroke(shoulderLight);
+    painter.fillStyle = '#0c0912';
+    painter.strokeStyle = edge;
+    painter.lineWidth = 1.6;
+    painter.fill(opening);
+    painter.stroke(opening);
+    painter.restore();
   }
 
-  function paintNearLip(stage) {
-    context.save();
-    context.translate(stage.inkX, stage.inkY);
-    context.scale(stage.propScale, stage.propScale);
-    const rim = context.createLinearGradient(-23, 0, 23, 0);
+  function paintNearLip(stage, painter = context) {
+    painter.save();
+    painter.translate(stage.inkX, stage.inkY);
+    painter.scale(stage.propScale, stage.propScale);
+    const rim = painter.createLinearGradient(-23, 0, 23, 0);
     rim.addColorStop(0, '#c4a9f4');
     rim.addColorStop(.45, '#a183cc');
     rim.addColorStop(1, '#695684');
-    context.lineWidth = 1.75;
-    context.strokeStyle = rim;
-    context.stroke(nearLip);
-    context.restore();
+    painter.lineWidth = 1.75;
+    painter.strokeStyle = rim;
+    painter.stroke(nearLip);
+    painter.restore();
   }
 
-  function paintQuill(stage, pen) {
-    context.save();
+  function paintQuill(stage, pen, painter = context) {
+    painter.save();
     const y = pen.y - (pen.lift ?? 0);
     // The near lip hides the dipped nib while the rest of the quill stays in front.
     if (y > stage.inkY - 8 && Math.abs(pen.x - stage.inkX) < 32 * stage.propScale) {
-      const stageTransform = context.getTransform();
-      context.translate(stage.inkX, stage.inkY);
-      context.scale(stage.propScale, stage.propScale);
-      context.clip(visibleAboveRim);
-      context.setTransform(stageTransform);
+      const stageTransform = painter.getTransform();
+      painter.translate(stage.inkX, stage.inkY);
+      painter.scale(stage.propScale, stage.propScale);
+      painter.clip(visibleAboveRim);
+      painter.setTransform(stageTransform);
     }
-    context.translate(pen.x, y);
-    context.rotate(pen.angle);
-    context.scale(stage.propScale, stage.propScale);
-    context.transform(1, 0, (pen.pressure ?? 0) * .027, 1, 0, 0);
-    const tone = context.createLinearGradient(12, -145, 41, -58);
+    painter.translate(pen.x, y);
+    painter.rotate(pen.angle);
+    painter.scale(stage.propScale, stage.propScale);
+    painter.transform(1, 0, (pen.pressure ?? 0) * .027, 1, 0, 0);
+    const tone = painter.createLinearGradient(12, -145, 41, -58);
     tone.addColorStop(0, '#876ab7');
     tone.addColorStop(.48, '#51396f');
     tone.addColorStop(1, '#2c2141');
-    const edge = context.createLinearGradient(53, -150, 2, -64);
+    const edge = painter.createLinearGradient(53, -150, 2, -64);
     edge.addColorStop(0, '#e0cbff');
     edge.addColorStop(.54, '#a68bcf');
     edge.addColorStop(1, '#675482');
-    context.fillStyle = tone;
-    context.fill(vane);
-    context.fillStyle = '#c0a1f32a';
-    context.fill(vaneLight);
-    context.strokeStyle = edge;
-    context.lineWidth = 1.15;
-    context.lineCap = 'round';
-    context.lineJoin = 'round';
-    context.stroke(vane);
-    context.strokeStyle = '#decbff55';
-    context.lineWidth = .84;
-    context.stroke(barbs);
-    context.fillStyle = '#b69bdc';
-    context.fill(shaft);
-    const metal = context.createLinearGradient(-2, -16, 8, -8);
+    painter.fillStyle = tone;
+    painter.fill(vane);
+    painter.fillStyle = '#c0a1f32a';
+    painter.fill(vaneLight);
+    painter.strokeStyle = edge;
+    painter.lineWidth = 1.15;
+    painter.lineCap = 'round';
+    painter.lineJoin = 'round';
+    painter.stroke(vane);
+    painter.strokeStyle = '#decbff55';
+    painter.lineWidth = .84;
+    painter.stroke(barbs);
+    painter.fillStyle = '#b69bdc';
+    painter.fill(shaft);
+    const metal = painter.createLinearGradient(-2, -16, 8, -8);
     metal.addColorStop(0, '#dac7fc');
     metal.addColorStop(.59, '#bda2e8');
     metal.addColorStop(1, '#856aa9');
-    context.fillStyle = metal;
-    context.fill(nib);
-    context.strokeStyle = '#382748';
-    context.lineWidth = .9;
-    context.stroke(nibSlit);
-    context.restore();
+    painter.fillStyle = metal;
+    painter.fill(nib);
+    painter.strokeStyle = '#382748';
+    painter.lineWidth = .9;
+    painter.stroke(nibSlit);
+    painter.restore();
   }
 
   function paintDip(stage, time) {
@@ -1136,11 +1141,80 @@ export function mountInkPreloader(scene, { archiveMode = false, startup = false 
     context.restore();
   }
 
+  function paintProps(stage, pen, time) {
+    paintSurface(stage);
+    paintWell(stage);
+    paintDip(stage, time);
+    paintQuill(stage, pen);
+    paintNearLip(stage);
+  }
+
+  function samplePropMotes(stage) {
+    const mask = document.createElement('canvas');
+    mask.width = 164;
+    mask.height = 220;
+    const sketch = mask.getContext('2d', { willReadFrequently: true });
+    if (!sketch) return [];
+    const originX = 92;
+    const originY = 140;
+    const unit = 1 / stage.propScale;
+    sketch.setTransform(unit, 0, 0, unit, originX - stage.inkX * unit, originY - stage.inkY * unit);
+    paintWell(stage, sketch);
+    paintQuill(stage, quillPosition(0, stage), sketch);
+    paintNearLip(stage, sketch);
+
+    const { data } = sketch.getImageData(0, 0, mask.width, mask.height);
+    return statusTargets(data, mask.width, mask.height).map(([x, y], index) => {
+      const pixel = (Math.floor(y) * mask.width + Math.floor(x)) * 4;
+      const angle = variation(index, 49) * Math.PI * 2;
+      const spread = 14 + 44 * variation(index, 50);
+      const light = .62 + .18 * variation(index, 51);
+      const tint = [211, 182, 251].map((color, channel) => Math.round(lerp(data[pixel + channel], color, light)));
+      return {
+        x: x - originX, y: y - originY,
+        dx: Math.cos(angle) * spread, dy: Math.sin(angle) * spread,
+        curve: (variation(index, 52) - .5) * 27,
+        start: .12 * variation(index, 53), end: .67 + .24 * variation(index, 54),
+        size: .39 + .65 * variation(index, 55),
+        brightness: .34 + .58 * variation(index, 56),
+        color: `rgb(${tint.join(',')})`,
+      };
+    });
+  }
+
+  function paintPropAssembly(stage, pen, time) {
+    propMotes ??= samplePropMotes(stage);
+    const progress = time / propAssemblyTime;
+    const solid = smooth(phase(progress, .38, .98));
+    context.save();
+    context.globalAlpha = solid;
+    paintProps(stage, pen, time);
+    context.restore();
+
+    context.save();
+    context.translate(stage.inkX, stage.inkY);
+    context.scale(stage.propScale, stage.propScale);
+    for (const mote of propMotes) {
+      const flight = phase(progress, mote.start, mote.end);
+      const drift = 1 - smooth(flight);
+      const visibility = smooth(phase(flight, 0, .27)) * (1 - smooth(phase(progress, .65, 1)));
+      const x = mote.x + mote.dx * drift + mote.curve * Math.sin(Math.PI * flight);
+      const y = mote.y + mote.dy * drift;
+      context.globalAlpha = mote.brightness * visibility;
+      context.fillStyle = mote.color;
+      context.beginPath();
+      context.arc(x, y, mote.size * (.8 + .2 * drift), 0, Math.PI * 2);
+      context.fill();
+    }
+    context.restore();
+  }
+
   let viewWidth = 1;
   let viewHeight = 1;
   let pixelRatio = 1;
   let stage;
   let statusLayout;
+  let propMotes;
   let started = null;
   let frameId = 0;
   let backdropFrame = 0;
@@ -1196,11 +1270,8 @@ export function mountInkPreloader(scene, { archiveMode = false, startup = false 
       pool(x + 2 + lift * .19, y + 1.5, 5 + lift * .22, 2.5 + lift * .10, `rgba(8, 6, 13, ${.68 - lift / 105})`);
     }
     paintWord(stage, ink, time);
-    paintSurface(stage);
-    paintWell(stage);
-    paintDip(stage, time);
-    paintQuill(stage, pen);
-    paintNearLip(stage);
+    if (time < propAssemblyTime) paintPropAssembly(stage, pen, time);
+    else paintProps(stage, pen, time);
     context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
     paintStatus(time);
   }

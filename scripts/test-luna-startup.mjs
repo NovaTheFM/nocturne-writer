@@ -34,6 +34,32 @@ try {
   });
   await probe.close(); assert.ok(graphics && !/swiftshader|software|llvmpipe|basic render/i.test(graphics));
   await writeFile(`${output}/graphics.json`, JSON.stringify({ renderer: graphics }));
+  await scenario('the preloader forms the props from particles before lifting the quill', async page => {
+    const start = Date.UTC(2026, 0, 1, 12);
+    await page.clock.install({ time: start });
+    await page.clock.pauseAt(start + 1000);
+    await page.goto(`${url}/design-lab/nocturne-preloader/index.html`);
+    const scenePixels = () => page.locator('.ink-preloader-canvas').evaluate(canvas => {
+      const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+      let lit = 0, glass = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i] > 100 && data[i + 2] > 145 && data[i + 3] > 45) lit++;
+        if (data[i + 2] < 125 && data[i + 3] >= 240) glass++;
+      }
+      return { lit, glass };
+    });
+    assert.equal((await scenePixels()).glass, 0, 'The solid props are absent at the first frame');
+    await page.clock.runFor(180);
+    const gathering = await scenePixels();
+    assert.ok(gathering.lit > 20, 'The opening frame shows illuminated particles');
+    assert.equal(gathering.glass, 0, 'Particles arrive before the solid props');
+    await page.screenshot({ path: `${output}/ink-preloader-gathering.png` });
+    await page.clock.runFor(180);
+    await page.screenshot({ path: `${output}/ink-preloader-forming.png` });
+    await page.clock.runFor(235);
+    assert.ok((await scenePixels()).glass > 200, 'The glass has formed by the end of the intro');
+    await page.screenshot({ path: `${output}/ink-preloader-formed.png` });
+  });
   await scenario('first preloader waits for the real rig before language choice', async page => {
     let release; const pending = new Promise(resolve => { release = resolve; });
     await page.route('**/luna-rig/assets/manifest.json', async route => { await pending; await route.continue(); });
