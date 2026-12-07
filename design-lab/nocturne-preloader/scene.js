@@ -185,7 +185,9 @@
   const returnStart = lastStroke.end + .28;
   const returnEnd = returnStart + 1.36;
   const duration = returnEnd + .65;
-  const moonStart = lastStroke.end + .40;
+  const moonStart = lastStroke.end + .19;
+  const moonRevealTime = 1.53;
+  const inkEnd = '#c5b0f6';
   const drips = [
     { x: 208, y: .5, length: 15, width: 1.70, bend: -.55, delay: .18 },
     { x: 482, y: .2, length: 12.5, width: 1.45, bend: .42, delay: .39 },
@@ -236,8 +238,8 @@
   function stageSize(width, height) {
     const portrait = width / height < .88;
     const scene = portrait
-      ? { width: 685, height: 625, top: 0, inkX: 183, inkY: 445, wordX: 61, wordY: 210, propScale: 1.26 }
-      : { width: 876, height: 570, top: -81, inkX: 153, inkY: 366, wordX: 156, wordY: 226, propScale: 1.12 };
+      ? { width: 685, height: 625, top: 0, inkX: 183, inkY: 445, wordX: 46, wordY: 210, wordScale: .86, propScale: 1.26 }
+      : { width: 876, height: 570, top: -81, inkX: 153, inkY: 366, wordX: 156, wordY: 226, wordScale: 1, propScale: 1.12 };
     const scale = Math.min(width * (portrait ? .95 : .92) / scene.width, height * .88 / scene.height, 1.38);
     const stage = { ...scene, portrait, scale, x: (width - scene.width * scale) / 2, y: (height - scene.height * scale) / 2 - scene.top * scale };
     stage.motion = quillTracks(stage);
@@ -265,7 +267,7 @@
   }
 
   function quillTracks(stage) {
-    const { inkX, inkY, wordX, wordY, propScale } = stage;
+    const { inkX, inkY, wordX, wordY, wordScale, propScale } = stage;
     const seatedX = inkX - 2 * propScale;
     const seatedY = inkY + 35 * propScale;
     const idle = -.62;
@@ -278,8 +280,8 @@
       const pressure = atStart ? 0 : point.pressure;
       const pressureChange = atStart ? 0 : (to.pressure - from.pressure) * .058;
       const turn = (to.roll - from.roll + pressureChange) / (to.elapsed - from.elapsed);
-      return motionKey(time, wordX + point.x, wordY + point.y,
-        writing + point.roll + pressure * .058, point.vx, point.vy, { lift: 0, pressure, turn });
+      return motionKey(time, wordX + point.x * wordScale, wordY + point.y * wordScale,
+        writing + point.roll + pressure * .058, point.vx * wordScale, point.vy * wordScale, { lift: 0, pressure, turn });
     }
     const touchDown = stroke => pageEdge(stroke, true);
     const liftOff = stroke => pageEdge(stroke, false);
@@ -330,7 +332,8 @@
     if (active) {
       const { point, contact } = active;
       const pressure = point.pressure * contact;
-      return { x: stage.wordX + point.x, y: stage.wordY + point.y, lift: 0, pressure, angle: writing + point.roll + pressure * .058 };
+      return { x: stage.wordX + point.x * stage.wordScale, y: stage.wordY + point.y * stage.wordScale,
+        lift: 0, pressure, angle: writing + point.roll + pressure * .058 };
     }
     if (time >= lastStroke.end) return trackPose(departure, time);
     const nextIndex = strokes.findIndex(stroke => stroke.start > time);
@@ -350,46 +353,44 @@
     context.restore();
   }
 
-  const moonRim = new Path2D('M 16 -52 C -24 -59 -53 -33 -54 4 C -55 33 -31 58 0 57 C 22 57 43 41 53 17');
-  const crescent = new Path2D('M 16 -52 C -24 -59 -53 -33 -54 4 C -55 33 -31 58 0 57 C 22 57 43 41 53 17 C 37 33 12 37 -3 23 C -24 5 -20 -33 16 -52 Z M 2 -48 C -23 -40 -36 -18 -36 4 C -38 32 -19 49 8 51 C -21 56 -49 32 -49 4 C -49 -22 -26 -45 2 -48 Z');
-  const moonRibbon = new Path2D('M 12 -51 C -10 -46 -25 -22 -26 -1 C -28 18 -11 37 10 38 C 26 39 43 30 52 18');
+  const moonHorn = [49, 15, .09];
+  const moonPeak = [18, -58, .09];
+  const moonStrokes = [
+    { start: moonHorn, curves: [
+      [37, 22, 25, 53, 0, 58, .77, carry],
+      [-28, 64, -55, 42, -58, 14, .91, draw],
+      [-62, -14, -46, -44, -24, -53, .62, carry],
+      [-11, -59, 4, -61, ...moonPeak, corner],
+    ] },
+    { start: moonPeak, curves: [
+      [-6, -50, -27, -35, -31, -14, .45, draw],
+      [-38, 12, -19, 38, 8, 36, .57, draw],
+      [24, 35, 39, 28, ...moonHorn, touch],
+    ] },
+  ].map(stroke => {
+    const track = sampleStroke(stroke);
+    return { ...track, outline: inkOutline(track.points) };
+  });
+  const moonTravel = moonStrokes.reduce((time, stroke) => time + stroke.duration, 0);
 
   function paintMoon(stage, time) {
     if (time <= moonStart) return;
-    const trace = smooth(phase(time, moonStart, moonStart + 1.06));
-    const wash = smooth(phase(time, moonStart + .24, moonStart + 1.42));
-    const rise = smooth(phase(time, moonStart, moonStart + 1.36));
-    const size = stage.portrait ? .78 : 1;
-    const x = stage.portrait ? 596 : 812;
-    const y = stage.wordY - (stage.portrait ? 125 : 78);
-    pool(x - 9, y + 3, 92 * size, 88 * size, `rgba(138, 91, 209, ${.13 * wash})`);
-
+    const tip = lastStroke.points.at(-1);
+    const size = stage.portrait ? 1.23 : 1.20;
+    let elapsed = phase(time, moonStart, moonStart + moonRevealTime) * moonTravel;
     context.save();
-    context.translate(x + 6 * (1 - rise), y + 7 * (1 - rise));
-    context.rotate(-.09 + (1 - rise) * .077);
-    context.scale(size, size);
-    const tint = context.createLinearGradient(-31, -53, 30, 56);
-    tint.addColorStop(0, '#f5e9ff');
-    tint.addColorStop(.34, '#d9c0ff');
-    tint.addColorStop(.69, '#ad8ae6');
-    tint.addColorStop(1, '#d2baf8');
-    context.fillStyle = tint;
-    context.globalAlpha = wash * .86;
-    context.shadowColor = '#af81f25c';
-    context.shadowBlur = 13 * wash;
-    context.fill(crescent, 'evenodd');
-    context.shadowBlur = 0;
-
-    context.strokeStyle = '#ead8ff';
-    context.lineWidth = .8;
-    context.globalAlpha = trace * (1 - wash * .55);
-    context.setLineDash([244 * trace, 244]);
-    context.stroke(moonRim);
-    context.setLineDash([]);
-    context.strokeStyle = '#e4ceff';
-    context.lineWidth = .64;
-    context.globalAlpha = wash * .39;
-    context.stroke(moonRibbon);
+    // The lower horn and the final pen sample share the same position and tangent.
+    context.translate(tip.x, tip.y);
+    context.scale(-size, size);
+    context.translate(-moonHorn[0], -moonHorn[1]);
+    context.fillStyle = inkEnd;
+    for (const stroke of moonStrokes) {
+      if (elapsed <= 0) break;
+      const complete = elapsed >= stroke.duration;
+      const path = complete ? stroke.outline : inkOutline(depositedPoints(stroke, elapsed));
+      context.fill(path);
+      elapsed -= stroke.duration;
+    }
     context.restore();
   }
 
@@ -404,7 +405,7 @@
     period: 7.4 + variation(index, 3) * 6.1,
     size: .40 + variation(index, 4) ** 2 * 1.22,
     drift: 9 + variation(index, 5) * 14,
-    brightness: .21 + variation(index, 6) * .34,
+    brightness: .18 + variation(index, 6) * .30,
   }));
 
   function paintParticles({ portrait }, time) {
@@ -414,8 +415,7 @@
     const clock = time - .45 * settle * settle;
     const count = portrait ? 28 : particles.length;
     context.save();
-    context.fillStyle = '#d3b5ff';
-    context.shadowColor = '#a986ec';
+    context.fillStyle = inkEnd;
     for (let index = 0; index < count; index++) {
       const dot = particles[index];
       const progress = (dot.offset + clock / dot.period) % 1;
@@ -424,7 +424,6 @@
       const y = viewHeight * (1.03 - progress * 1.03);
       const radius = dot.size * (1 - progress * .48);
       context.globalAlpha = light;
-      context.shadowBlur = radius * 3;
       context.beginPath();
       context.ellipse(x, y, radius * .86, radius, -.26, 0, Math.PI * 2);
       context.fill();
@@ -481,15 +480,17 @@
     if (!ink.paths.length && !ink.active) return;
     context.save();
     context.translate(stage.wordX, stage.wordY);
+    context.scale(stage.wordScale, stage.wordScale);
     const tint = context.createLinearGradient(18, -128, 426, 81);
     tint.addColorStop(0, '#f1eaff');
     tint.addColorStop(.52, '#e5d9fe');
-    tint.addColorStop(1, '#c5b0f6');
+    tint.addColorStop(1, inkEnd);
     context.fillStyle = tint;
     context.shadowColor = '#8b5cf62e';
     context.shadowBlur = 3;
     paintDrips(time);
     for (const path of ink.paths) context.fill(path);
+    paintMoon(stage, time);
     context.shadowBlur = 0;
 
     for (const { points, outline, elapsed } of ink.wet) {
@@ -691,7 +692,6 @@
     const ink = currentInk(time);
     const pen = quillPosition(time, stage, ink.active);
     paintAtmosphere(stage);
-    paintMoon(stage, time);
     if (pen.lift !== undefined) {
       const { x, y, lift } = pen;
       pool(x + 2 + lift * .19, y + 1.5, 5 + lift * .22, 2.5 + lift * .10, `rgba(8, 6, 13, ${.68 - lift / 105})`);
