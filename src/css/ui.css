@@ -1747,14 +1747,15 @@ body.resizing-workspace .note-card {
   border-radius: 2px;
   pointer-events: none;
   box-shadow: 0 0 16px var(--accent-glow);
-  animation: caret-blink var(--caret-speed, 760ms) steps(1) infinite;
+  animation: caret-blink var(--caret-speed, 760ms) ease-in-out infinite;
   transition: opacity 120ms ease;
 }
 .custom-caret.block {
+  --caret-resting-opacity: .6;
   width: 10px;
   border-radius: 2px;
   background: var(--accent);
-  opacity: .6;
+  opacity: var(--caret-resting-opacity);
   mix-blend-mode: difference;
 }
 .custom-caret.underline {
@@ -1763,7 +1764,7 @@ body.resizing-workspace .note-card {
   box-shadow: 0 0 10px var(--accent-glow);
   transform: translateY(calc(var(--font-size-editor) + 4px));
 }
-.custom-caret.breath { animation: caret-blink var(--caret-speed, 760ms) steps(1) infinite, caret-breath 1.8s ease-in-out infinite; }
+.custom-caret.breath { animation: caret-breath 1.8s ease-in-out infinite; }
 .custom-caret.inactive {
   animation: none !important;
   opacity: 0.55 !important;

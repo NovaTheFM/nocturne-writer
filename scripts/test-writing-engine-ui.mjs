@@ -202,18 +202,32 @@ async function caretEvidence() {
         const line = dimensions();
         const textHeight = getSelection().getRangeAt(0).getBoundingClientRect().height;
         if (line.width !== 2 || line.height !== textHeight) throw Error(mode + ' line ' + JSON.stringify(line));
-        const blink = element.getAnimations().find(animation => animation.animationName === 'caret-blink');
-        const breath = element.getAnimations().find(animation => animation.animationName === 'caret-breath');
-        if (!blink || !breath) throw Error(mode + ' missing original caret animations');
-        blink.pause();
-        const opacity = [.25, .75].map(phase => {
-          blink.currentTime = settings.caretBlink * phase;
-          return Number(getComputedStyle(element).opacity);
-        });
-        blink.play();
-        if (opacity[0] !== 1 || Math.abs(opacity[1] - .15) > .01) {
-          throw Error(mode + ' caret differs from the original blinking cycle ' + JSON.stringify(opacity));
+        const [breath, ...otherAnimations] = element.getAnimations();
+        if (breath?.animationName !== 'caret-breath' || otherAnimations.length) {
+          throw Error(mode + ' caret should have exactly one breathing animation');
         }
+        breath.pause();
+        const breathFrames = [0, .125, .25, .375, .5, .625, .75, .875].map(phase => {
+          breath.currentTime = breath.effect.getTiming().duration * phase;
+          const style = getComputedStyle(element);
+          return { opacity: Number(style.opacity), glow: style.boxShadow };
+        });
+        breath.play();
+        const opacity = breathFrames.map(frame => frame.opacity);
+        if (opacity[0] !== 1 || Math.abs(opacity[4] - .45) > .01
+          || opacity.slice(1, 5).some((value, index) => value >= opacity[index])
+          || opacity.slice(5).some((value, index) => value <= opacity[index + 4])
+          || new Set(breathFrames.slice(0, 5).map(frame => frame.glow)).size !== 5) {
+          throw Error(mode + ' caret does not breathe continuously ' + JSON.stringify(breathFrames));
+        }
+        settings.caretBreath = false;
+        app.applySettings();
+        refresh();
+        const [blink, ...otherBlinkAnimations] = element.getAnimations();
+        if (blink?.animationName !== 'caret-blink' || otherBlinkAnimations.length || getComputedStyle(element).animationTimingFunction !== 'ease-in-out') {
+          throw Error(mode + ' caret still blinks in steps when breathing is off');
+        }
+        settings.caretBreath = true;
         settings.caretStyle = 'underline';
         app.applySettings();
         refresh();
@@ -240,7 +254,7 @@ async function caretEvidence() {
         if (pageEdge.height !== line.height || pageEdge.top < viewport.top || pageEdge.bottom > viewport.bottom) {
           throw Error(mode + ' caret disappeared at the visible page edge ' + JSON.stringify(pageEdge));
         }
-        results[mode] = { line, opacity, underline, block, pageEdge };
+        results[mode] = { line, breathFrames, underline, block, pageEdge };
       }
       return results;
     } finally {

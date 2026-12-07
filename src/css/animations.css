@@ -46,7 +46,16 @@
 
 @keyframes caret-blink { 50% { opacity: .15; } }
 
-@keyframes caret-breath { 0%, 100% { box-shadow: 0 0 8px var(--accent-glow); } 50% { box-shadow: 0 0 24px var(--accent); } }
+@keyframes caret-breath {
+  0%, 100% {
+    opacity: var(--caret-resting-opacity, 1);
+    box-shadow: 0 0 8px var(--accent-glow);
+  }
+  50% {
+    opacity: calc(var(--caret-resting-opacity, 1) * .45);
+    box-shadow: 0 0 16px var(--accent-glow);
+  }
+}
 
 /* Readability Rhythms */
 
