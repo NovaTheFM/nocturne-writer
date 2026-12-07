@@ -65,6 +65,11 @@ async function prepare(page) {
   else await page.goto(url);
   await chooseDefaultInterfaceLanguage(page);
   await page.waitForFunction(() => window.nocturneApp.startupInteractionReady);
+  if (native) {
+    const whatsNew = page.locator('#whats-new-overlay');
+    await whatsNew.locator('[data-action="close-whats-new"]').click();
+    await whatsNew.waitFor({ state: 'detached' });
+  }
   await page.evaluate(() => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async value => { window.__copiedTranslation = value; } } });
     const spoken = window.__spokenTranslations = [];
@@ -81,10 +86,9 @@ const pageParts = page => ({
   host: page.locator('#translator-page'),
   query: page.locator('#translator-query'),
   card: index => page.locator('[data-translation-slot="' + index + '"]'),
-  engine: page.locator('[data-engine]'),
   options: page.locator('[data-translator-options] summary'),
   history: page.locator('[data-translator-history] summary'),
-  preset: page.locator('#translator-preset'),
+  preset: page.locator('#translator-page').getByRole('button', { name: 'Набор языков' }),
   submit: page.locator('.translator-submit'),
 });
 
@@ -102,6 +106,11 @@ async function desktop(page) {
   await page.locator('.translator-nav').click();
   await host.waitFor({ state: 'visible' });
   assert.equal(await host.locator('h1').textContent(), 'Переводчик');
+  assert.ok(await page.locator('#sidebar').isVisible());
+  assert.ok(await host.locator('.toolbar .toolbar-left').isVisible());
+  assert.ok(!(await host.evaluate(element => getComputedStyle(element).backgroundImage.includes('radial-gradient'))));
+  assert.ok(await host.locator('.translator-header').evaluate(header =>
+    header.getBoundingClientRect().right - header.querySelector('.toolbar-right').getBoundingClientRect().right < 30));
   assert.equal(await page.locator('[data-translation-slot]').count(), 10);
   assert.equal(requests.length, 0);
   if (native) {
@@ -111,12 +120,15 @@ async function desktop(page) {
     assert.ok(!(await page.locator('.main-workspace .toolbar-center').isVisible()));
   }
 
-  await preset.selectOption('world');
+  if (native) await capture(page, 'electron-translator-empty');
+  await preset.click();
+  await page.getByRole('option', { name: 'Мировой', exact: true }).click();
   await query.fill('луна');
   await page.waitForFunction(() => document.querySelectorAll('.translator-card[data-state="ready"]').length === 10);
   assert.equal(requests.filter(item => item.word === 'луна').length, 10);
   assert.equal(await card(5).locator('.translator-word').textContent(), 'Yueliang');
   assert.equal(await card(5).locator('.translator-native').textContent(), '月亮');
+  await capture(page, native ? 'electron-translator' : 'browser-translator');
   await options.click();
   await host.locator('[data-ascii]').uncheck();
   assert.equal(await card(5).locator('.translator-word').textContent(), 'Yuèliàng');
@@ -128,16 +140,22 @@ async function desktop(page) {
   assert.equal(await page.evaluate(() => window.__copiedTranslation), '月亮');
   await host.locator('[data-translate="copy-all"]').click();
   assert.match(await page.evaluate(() => window.__copiedTranslation), /Русский — луна[\s\S]*Английский — moon[\s\S]*Yuèliàng \(月亮\)/);
-  await capture(page, native ? 'electron-translator' : 'browser-translator');
 
   await host.locator('[data-action="close-translator"]').click();
   await host.waitFor({ state: 'hidden' });
+  assert.ok(await page.locator('#sidebar').isVisible());
   assert.ok(await page.evaluate(() => window.__originalEditor === window.nocturneApp.nocturneEditor.get('primary')));
   assert.match(await page.evaluate(() => window.__originalEditor.getText()), /Черновик/);
   await page.locator('.translator-nav').click();
   assert.equal(await query.inputValue(), 'луна');
   assert.equal(await card(5).locator('.translator-native').textContent(), '月亮');
-  if (native) return;
+  if (native) {
+    await card(5).locator('.translator-language').click();
+    await page.locator('#form-overlay.active .translator-language-dialog').waitFor();
+    await capture(page, 'electron-language-picker');
+    await page.keyboard.press('Escape');
+    return;
+  }
 
   await query.fill('задержка');
   await page.waitForRequest(request => request.url().includes(encodeURIComponent('задержка')));
@@ -145,7 +163,13 @@ async function desktop(page) {
   await page.waitForFunction(() => document.querySelectorAll('.translator-card[data-state="ready"]').length === 10);
   assert.ok(!(await host.textContent()).includes('Old result'));
   await host.locator('[data-translate="clear"]').click();
-  await card(1).locator('select').selectOption('en');
+  await card(1).locator('.translator-language').click();
+  const languageSearch = page.locator('#form-overlay.active .translator-language-search input');
+  await languageSearch.fill('англ');
+  assert.equal(await page.locator('#form-overlay.active .utility-row').count(), 1);
+  await languageSearch.press('Enter');
+  assert.equal(await card(1).locator('.translator-language').getAttribute('data-language'), 'en');
+  await page.locator('#form-overlay:is(.active, .motion-exiting)').waitFor({ state: 'detached' });
   await query.fill('дубликаты');
   await query.press('Enter');
   await page.waitForFunction(() => document.querySelectorAll('.translator-card[data-state="ready"]').length === 10);
@@ -156,7 +180,7 @@ async function desktop(page) {
   await page.evaluate(() => window.nocturneApp.translator.writes);
   await page.reload();
   await page.locator('.translator-nav').click();
-  await page.waitForFunction(() => document.querySelector('[data-language="1"]')?.value === 'en');
+  await page.waitForFunction(() => document.querySelector('[data-translation-slot="1"] button')?.dataset.language === 'en');
   assert.equal(await query.inputValue(), '');
   await history.click();
   await host.getByRole('button', { name: 'дубликаты', exact: true }).click();
@@ -182,15 +206,16 @@ async function mobile(page) {
   const nav = page.locator('.mobile-bottom-nav');
   await nav.locator('[data-action="open-translator"]').click();
   assert.equal(await nav.getAttribute('data-active-tab'), 'translator');
+  assert.ok(await host.locator('.translator-header').isVisible());
   assert.ok(await host.evaluate(element => element.scrollWidth <= element.clientWidth));
-  assert.equal(await host.locator('.translator-grid').evaluate(element => getComputedStyle(element).gridTemplateColumns.split(' ').length), 2);
+  assert.equal(await host.locator('.translator-grid').evaluate(element => getComputedStyle(element).gridTemplateColumns.split(' ').length), 1);
   await host.getByRole('button', { name: 'солнце', exact: true }).click();
   await page.waitForFunction(() => document.querySelectorAll('.translator-card[data-state="ready"]').length === 10);
   assert.equal(await card(4).locator('.translator-native').textContent(), 'ἥλιος');
   assert.equal(await card(8).locator('.translator-provider').textContent(), 'Словарь Nocturne');
   assert.ok(requests.some(item => item.host === 'api.mymemory.translated.net'));
   assert.ok(await card(8).locator('.translator-provider').evaluate(element => element.clientWidth > 85));
-  await host.evaluate(element => { element.scrollTop = 0; });
+  await host.locator('.translator-workbench').evaluate(element => { element.scrollTop = 0; });
   await capture(page, 'mobile-translator');
   await nav.locator('[data-action="mobile-open-more"]').click();
   await host.waitFor({ state: 'hidden' });

@@ -18,6 +18,10 @@ function languageLabel(code, locale, displayNames) {
   return locale === 'ru' ? LANGUAGES.get(code) : displayNames.of(code === 'zh-CN' ? 'zh' : code) || LANGUAGES.get(code);
 }
 
+function searchLanguage(value) {
+  return value.toLocaleLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+}
+
 export class TranslatorPage {
   constructor(app) {
     this.app = app;
@@ -35,6 +39,8 @@ export class TranslatorPage {
     if (!visible && this.visible) {
       clearTimeout(this.timer);
       this.stopSpeaking();
+      this.app.closeSettingsSelects(null, { root: host, immediate: true, restoreFocus: false });
+      host.querySelectorAll('details[open]').forEach(item => { item.open = false; });
     }
     host.hidden = !visible;
     this.visible = visible;
@@ -46,9 +52,9 @@ export class TranslatorPage {
     if (entered) {
       void this.load();
       this.historyReady = this.refreshHistory();
-      this.app.runMotion(host.firstElementChild, [
-        { opacity: .65, transform: 'translateY(7px)' }, { opacity: 1, transform: 'translateY(0)' },
-      ], { channel: 'translator-page', duration: 230 });
+      this.app.runMotion(host.querySelector('.translator-workbench'), [
+        { opacity: .5, transform: 'translateY(8px)' }, { opacity: 1, transform: 'translateY(0)' },
+      ], { channel: 'translator-page', duration: 260 });
     }
     if (focus) (this.app.isMobileLayout() ? host.querySelector('h1') : this.field).focus({ preventScroll: true });
   }
@@ -57,75 +63,75 @@ export class TranslatorPage {
     this.composing = false;
     const locale = getLocale();
     const displayNames = new Intl.DisplayNames([locale], { type: 'language', languageDisplay: 'standard' });
-    this.labels = new Map([...LANGUAGES.keys()].map(code => [code, languageLabel(code, locale, displayNames)]));
-    const languageOptions = [...this.labels].sort((a, b) => a[1].localeCompare(b[1], locale))
-      .map(([code, name]) => `<option value="${code}">${escapeHtml(name)}</option>`).join('');
+    this.labels = new Map([...LANGUAGES.keys()].map(code => [code, languageLabel(code, locale, displayNames)])
+      .sort((a, b) => a[1].localeCompare(b[1], locale)));
+    const presets = Object.entries(presetNames).map(([id, label]) => [id, t(label)]);
+    const engines = ENGINES.map(engine => [engine, t(engineNames[engine])]);
     this.host.innerHTML = ui`
       <div class="translator-layout">
-        <header class="translator-header">
-          <div class="translator-heading">
-            <button class="btn-icon translator-back" type="button" data-action="close-translator" aria-label="Вернуться к рукописи" title="Вернуться к рукописи">${icon('arrow-back')}</button>
+        <header class="toolbar translator-header">
+          <div class="toolbar-left">
+            <button class="tool-btn translator-back" type="button" data-action="close-translator" aria-label="Вернуться к рукописи" title="Вернуться к рукописи">${icon('arrow-back')}</button>
+            <span class="tool-divider" aria-hidden="true"></span>
             <h1 id="translator-title" tabindex="-1">Переводчик</h1>
           </div>
-          <div class="translator-header-actions">
+          <div class="toolbar-right">
             <details class="translator-disclosure" data-translator-history>
-              <summary class="pill-btn" title="Недавние переводы" aria-label="Недавние переводы"><span>${icon('history')} <span>Недавние</span></span></summary>
-              <div class="translator-popover">
+              <summary class="pill-btn" title="Недавние переводы" aria-label="Недавние переводы">${icon('history')} <span>Недавние</span></summary>
+              <div class="popover-surface translator-popover">
                 <div class="translator-history-head"><strong>Недавние переводы</strong>${action('clear-history', 'Очистить историю', 'trash')}</div>
                 <div class="translator-history-list" data-history-list></div>
               </div>
             </details>
             <details class="translator-disclosure" data-translator-options>
-              <summary class="btn-icon" title="Настройки перевода" aria-label="Настройки перевода">${icon('slider-alt')}</summary>
-              <div class="translator-popover translator-options">
-                <label class="translator-engine"><span>Сервис перевода</span><select class="form-control" data-engine>${ENGINES.map(engine => `<option value="${engine}">${t(engineNames[engine])}</option>`).join('')}</select></label>
-                <label><input type="checkbox" data-automatic> <span>Переводить при вводе</span></label>
-                <label><input type="checkbox" data-ascii> <span>Латиница без диакритики</span></label>
+              <summary class="tool-btn" title="Настройки перевода" aria-label="Настройки перевода">${icon('cog')}</summary>
+              <div class="popover-surface translator-popover translator-options">
+                <div class="translator-engine"><span>Сервис перевода</span>${this.app.renderFormSelect('translator-engine', engines, this.preferences.engine, { id: 'translator-engine', label: t('Сервис перевода') })}</div>
+                <label><span>Переводить при вводе</span><input type="checkbox" class="toggle" data-automatic></label>
+                <label><span>Латиница без диакритики</span><input type="checkbox" class="toggle" data-ascii></label>
                 <small>Онлайн-перевод отправляет введённый текст сервисам перевода.</small>
               </div>
             </details>
           </div>
         </header>
-        <form class="translator-source" autocomplete="off">
-          <label for="translator-query">Русский</label>
-          <div class="translator-source-row">
-            <div class="translator-field">
-              <input id="translator-query" name="query" type="text" placeholder="Слово или фраза" maxlength="500" spellcheck="false" enterkeyhint="go" aria-describedby="translator-status">
+        <div class="translator-workbench">
+          <form class="translator-source" autocomplete="off">
+            <header class="panel-header translator-panel-head">
+              <div class="panel-title">${icon('edit-alt')}<label for="translator-query">Русский</label></div>
               ${action('speak-source', 'Озвучить исходный текст', 'volume-full')}
               ${action('clear', 'Очистить текст', 'x')}
+            </header>
+            <textarea class="form-control translator-field" id="translator-query" name="query" placeholder="Слово или фраза" maxlength="500" spellcheck="false" enterkeyhint="go" aria-describedby="translator-status"></textarea>
+            <footer class="translator-source-actions">
+              <span class="translator-status" id="translator-status" role="status"></span>
+              <button class="pill-btn ai-btn translator-submit" type="submit">${icon('transfer-alt')} <span>Перевести</span></button>
+            </footer>
+            <div class="translator-examples" data-translate-examples></div>
+          </form>
+          <section class="translator-results" aria-labelledby="translator-results-title">
+            <header class="translator-results-header">
+              <h2 id="translator-results-title">Переводы</h2>
+              ${this.app.renderFormSelect('translator-preset', [['', t('Свой набор')], ...presets], '', { id: 'translator-preset', label: t('Набор языков') })}
+              ${action('copy-all', 'Копировать всё', 'copy-alt')}
+            </header>
+            <div class="translator-grid">
+              ${this.slots.map((_, index) => `
+                <article class="bookmark-manager-row translator-card" data-translation-slot="${index}">
+                  <div class="translator-card-head">
+                    <button type="button" class="translator-language" data-translate="choose-language" aria-haspopup="dialog">
+                      <span data-language-name></span>${icon('chevron-down')}
+                    </button>
+                    <div class="translator-card-actions">
+                      ${action('retry', 'Повторить перевод', 'refresh')}
+                      ${action('speak', 'Озвучить перевод', 'volume-full')}
+                      ${action('copy', 'Копировать перевод', 'copy-alt')}
+                    </div>
+                  </div>
+                  <div class="translator-card-content"></div>
+                  <span class="translator-provider"></span>
+                </article>`).join('')}
             </div>
-            <button class="pill-btn ai-btn translator-submit" type="submit">${icon('transfer-alt')} <span>Перевести</span></button>
-          </div>
-          <div class="translator-examples" data-translate-examples></div>
-        </form>
-        <div class="translator-results-bar">
-          <div class="translator-presets">
-            <label for="translator-preset">Набор языков</label>
-            <select class="form-control" id="translator-preset" aria-label="Набор языков">
-              <option value="" disabled>Свой набор</option>
-              ${Object.entries(presetNames).map(([id, label]) => `<option value="${id}">${t(label)}</option>`).join('')}
-            </select>
-          </div>
-          <span class="translator-status" id="translator-status" role="status"></span>
-          <button class="pill-btn translator-copy-all" data-translate="copy-all" type="button">${icon('copy-alt')} <span>Копировать всё</span></button>
-        </div>
-        <div class="translator-grid" aria-label="Результаты перевода">
-          ${this.slots.map((_, index) => ui`
-            <article class="translator-card" data-translation-slot="${index}">
-              <div class="translator-card-head">
-                <label class="translator-language">
-                  <span data-language-name aria-hidden="true"></span>${icon('chevron-down')}
-                  <select data-language="${index}" aria-label="${escapeHtml(msg`Язык перевода ${index + 1}`)}">${languageOptions}</select>
-                </label>
-              </div>
-              <div class="translator-card-content"></div>
-              <div class="translator-card-foot">
-                <span class="translator-provider"></span>
-                ${action('retry', 'Повторить перевод', 'refresh')}
-                ${action('speak', 'Озвучить перевод', 'volume-full')}
-                ${action('copy', 'Копировать перевод', 'copy-alt')}
-              </div>
-            </article>`).join('')}
+          </section>
         </div>
       </div>`;
     this.field = this.host.querySelector('#translator-query');
@@ -143,8 +149,13 @@ export class TranslatorPage {
     this.host.onchange = event => this.change(event.target);
     this.host.onclick = event => void this.click(event);
     this.host.onkeydown = event => {
-      if (event.key === 'Enter' && (this.composing || event.isComposing) && event.target === this.field) event.preventDefault();
+      if (event.key === 'Enter' && event.target === this.field && !event.shiftKey && !this.composing && !event.isComposing) {
+        event.preventDefault();
+        this.field.form.requestSubmit();
+        return;
+      }
       if (event.key !== 'Escape') return;
+      if (this.host.querySelector('.nocturne-select.open')) return;
       const disclosure = this.host.querySelector('details[open]');
       if (!disclosure) return;
       event.stopPropagation();
@@ -217,7 +228,12 @@ export class TranslatorPage {
     const list = this.host.querySelector('[data-history-list]');
     this.host.querySelector('[data-translate="clear-history"]').hidden = !this.history.length;
     if (this.history.length) {
-      list.replaceChildren(...this.history.map(term => this.termButton(term, 'recall')));
+      list.replaceChildren(...this.history.map(term => {
+        const button = this.termButton(term, 'recall');
+        button.classList.add('floating-menu-item');
+        button.title = term;
+        return button;
+      }));
     } else {
       list.textContent = t(this.historyLocked ? 'История защищена' : 'История пуста');
     }
@@ -225,16 +241,35 @@ export class TranslatorPage {
 
   refreshPreferences() {
     const { engine, automatic, ascii, languages } = this.preferences;
-    this.host.querySelector('[data-engine]').value = engine;
-    this.host.querySelector('[data-automatic]').checked = automatic;
-    this.host.querySelector('[data-ascii]').checked = ascii;
-    this.host.querySelector('#translator-preset').value = Object.keys(PRESETS).find(id => PRESETS[id].every((code, index) => code === languages[index])) || '';
+    this.syncChoice('#translator-engine', engine);
+    this.syncChoice('#translator-preset', Object.keys(PRESETS).find(id => PRESETS[id].every((code, index) => code === languages[index])) || '');
+    for (const [selector, checked] of [['[data-automatic]', automatic], ['[data-ascii]', ascii]]) {
+      const toggle = this.host.querySelector(selector);
+      toggle.checked = checked;
+      toggle.classList.toggle('on', checked);
+    }
     this.cards.forEach((card, index) => {
-      const code = languages[index];
-      card.querySelector('[data-language]').value = code;
-      const name = card.querySelector('[data-language-name]');
-      name.textContent = name.title = this.labels.get(code);
+      const button = card.querySelector('.translator-language');
+      const name = this.labels.get(languages[index]);
+      const description = msg`Изменить язык (${name})`;
+      button.querySelector('[data-language-name]').textContent = name;
+      button.dataset.language = languages[index];
+      button.setAttribute('aria-label', description);
+      button.title = description;
     });
+  }
+
+  syncChoice(selector, value) {
+    const field = this.host.querySelector(selector);
+    field.value = value;
+    const select = field.closest('.nocturne-select');
+    for (const option of select.querySelectorAll('[data-form-option]')) {
+      const selected = option.dataset.value === value;
+      option.classList.toggle('selected', selected);
+      option.setAttribute('aria-selected', String(selected));
+      if (option.dataset.value === '') option.hidden = true;
+      if (selected) select.querySelector('.nocturne-select-trigger > span').textContent = option.querySelector('span').textContent;
+    }
   }
 
   change(target) {
@@ -246,7 +281,7 @@ export class TranslatorPage {
       preferences.automatic = target.checked;
       clearTimeout(this.timer);
       if (preferences.automatic && !this.slots.some(Boolean)) this.schedule();
-    } else if (target.matches('[data-engine]')) {
+    } else if (target.matches('#translator-engine')) {
       preferences.engine = target.value;
       this.resetSlots();
       if (this.input.trim()) void this.run();
@@ -254,16 +289,73 @@ export class TranslatorPage {
       preferences.languages = [...PRESETS[target.value]];
       this.resetSlots();
       if (this.input.trim()) void this.run();
-    } else if (target.matches('[data-language]')) {
-      const index = Number(target.dataset.language);
-      preferences.languages[index] = target.value;
-      this.slots[index] = null;
-      if (this.input.trim()) void this.run([index]);
     } else return;
+    this.savePreferences();
+  }
+
+  savePreferences() {
     this.preferencesVersion = (this.preferencesVersion || 0) + 1;
     this.refreshPreferences();
     this.refresh();
-    void this.save(TRANSLATOR_PREFERENCES, structuredClone(preferences));
+    void this.save(TRANSLATOR_PREFERENCES, structuredClone(this.preferences));
+  }
+
+  chooseLanguage(index) {
+    const current = this.preferences.languages[index];
+    const overlay = document.getElementById('form-overlay');
+    this.app.presentFormModal(ui`
+      <section class="form-modal utility-modal translator-language-dialog">
+        <div class="modal-head-row">
+          <h2>Язык перевода</h2>
+          <button type="button" class="btn-icon" data-close-language aria-label="Закрыть">${icon('x')}</button>
+        </div>
+        <div class="translator-language-search">
+          ${icon('search-alt')}
+          <input type="search" class="form-control" placeholder="Найти язык" aria-label="Найти язык" autocomplete="off" spellcheck="false">
+        </div>
+        <div class="utility-list global-search-results"></div>
+        <p class="utility-empty" role="status" hidden>Совпадений нет</p>
+      </section>`);
+    const dialog = overlay.querySelector('.translator-language-dialog');
+    const field = dialog.querySelector('input');
+    const list = dialog.querySelector('.utility-list');
+    const empty = dialog.querySelector('.utility-empty');
+    const entries = [...this.labels].map(([code, name]) => {
+      const label = escapeHtml(name);
+      const selected = code === current;
+      const markup = `<button type="button" class="utility-row" data-target-language="${code}" ${selected ? 'aria-current="true"' : ''}>
+        ${icon('globe')}<div><strong>${label}</strong><small>${code}</small></div>${icon(selected ? 'check' : 'chevron-right')}
+      </button>`;
+      return { searchable: searchLanguage(name + ' ' + code), markup };
+    });
+    const render = () => {
+      const words = searchLanguage(field.value.trim()).split(/\s+/u);
+      list.innerHTML = entries.filter(entry => words.every(word => entry.searchable.includes(word))).map(entry => entry.markup).join('');
+      empty.hidden = !!list.firstElementChild;
+      list.scrollTop = 0;
+    };
+    field.oninput = render;
+    dialog.querySelector('[data-close-language]').onclick = () => this.app.closeOverlay(overlay);
+    dialog.onkeydown = event => {
+      if (event.isComposing || (event.target !== field && !event.target.matches('[data-target-language]'))) return;
+      if (event.key === 'ArrowDown') (event.target === field ? list.firstElementChild : event.target.nextElementSibling)?.focus();
+      else if (event.key === 'ArrowUp' && event.target !== field) (event.target.previousElementSibling || field).focus();
+      else if (event.key === 'Enter' && event.target === field) list.firstElementChild?.click();
+      else return;
+      event.preventDefault();
+    };
+    list.onclick = event => {
+      const code = event.target.closest('[data-target-language]')?.dataset.targetLanguage;
+      if (!code) return;
+      this.app.closeOverlay(overlay);
+      if (code === current) return;
+      this.preferences.languages[index] = code;
+      this.slots[index] = null;
+      this.savePreferences();
+      if (this.input.trim()) void this.run([index]);
+    };
+    render();
+    field.focus({ preventScroll: true });
   }
 
   async click(event) {
@@ -278,6 +370,9 @@ export class TranslatorPage {
     const index = Number(button.closest('[data-translation-slot]')?.dataset.translationSlot);
     const value = this.slots[index]?.value;
     switch (button.dataset.translate) {
+      case 'choose-language':
+        this.chooseLanguage(index);
+        break;
       case 'example':
       case 'recall':
         button.closest('details')?.removeAttribute('open');
@@ -483,6 +578,8 @@ export class TranslatorPage {
     card.querySelector('[data-translate="copy"]').hidden = !value;
     card.querySelector('[data-translate="speak"]').hidden = !value || !window.speechSynthesis;
     provider.textContent = '';
+    provider.hidden = true;
+    content.removeAttribute('title');
     if (!value) {
       content.textContent = slot?.failed ? t('Нет перевода') : '—';
       return;
@@ -509,7 +606,10 @@ export class TranslatorPage {
     }
     content.replaceChildren(...nodes);
     const name = t(providerNames[value.provider]);
-    provider.textContent = value.language === 'el' && this.preferences.languages[index] === 'grc' ? t('Новогреческий') + ' · ' + name : name;
+    const modernGreek = value.language === 'el' && this.preferences.languages[index] === 'grc';
+    provider.textContent = modernGreek ? t('Новогреческий') + ' · ' + name : name;
+    provider.hidden = !modernGreek && value.provider !== 'local' && value.provider !== 'wiktionary';
+    if (provider.hidden) content.title = name;
     if (animate && this.visible) this.app.runMotion(content, [
       { opacity: .45, transform: 'translateY(4px)' }, { opacity: 1, transform: 'translateY(0)' },
     ], { channel: 'translator-result', duration: 190 });
