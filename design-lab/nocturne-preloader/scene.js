@@ -187,6 +187,7 @@
   const returnEnd = returnStart + 1.36;
   const duration = returnEnd + .65;
   const statusStart = 1.12;
+  const letterStart = 1.56;
   const waveTextStart = 2.61;
   const waveReady = 3.50;
   const moonStart = lastStroke.end + .26;
@@ -635,33 +636,70 @@
     sketch.font = font;
     const fullWidth = sketch.measureText(label).width;
     let prefix = '';
-    let next = statusStart;
+    let next = letterStart;
     for (const letter of label) {
       prefix += letter;
       if (letter === ' ') {
-        next += .13;
+        next += .18;
         continue;
       }
       const width = sketch.measureText(letter).width;
       const x = sketch.measureText(prefix).width - (fullWidth + width) / 2;
-      const span = .175 + Math.min(.075, width * .006);
-      const dots = sampleStatusText(mask, sketch, letter, font, lineHeight).map((point, index) => {
-        const seed = letters.length * 71 + index;
-        return {
-          ...point,
-          delay: variation(seed, 30) * .15,
-          travel: .58 + variation(seed, 31) * .23,
-          drift: (variation(seed, 32) - .5) * 22,
-          lift: 7 + variation(seed, 33) * 15,
-          curve: (variation(seed, 34) - .5) * 7,
-          radius: .44 + variation(seed, 35) * .49,
-          brightness: .58 + variation(seed, 36) * .42,
-        };
-      });
+      const span = .39 + Math.min(.055, width * .005);
+      const dots = sampleStatusText(mask, sketch, letter, font, lineHeight);
       letters.push({ letter, x, start: next, end: next + span, dots });
       next += span;
     }
+
+    const count = letters.reduce((total, glyph) => total + glyph.dots.length, 0);
+    const spread = Math.min(fullWidth + 62, Math.max(fullWidth, viewWidth - 64));
+    let index = 0;
+    for (const glyph of letters) {
+      glyph.dots = glyph.dots.map(point => {
+        const seed = index++;
+        const swayX = 6 + variation(seed, 30) * 9;
+        const swayY = 3.2 + variation(seed, 31) * 6.5;
+        const side = viewWidth / 2 - swayX - 3;
+        const drift = {
+          x: clamp(((seed + .5) / count - .5) * spread + (variation(seed, 32) - .5) * 39, -side, side),
+          y: (variation(seed, 33) - .5) * 57 + 8,
+          swayX,
+          swayY,
+          phaseX: variation(seed, 34) * Math.PI * 2,
+          phaseY: variation(seed, 35) * Math.PI * 2,
+          rateX: .50 + variation(seed, 36) * 1.02,
+          rateY: .51 + variation(seed, 37) * .94,
+          rise: .27 + variation(seed, 38) * .88,
+        };
+        const capture = glyph.start + variation(seed, 39) * .038;
+        const arrival = glyph.end - (.018 + variation(seed, 40) * .035);
+        return {
+          x: glyph.x + point.x,
+          y: point.y,
+          drift,
+          capture,
+          span: arrival - capture,
+          source: statusFlight(drift, capture, true),
+          radius: .39 + variation(seed, 41) * .50,
+          brightness: .42 + variation(seed, 42) * .43,
+        };
+      });
+    }
     return letters;
+  }
+
+  function statusFlight(dot, time, withVelocity = false) {
+    const horizontal = dot.phaseX + dot.rateX * time;
+    const vertical = dot.phaseY + dot.rateY * time;
+    const flight = {
+      x: dot.x + Math.sin(horizontal) * dot.swayX,
+      y: dot.y + Math.sin(vertical) * dot.swayY - dot.rise * time,
+    };
+    if (withVelocity) {
+      flight.vx = Math.cos(horizontal) * dot.swayX * dot.rateX;
+      flight.vy = Math.cos(vertical) * dot.swayY * dot.rateY - dot.rise;
+    }
+    return flight;
   }
 
   function prepareStatus() {
@@ -712,28 +750,38 @@
   }
 
   function paintStatusLetters({ letters, color }, time) {
+    const visible = lerp(.72, 1, smooth(phase(time, 0, .52)));
+    context.fillStyle = '#d8bdff';
+    for (const glyph of letters) {
+      if (time >= glyph.end) continue;
+      const solid = smooth(phase(phase(time, glyph.start, glyph.end), .78, 1));
+      for (const dot of glyph.dots) {
+        const age = time - dot.capture;
+        const t = clamp(age / dot.span);
+        const { source } = dot;
+        // The pull begins with the particle's current flight velocity.
+        const point = age < 0 ? statusFlight(dot.drift, time) : {
+          x: interpolateMotion(source.x, dot.x, source.vx, 0, dot.span, t),
+          y: interpolateMotion(source.y, dot.y, source.vy, 0, dot.span, t),
+        };
+        context.globalAlpha = dot.brightness * visible * lerp(.79, 1, smooth(t)) * (1 - solid);
+        context.beginPath();
+        context.arc(point.x, point.y, dot.radius * lerp(.87, 1, t), 0, Math.PI * 2);
+        context.fill();
+      }
+    }
+    context.fillStyle = color;
     for (const glyph of letters) {
       if (time <= glyph.start) break;
-      const progress = phase(time, glyph.start, glyph.end);
-      const solid = smooth(phase(progress, .73, 1));
-      if (solid < 1) {
-        context.fillStyle = '#d8bdff';
-        for (const dot of glyph.dots) {
-          const age = progress - dot.delay;
-          if (age <= 0) continue;
-          paintStatusDot(dot, glyph.x, clamp(age / dot.travel), smooth(clamp(age / .22)) * (1 - solid));
-        }
-      }
-      if (solid > 0) {
-        context.globalAlpha = solid;
-        context.fillStyle = color;
-        context.fillText(glyph.letter, glyph.x, 0);
-      }
+      const solid = smooth(phase(phase(time, glyph.start, glyph.end), .78, 1));
+      if (solid <= 0) continue;
+      context.globalAlpha = solid;
+      context.fillText(glyph.letter, glyph.x, 0);
     }
   }
 
   function paintStatus(time) {
-    if (!statusLayout || time <= statusStart) return;
+    if (!statusLayout || (statusLayout.wave && time <= statusStart)) return;
     context.save();
     context.translate(statusLayout.x, statusLayout.y);
     context.font = statusLayout.font;
