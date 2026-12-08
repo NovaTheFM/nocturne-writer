@@ -33,7 +33,7 @@ import { visualFrames } from './core/visual-frames.js';
 import { TYPO_LOOKUP, normalizeTypoToken } from './core/typos.js';
 import { getSmartSpellerMatches } from './core/smart-speller.js';
 import { platformFiles } from './platform/file-adapter.js';
-import { detectRuntime, configureNativeBars, bindNativeLifecycle, bindDesktopRefreshRate, discoverNativeLan, minimizeNativeApp } from './platform/runtime.js';
+import { detectRuntime, configureNativeBars, bindNativeLifecycle, bindDisplayRefreshRate, discoverNativeLan, minimizeNativeApp } from './platform/runtime.js';
 import { CommandPalette } from './features/command-palette.js';
 import { TranslatorPage } from './features/translator-page.js';
 import { glossaryEntries, glossaryRecordId, glossaryWorldId } from './features/translator-glossary.js';
@@ -159,7 +159,9 @@ class NocturneWriter {
     this.db.protection = () => ({ enabled: !!this.state?.settings.e2e, password: this.state?.sessionPassword || '' });
     this.draftWrites = new Map();
     this.runtime = detectRuntime();
-    this.setAdaptiveRefreshRate = bindDesktopRefreshRate(rate => {
+    this.supportsRefreshRateMatching = !tutorialContext && (this.runtime.isBrowser || this.runtime.isElectron);
+    this.setAdaptiveRefreshRate = bindDisplayRefreshRate(this.runtime, rate => {
+      if (visualFrames.refreshRate === rate) return;
       visualFrames.setRefreshRate(rate);
       document.getElementById('preloader')?.inkScene?.setRefreshRate(rate);
       document.querySelectorAll('[data-display-refresh-rate]').forEach(element => {
@@ -20591,12 +20593,27 @@ class NocturneWriter {
   displayRefreshRateLabel() {
     if (visualFrames.refreshRate === null) return '';
     const rate = visualFrames.refreshRate.toLocaleString(getLocaleName(), { maximumFractionDigits: 2 });
-    return ` · ${msg`${rate} Гц`}`;
+    return this.runtime.isBrowser ? ` · ≈ ${rate} FPS` : ` · ${msg`${rate} Гц`}`;
+  }
+
+  refreshRateSetting() {
+    return {
+      tab: 'visual', key: 'adaptRefreshRate', type: 'toggle',
+      label: t('Адаптировать частоту обновления'),
+      note: this.runtime.isBrowser
+        ? t('Подстраивает отрисовку эффектов под частоту кадров видимой вкладки.')
+        : t('Ограничивает частоту обновления эффектов частотой монитора, на котором открыто окно.'),
+    };
+  }
+
+  renderRefreshRateOutput() {
+    return `<output data-display-refresh-rate>${this.displayRefreshRateLabel()}</output>`;
   }
 
   settingsContent(tab) {
     if (['history', 'manuscript-search', 'workspace-controls'].includes(tab)) return `<div class="tab-content active workflow-settings">${workflowSettingsContent(this, tab)}${tab === 'workspace-controls' ? `<button class="pill-btn" data-action="reset-workspace-controls">${t('Вернуть стандартные значения')}</button>` : ''}</div>`;
     const s = this.state.settings;
+    const refreshRate = this.supportsRefreshRateMatching ? this.refreshRateSetting() : null;
     const row = (label, note, control, detail = '') => `<div class="setting-row ${/class="toggle /.test(control) ? 'setting-row-switch' : ''}"><div class="setting-info"><span>${label}${note ? `<i class="bx bx-info-circle info-icon" tabindex="0" data-tip="${escapeHtml(note)}"></i>` : ''}</span>${note ? `<small>${note}${detail}</small>` : ''}</div><div class="setting-control">${control}</div></div>`;
     const toggle = (key, label = '') => `<button type="button" class="toggle ${s[key] ? 'on' : ''}" data-setting="${key}" data-kind="toggle" role="switch" aria-checked="${!!s[key]}"${label ? ` aria-label="${escapeHtml(label)}"` : ''}></button>`;
     const range = (key, min, max, step = 1, suffix = '') => `<div class="range-field" data-range-field><input class="range-control" type="range" min="${min}" max="${max}" step="${step}" value="${s[key]}" data-setting="${key}" data-suffix="${escapeHtml(suffix)}"><input class="range-value-input" type="text" inputmode="${step < 1 ? 'decimal' : 'numeric'}" value="${s[key]}${suffix}" data-setting-input="${key}" data-suffix="${escapeHtml(suffix)}" data-min="${min}" data-max="${max}" data-step="${step}"></div>`;
@@ -20609,7 +20626,7 @@ class NocturneWriter {
           ${row(t('Тема оформления'), t('Меняет базовую палитру интерфейса без изменения структуры документов.'), select('theme', [['nocturne', 'Nocturne Dark'], ['adaptive', 'Nocturne Adaptive'], ['blazing', 'Blazing Black'], ['midnight', 'Deep Midnight'], ['paper', 'Paper Light'], ['matrix', 'Cyberpunk Matrix'], ['lavender', 'Lavender Bloom'], ['crimson', 'Crimson Flame']]))}
           ${row(t('Кастомный акцентный цвет'), t('Обновляет кнопки, свечения и подсветку сущностей.'), this.renderAccentColorControl())}
           ${row(this.isMobileLayout() ? t('Прозрачность панелей') : t('Прозрачность окна / Blur'), this.isMobileLayout() ? t('Лёгкое размытие фона под меню и панелями.') : t('В веб-версии включает CSS-материал; desktop bridge сможет подключить Mica/Vibrancy.'), toggle('windowMaterial'))}
-          ${this.runtime.isElectron && !tutorialContext ? row(t('Адаптировать частоту обновления'), t('Ограничивает частоту обновления эффектов частотой монитора, на котором открыто окно.'), toggle('adaptRefreshRate', t('Адаптировать частоту обновления')), `<output data-display-refresh-rate>${this.displayRefreshRateLabel()}</output>`) : ''}
+          ${refreshRate ? row(refreshRate.label, refreshRate.note, toggle(refreshRate.key, refreshRate.label), this.renderRefreshRateOutput()) : ''}
           ${row(t('Свечение курсора'), t('Добавляет мягкую подсветку вокруг позиции ввода, чтобы легче держать фокус на строке.'), toggle('cursorGlow'))}
           ${row(t('Стиль каретки'), t('Выберите форму курсора ввода: тонкая линия, блок или нижнее подчёркивание.'), select('caretStyle', [['line', t('Тонкая линия')], ['block', t('Блок')], ['underline', t('Подчеркивание')]]))}
           ${row(t('Скорость мигания'), t('Интервал мигания кастомной каретки в миллисекундах.'), range('caretBlink', 250, 1400, 10, 'ms'))}
@@ -20820,7 +20837,7 @@ class NocturneWriter {
       { tab: 'visual', label: t('Тема оформления'), note: t('Меняет базовую палитру интерфейса без изменения структуры документов.'), key: 'theme', type: 'select', options: [['nocturne', 'Nocturne Dark'], ['adaptive', 'Nocturne Adaptive'], ['blazing', 'Blazing Black'], ['midnight', 'Deep Midnight'], ['paper', 'Paper Light'], ['matrix', 'Cyberpunk Matrix'], ['lavender', 'Lavender Bloom'], ['crimson', 'Crimson Flame']] },
       { tab: 'visual', label: t('Кастомный акцентный цвет'), note: t('Обновляет кнопки, свечения и подсветку сущностей.'), key: 'accent', type: 'accent' },
       { tab: 'visual', label: t('Прозрачность окна / Blur'), note: t('В веб-версии включает CSS-материал; desktop bridge сможет подключить Mica/Vibrancy.'), key: 'windowMaterial', type: 'toggle' },
-      ...(this.runtime.isElectron && !tutorialContext ? [{ tab: 'visual', label: t('Адаптировать частоту обновления'), note: t('Ограничивает частоту обновления эффектов частотой монитора, на котором открыто окно.'), key: 'adaptRefreshRate', type: 'toggle' }] : []),
+      ...(this.supportsRefreshRateMatching ? [this.refreshRateSetting()] : []),
       { tab: 'visual', label: t('Свечение курсора'), note: t('Добавляет мягкую подсветку вокруг позиции ввода, чтобы легче держать фокус на строке.'), key: 'cursorGlow', type: 'toggle' },
       { tab: 'visual', label: t('Стиль каретки'), note: t('Выберите форму курсора ввода: тонкая линия, блок или нижнее подчёркивание.'), key: 'caretStyle', type: 'select', options: [['line', t('Тонкая линия')], ['block', t('Блок')], ['underline', t('Подчеркивание')]] },
       { tab: 'visual', label: t('Скорость мигания'), note: t('Интервал мигания кастомной каретки в миллисекундах.'), key: 'caretBlink', type: 'range', min: 250, max: 1400, step: 10, suffix: 'ms' },
@@ -20944,8 +20961,8 @@ class NocturneWriter {
         `;
       } else {
         const s = this.state.settings;
-        const row = (label, note, control) => `<div class="setting-row"><div class="setting-info"><span>${label}${note ? `<i class="bx bx-info-circle info-icon" tabindex="0" data-tip="${escapeHtml(note)}"></i>` : ''}</span>${note ? `<small>${note}</small>` : ''}</div><div class="setting-control">${control}</div></div>`;
-        const toggle = (key) => `<button type="button" class="toggle ${s[key] ? 'on' : ''}" data-setting="${key}" data-kind="toggle" role="switch" aria-checked="${!!s[key]}"></button>`;
+        const row = (label, note, control, detail = '') => `<div class="setting-row"><div class="setting-info"><span>${label}${note ? `<i class="bx bx-info-circle info-icon" tabindex="0" data-tip="${escapeHtml(note)}"></i>` : ''}</span>${note ? `<small>${note}${detail}</small>` : ''}</div><div class="setting-control">${control}</div></div>`;
+        const toggle = (key, label) => `<button type="button" class="toggle ${s[key] ? 'on' : ''}" data-setting="${key}" data-kind="toggle" role="switch" aria-checked="${!!s[key]}" aria-label="${escapeHtml(label)}"></button>`;
         const range = (key, min, max, step = 1, suffix = '') => `<div class="range-field" data-range-field><input class="range-control" type="range" min="${min}" max="${max}" step="${step}" value="${s[key]}" data-setting="${key}" data-suffix="${escapeHtml(suffix)}"><input class="range-value-input" type="text" inputmode="${step < 1 ? 'decimal' : 'numeric'}" value="${s[key]}${suffix}" data-setting-input="${key}" data-suffix="${escapeHtml(suffix)}" data-min="${min}" data-max="${max}" data-step="${step}"></div>`;
         const select = (key, options) => this.renderSettingsSelect(key, options);
         const input = (key, type = 'text') => `<input class="form-control" type="${type}" value="${escapeHtml(s[key] || '')}" data-setting="${key}">`;
@@ -20965,7 +20982,7 @@ class NocturneWriter {
         let itemsHtml = scored.map(({ item }) => {
           let control = '';
           if (item.type === 'toggle') {
-            control = toggle(item.key);
+            control = toggle(item.key, item.label);
           } else if (item.type === 'range') {
             control = range(item.key, item.min, item.max, item.step, item.suffix || '');
           } else if (item.type === 'select') {
@@ -20977,7 +20994,7 @@ class NocturneWriter {
           } else if (item.type === 'accent') {
             control = this.renderAccentColorControl();
           }
-          return row(item.label, item.note, control);
+          return row(item.label, item.note, control, item.key === 'adaptRefreshRate' ? this.renderRefreshRateOutput() : '');
         }).join('');
 
         resultsHtml = itemsHtml + sectionsHtml;
@@ -21048,8 +21065,8 @@ class NocturneWriter {
         `;
       } else {
         const s = this.state.settings;
-        const row = (label, note, control) => `<div class="setting-row"><div class="setting-info"><span>${label}${note ? `<i class="bx bx-info-circle info-icon" tabindex="0" data-tip="${escapeHtml(note)}"></i>` : ''}</span>${note ? `<small>${note}</small>` : ''}</div><div class="setting-control">${control}</div></div>`;
-        const toggle = (key) => `<button type="button" class="toggle ${s[key] ? 'on' : ''}" data-setting="${key}" data-kind="toggle" role="switch" aria-checked="${!!s[key]}"></button>`;
+        const row = (label, note, control, detail = '') => `<div class="setting-row"><div class="setting-info"><span>${label}${note ? `<i class="bx bx-info-circle info-icon" tabindex="0" data-tip="${escapeHtml(note)}"></i>` : ''}</span>${note ? `<small>${note}${detail}</small>` : ''}</div><div class="setting-control">${control}</div></div>`;
+        const toggle = (key, label) => `<button type="button" class="toggle ${s[key] ? 'on' : ''}" data-setting="${key}" data-kind="toggle" role="switch" aria-checked="${!!s[key]}" aria-label="${escapeHtml(label)}"></button>`;
         const range = (key, min, max, step = 1, suffix = '') => `<div class="range-field" data-range-field><input class="range-control" type="range" min="${min}" max="${max}" step="${step}" value="${s[key]}" data-setting="${key}" data-suffix="${escapeHtml(suffix)}"><input class="range-value-input" type="text" inputmode="${step < 1 ? 'decimal' : 'numeric'}" value="${s[key]}${suffix}" data-setting-input="${key}" data-suffix="${escapeHtml(suffix)}" data-min="${min}" data-max="${max}" data-step="${step}"></div>`;
         const select = (key, options) => this.renderSettingsSelect(key, options);
         const input = (key, type = 'text') => `<input class="form-control" type="${type}" value="${escapeHtml(s[key] || '')}" data-setting="${key}">`;
@@ -21069,7 +21086,7 @@ class NocturneWriter {
         let itemsHtml = scored.map(({ item }) => {
           let control = '';
           if (item.type === 'toggle') {
-            control = toggle(item.key);
+            control = toggle(item.key, item.label);
           } else if (item.type === 'range') {
             control = range(item.key, item.min, item.max, item.step, item.suffix || '');
           } else if (item.type === 'select') {
@@ -21081,7 +21098,7 @@ class NocturneWriter {
           } else if (item.type === 'accent') {
             control = this.renderAccentColorControl();
           }
-          return row(item.label, item.note, control);
+          return row(item.label, item.note, control, item.key === 'adaptRefreshRate' ? this.renderRefreshRateOutput() : '');
         }).join('');
 
         resultsHtml = itemsHtml + sectionsHtml;

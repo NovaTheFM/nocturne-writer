@@ -1,5 +1,6 @@
 import { Capacitor, nativePlugins } from '../vendor/capacitor/native.bundle.js';
 import { tutorialContext } from '../core/tutorial-context.js';
+import { bindBrowserRefreshRate } from './browser-refresh-rate.js';
 
 export { nativePlugins };
 
@@ -53,8 +54,10 @@ export async function minimizeNativeApp() {
   if (Capacitor.isNativePlatform()) await nativePlugins.App.minimizeApp();
 }
 
-export function bindDesktopRefreshRate(applyRate) {
-  const electronApi = !tutorialContext && window.nocturneElectron;
+export function bindDisplayRefreshRate(runtime, applyRate) {
+  if (tutorialContext) return () => {};
+  if (runtime.isBrowser) return bindBrowserRefreshRate(applyRate);
+  const electronApi = runtime.isElectron && window.nocturneElectron;
   if (!electronApi?.monitorDisplayRefreshRate) return () => {};
   let enabled = null;
   let revision = 0;

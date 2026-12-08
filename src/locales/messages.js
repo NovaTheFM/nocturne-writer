@@ -9532,6 +9532,10 @@ export const messages = {
     "Обмежує частоту оновлення ефектів частотою монітора, на якому відкрито вікно.",
     "Limits effects to the refresh rate of the display showing the window."
   ],
+  "Подстраивает отрисовку эффектов под частоту кадров видимой вкладки.": [
+    "Підлаштовує відображення ефектів під частоту кадрів видимої вкладки.",
+    "Matches effect rendering to the frame rate of the visible tab."
+  ],
   "{0} Гц": [
     "{0} Гц",
     "{0} Hz"
