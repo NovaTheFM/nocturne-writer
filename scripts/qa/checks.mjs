@@ -10,6 +10,7 @@ export const PROJECT_CHECKS = [
   check('writing-engine-model', ['--test', 'scripts/test-writing-engine-model.mjs'], ['writing', 'keyboard']),
   check('writing-engine-browser', ['scripts/test-writing-engine-ui.mjs'], ['settings', 'writing', 'database', 'visual'], { ports: [5363], ownScenarioReport: 'results.json' }),
   check('writing-engine-electron', ['scripts/test-writing-engine-ui.mjs', '--electron'], ['native-desktop', 'settings', 'writing', 'database', 'visual'], { platforms: ['desktop'], systems: ['win32'], ownScenarioReport: 'results.json' }),
+  check('refresh-rate-electron', ['scripts/test-electron-refresh-rate.mjs'], ['native-desktop', 'settings', 'motion'], { platforms: ['desktop'], systems: ['win32'], ownScenarioReport: 'results.json', modes: ['smoke', 'full'] }),
   check('writing-engine-performance', ['scripts/benchmark-writing-engine.mjs'], ['writing', 'pagination', 'performance'], { modes: [], ports: [5368], ownScenarioReport: 'results.json', timeout: 180_000 }),
   check('writing-engine-performance-diverse', ['scripts/benchmark-writing-engine.mjs', '--diverse'], ['writing', 'pagination', 'performance'], { modes: [], ports: [5368], ownScenarioReport: 'results.json', timeout: 180_000 }),
   check('writing-engine-performance-fresh', ['scripts/benchmark-writing-engine.mjs', '--diverse', '--fresh-widths'], ['writing', 'pagination', 'performance'], { modes: [], ports: [5368], ownScenarioReport: 'results.json', timeout: 180_000 }),

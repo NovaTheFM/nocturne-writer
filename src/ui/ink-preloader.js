@@ -31,6 +31,7 @@ export function mountInkPreloader(scene, { archiveMode = false, startup = false 
   let workerStartupTimer;
   let transferred = false;
   let finishRequested = false;
+  let refreshRate = null;
 
   function readLayout() {
     const bounds = statusLabel.getBoundingClientRect();
@@ -71,6 +72,12 @@ export function mountInkPreloader(scene, { archiveMode = false, startup = false 
   function send(method, ...args) {
     if (worker) worker.postMessage({ method, args });
     else renderer?.[method](...args);
+  }
+
+  function setRefreshRate(rate) {
+    if (refreshRate === rate) return;
+    refreshRate = rate;
+    send('setRefreshRate', rate);
   }
 
   function onFinish() {
@@ -137,6 +144,7 @@ export function mountInkPreloader(scene, { archiveMode = false, startup = false 
       showFallback();
       return;
     }
+    renderer.setRefreshRate(refreshRate);
     layout = undefined;
     refresh();
     if (reducedMotion.matches) renderer.setReducedMotion(true);
@@ -192,5 +200,5 @@ export function mountInkPreloader(scene, { archiveMode = false, startup = false 
   }, { signal });
   replay?.addEventListener('click', play, { signal });
   if (!startWorkerRenderer()) startLocalRenderer();
-  return { finished, finish, refresh, dispose };
+  return { finished, finish, refresh, dispose, setRefreshRate };
 }

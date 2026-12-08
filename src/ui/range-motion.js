@@ -1,3 +1,4 @@
+import { visualFrames } from '../core/visual-frames.js';
 import { t } from '../core/i18n.js';
 export function updateRangeMotion(app, control, percentage) {
   const field = control.closest('[data-range-field]');
@@ -22,7 +23,7 @@ export function updateRangeMotion(app, control, percentage) {
   };
   state.paint = paint;
   if (app.shouldReduceSurfaceMotion()) {
-    cancelAnimationFrame(state.frame); state.frame = null; state.displayed = percentage; paint(); return;
+    visualFrames.cancel(state.frame); state.frame = null; state.displayed = percentage; paint(); return;
   }
   paint();
   if (state.frame || Math.abs(state.displayed - state.target) < .01) return;
@@ -34,7 +35,7 @@ export function updateRangeMotion(app, control, percentage) {
     state.displayed += (state.target - state.displayed) * (1 - Math.exp(-delta / 42));
     if (Math.abs(state.displayed - state.target) < .03) state.displayed = state.target;
     state.paint();
-    if (state.displayed !== state.target) state.frame = requestAnimationFrame(step);
+    if (state.displayed !== state.target) state.frame = visualFrames.request(step);
   };
-  state.frame = requestAnimationFrame(step);
+  state.frame = visualFrames.request(step);
 }

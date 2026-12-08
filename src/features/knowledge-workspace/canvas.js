@@ -1,3 +1,4 @@
+import { visualFrames } from '../../core/visual-frames.js';
 import { canvasVisibility } from '../../core/compute.js';
 import { t } from '../../core/i18n.js';
 import { escapeHtml as esc } from '../../core/utils.js';
@@ -93,7 +94,7 @@ export class KnowledgeCanvas extends CanvasActions {
   }
   schedule() { this.layoutPending = true; this.scheduleCull(); }
   scheduleCull() {
-    if (!this.raf && !this.abort.signal.aborted) this.raf = requestAnimationFrame(() => {
+    if (!this.raf && !this.abort.signal.aborted) this.raf = visualFrames.request(() => {
       this.raf = null;
       if (this.layoutPending) this.render();
       else if (!this.exiting) this.renderVisible({ reuse: true });
@@ -302,7 +303,7 @@ export class KnowledgeCanvas extends CanvasActions {
     else if (['grid', 'align', 'magnet'].includes(action)) {
       this.board[action] = !this.board[action];
       if (action === 'align') for (const axis of ['gridX', 'gridY', 'sizeX', 'sizeY']) this.gesture?.[axis]?.reset();
-      if (action === 'magnet') { this.gesture?.magnet.reset(); if (this.gesture) { this.gesture.magnetCandidate = null; this.gesture.magnetPreview = null; } cancelAnimationFrame(this.magnetRaf); this.magnetRaf = null; this.clearPlacementPreview(); }
+      if (action === 'magnet') { this.gesture?.magnet.reset(); if (this.gesture) { this.gesture.magnetCandidate = null; this.gesture.magnetPreview = null; } visualFrames.cancel(this.magnetRaf); this.magnetRaf = null; this.clearPlacementPreview(); }
       this.changed(); this.render();
     }
     else if (action === 'fit') this.fit();
@@ -472,10 +473,10 @@ export class KnowledgeCanvas extends CanvasActions {
     const point = this.point(event); if (!gesture.moved && Math.hypot(point.x - gesture.start.x, point.y - gesture.start.y) < 4) return; clearTimeout(this.longPress);
     if (gesture.touchScroll && performance.now() - gesture.started < 190) return;
     if (!gesture.moved) { gesture.moved = true; if (gesture.type === 'move') gesture.pendingMoving = selectionRoots(this.board, [...this.selection]).filter(node => canArrange(this.board, node.id)).map(node => node.id); }
-    if (!this.interactionRaf) this.interactionRaf = requestAnimationFrame(now => { this.interactionRaf = null; this.updateInteraction(now); });
+    if (!this.interactionRaf) this.interactionRaf = visualFrames.request(now => { this.interactionRaf = null; this.updateInteraction(now); });
   }
   scheduleInteraction() {
-    if (!this.interactionRaf && this.gesture?.moved) this.interactionRaf = requestAnimationFrame(now => { this.interactionRaf = null; this.updateInteraction(now); });
+    if (!this.interactionRaf && this.gesture?.moved) this.interactionRaf = visualFrames.request(now => { this.interactionRaf = null; this.updateInteraction(now); });
   }
   snapOptions(parent, event) {
     const free = isFreeGroup(parent), enabled = !event.altKey && (!parent || free);
@@ -562,12 +563,12 @@ export class KnowledgeCanvas extends CanvasActions {
     if (gesture.gridX.pending || gesture.gridY.pending || gesture.sizeX.pending || gesture.sizeY.pending) this.scheduleInteraction();
   }
   updateMagnetPreview(now) {
-    cancelAnimationFrame(this.magnetRaf); this.magnetRaf = null;
+    visualFrames.cancel(this.magnetRaf); this.magnetRaf = null;
     const gesture = this.gesture; if (gesture?.type !== 'move' || !gesture.dragPosition) return;
     const result = gesture.magnet.update(gesture.freePosition, gesture.dragPosition, gesture.pointerPosition, gesture.magnetTargets, this.view.zoom, now);
     gesture.magnetCandidate = result.candidate; gesture.magnetPreview = result.preview;
     this.updatePlacementPreview(result.preview);
-    if (result.pending) this.magnetRaf = requestAnimationFrame(time => { this.magnetRaf = null; this.updateMagnetPreview(time); });
+    if (result.pending) this.magnetRaf = visualFrames.request(time => { this.magnetRaf = null; this.updateMagnetPreview(time); });
   }
   updatePlacementPreview(target) {
     if (!target) { this.clearPlacementPreview(); return; }
@@ -609,9 +610,9 @@ export class KnowledgeCanvas extends CanvasActions {
       const velocity = (value, size) => value < 30 ? Math.min(12, (30 - value) * .2) : value > size - 30 ? -Math.min(12, (value - size + 30) * .2) : 0;
       const dx = velocity(point.x, width), dy = velocity(point.y, height); if (!dx && !dy) return;
       const step = Math.min(2, (now - previous) / 16.67); previous = now; this.autoPanRaf = -1;
-      this.camera.set({ ...this.view, x: this.view.x + dx * step, y: this.view.y + dy * step }); this.updateInteraction(now); this.autoPanRaf = requestAnimationFrame(tick);
+      this.camera.set({ ...this.view, x: this.view.x + dx * step, y: this.view.y + dy * step }); this.updateInteraction(now); this.autoPanRaf = visualFrames.request(tick);
     };
-    this.autoPanRaf = requestAnimationFrame(tick);
+    this.autoPanRaf = visualFrames.request(tick);
   }
   localPosition(parentId, geometry) {
     const parent = this.rects.get(parentId), offset = this.scrollOffsets.get(parentId);
@@ -621,10 +622,10 @@ export class KnowledgeCanvas extends CanvasActions {
     if (!this.pointers.delete(event.pointerId)) return;
     const gesture = this.gesture;
     if (!gesture || gesture.type !== 'pinch' && gesture.pointerId !== event.pointerId) return;
-    clearTimeout(this.longPress); cancelAnimationFrame(this.autoPanRaf); this.autoPanRaf = null;
+    clearTimeout(this.longPress); visualFrames.cancel(this.autoPanRaf); this.autoPanRaf = null;
     if (gesture.type === 'pinch') { this.gesture = null; this.camera.flush(); this.interaction(false); this.suppressClick = Date.now() + 300; return; }
-    if (this.interactionRaf) { cancelAnimationFrame(this.interactionRaf); this.interactionRaf = null; this.updateInteraction(performance.now()); cancelAnimationFrame(this.interactionRaf); this.interactionRaf = null; cancelAnimationFrame(this.autoPanRaf); this.autoPanRaf = null; }
-    cancelAnimationFrame(this.magnetRaf); this.magnetRaf = null;
+    if (this.interactionRaf) { visualFrames.cancel(this.interactionRaf); this.interactionRaf = null; this.updateInteraction(performance.now()); visualFrames.cancel(this.interactionRaf); this.interactionRaf = null; visualFrames.cancel(this.autoPanRaf); this.autoPanRaf = null; }
+    visualFrames.cancel(this.magnetRaf); this.magnetRaf = null;
     const before = this.motion.capture(this.elements), receiving = gesture.preview && this.board.nodes.find(node => node.id === gesture.preview.parentId);
     const closingDrop = receiving?.kind === 'folder' && !receiving.expanded, flightSources = new Map();
     const dropGeometry = gesture.type === 'move' ? this.dropGeometry(gesture) : this.overrides;
@@ -699,8 +700,8 @@ export class KnowledgeCanvas extends CanvasActions {
   cancelGesture(clearPointers = true) {
     this.revealRequest = null;
     this.pendingFocus = null;
-    cancelAnimationFrame(this.magnetRaf); this.magnetRaf = null;
-    clearTimeout(this.longPress); cancelAnimationFrame(this.interactionRaf); cancelAnimationFrame(this.autoPanRaf); this.interactionRaf = null; this.autoPanRaf = null;
+    visualFrames.cancel(this.magnetRaf); this.magnetRaf = null;
+    clearTimeout(this.longPress); visualFrames.cancel(this.interactionRaf); visualFrames.cancel(this.autoPanRaf); this.interactionRaf = null; this.autoPanRaf = null;
     const gesture = this.gesture, before = gesture && this.motion.capture(this.elements); this.gesture = null; this.overrides.clear(); this.marquee.hidden = true;
     this.clearPlacementPreview();
     if (clearPointers) {
@@ -715,5 +716,5 @@ export class KnowledgeCanvas extends CanvasActions {
     this.motion.layout(before, this.elements);
   }
   contextMenu(event) { if (event.target.closest('.knowledge-window')) return; event.preventDefault(); event.stopPropagation(); const id = event.target.closest('[data-kw-node]')?.dataset.kwNode; this.contextMenuAt(event.clientX, event.clientY, id && !this.selection.has(id) ? [id] : [...this.selection]); }
-  destroy({ save = true } = {}) { this.cancelGesture(); this.clearPlacementPreview({ immediate: true }); this.camera.stop(); this.interaction(false, this.camera); this.abort.abort(); this.resize.disconnect(); cancelAnimationFrame(this.raf); this.motion.destroy(); this.measurer.remove(); this.controller.windows.detach(this, { save }); }
+  destroy({ save = true } = {}) { this.cancelGesture(); this.clearPlacementPreview({ immediate: true }); this.camera.stop(); this.interaction(false, this.camera); this.abort.abort(); this.resize.disconnect(); visualFrames.cancel(this.raf); this.motion.destroy(); this.measurer.remove(); this.controller.windows.detach(this, { save }); }
 }

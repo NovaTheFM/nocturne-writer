@@ -1,7 +1,10 @@
+import { createVisualFrames } from '../core/visual-frames.js';
+
 export function createInkRenderer(canvas, { archiveMode, startup, createCanvas, onFinish, onCanvasLost }) {
   const context = canvas.getContext('2d', { alpha: true });
   if (!context || typeof Path2D !== 'function') return;
 
+  const frames = createVisualFrames();
   const playbackRate = archiveMode ? 1 : 1.06;
   const writingRate = archiveMode ? 1 : 1.12;
   const listeners = new AbortController();
@@ -1223,7 +1226,7 @@ export function createInkRenderer(canvas, { archiveMode, startup, createCanvas, 
   function queueBackdrop() {
     if (signal.aborted || frameId || backdropFrame || reducedMotion ||
         backdrop.x === backdrop.toX && backdrop.y === backdrop.toY) return;
-    backdropFrame = requestAnimationFrame(now => {
+    backdropFrame = frames.request(now => {
       backdropFrame = 0;
       if (frameId) return;
       paint(playhead, now);
@@ -1269,7 +1272,7 @@ export function createInkRenderer(canvas, { archiveMode, startup, createCanvas, 
 
   function finish(now) {
     if (signal.aborted) return;
-    cancelAnimationFrame(frameId);
+    frames.cancel(frameId);
     frameId = 0;
     playhead = duration;
     paint(playhead, now);
@@ -1288,12 +1291,12 @@ export function createInkRenderer(canvas, { archiveMode, startup, createCanvas, 
       playhead = time;
       paint(playhead, now);
     }
-    frameId = requestAnimationFrame(advance);
+    frameId = frames.request(advance);
   }
 
   function play(still = false) {
-    cancelAnimationFrame(frameId);
-    cancelAnimationFrame(backdropFrame);
+    frames.cancel(frameId);
+    frames.cancel(backdropFrame);
     backdropFrame = 0;
     if (reducedMotion || still) {
       backdrop.x = backdrop.y = backdrop.toX = backdrop.toY = 0;
@@ -1305,7 +1308,7 @@ export function createInkRenderer(canvas, { archiveMode, startup, createCanvas, 
     playhead = 0;
     started = null;
     if (needsReset) paint(playhead);
-    frameId = requestAnimationFrame(advance);
+    frameId = frames.request(advance);
   }
 
   function setReducedMotion(reduce) {
@@ -1316,13 +1319,13 @@ export function createInkRenderer(canvas, { archiveMode, startup, createCanvas, 
 
   function dispose() {
     listeners.abort();
-    cancelAnimationFrame(frameId);
-    cancelAnimationFrame(backdropFrame);
+    frames.cancel(frameId);
+    frames.cancel(backdropFrame);
   }
 
   canvas.addEventListener('contextlost', () => {
     dispose();
     onCanvasLost();
   }, { signal });
-  return { resize, play, finish, setReducedMotion, moveBackdrop, resetBackdrop, dispose };
+  return { resize, play, finish, setReducedMotion, moveBackdrop, resetBackdrop, dispose, setRefreshRate: frames.setRefreshRate };
 }

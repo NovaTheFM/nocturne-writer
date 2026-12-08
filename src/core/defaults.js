@@ -72,6 +72,7 @@ export const defaultSettings = {
   authorName: 'Автор',
   lastSeenVersion: '',
   fastPreloader: false,
+  adaptRefreshRate: false,
   liveSave: true,
   autoPaginate: false,
   showPageRulers: false,

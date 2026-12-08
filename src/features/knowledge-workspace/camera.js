@@ -1,3 +1,4 @@
+import { visualFrames } from '../../core/visual-frames.js';
 import { camera, screenToWorld, zoomAt } from './model.js';
 
 export class WorkspaceCamera {
@@ -5,7 +6,7 @@ export class WorkspaceCamera {
     this.current = camera(value); this.target = { ...this.current };
     Object.assign(this, { settings, reduced, frame, settled });
   }
-  stop() { cancelAnimationFrame(this.raf); this.raf = null; this.moving = false; this.anchor = null; this.target = { ...this.current }; }
+  stop() { visualFrames.cancel(this.raf); this.raf = null; this.moving = false; this.anchor = null; this.target = { ...this.current }; }
   set(value, { save = false } = {}) { this.stop(); this.current = camera(value); this.target = { ...this.current }; this.frame(this.current); if (save) this.settled(this.current); }
   zoom(point, factor) {
     this.anchor = { point, world: screenToWorld(point, this.current) };
@@ -35,9 +36,9 @@ export class WorkspaceCamera {
       const finished = Math.abs(this.target.zoom - this.current.zoom) < .00004 && Math.hypot(this.target.x - this.current.x, this.target.y - this.current.y) < .08;
       if (finished) { this.current = { ...this.target }; this.anchor = null; this.moving = false; }
       this.frame(this.current);
-      if (finished) this.settled(this.current); else this.raf = requestAnimationFrame(tick);
+      if (finished) this.settled(this.current); else this.raf = visualFrames.request(tick);
     };
-    this.raf = requestAnimationFrame(tick);
+    this.raf = visualFrames.request(tick);
   }
   flush() { this.stop(); this.settled(this.current); }
 }

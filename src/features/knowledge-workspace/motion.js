@@ -1,3 +1,4 @@
+import { visualFrames } from '../../core/visual-frames.js';
 import { KNOWLEDGE_CARD_MOTION } from '../../core/defaults.js';
 
 export const WORKSPACE_MOTION = Object.freeze({ response: 140, layout: KNOWLEDGE_CARD_MOTION.shuffle, landing: KNOWLEDGE_CARD_MOTION.landing, container: 360, easing: KNOWLEDGE_CARD_MOTION.easing });
@@ -139,12 +140,12 @@ export function smoothScroll(event, element, app) {
     state.raf = null; if (!element.isConnected) return;
     const alpha = 1 - Math.exp(-Math.min(48, now - state.previous) / Math.max(8, duration / 3)); state.previous = now;
     element.scrollTop += (state.target - element.scrollTop) * alpha;
-    if (Math.abs(state.target - element.scrollTop) > .7) state.raf = requestAnimationFrame(tick); else element.scrollTop = state.target;
+    if (Math.abs(state.target - element.scrollTop) > .7) state.raf = visualFrames.request(tick); else element.scrollTop = state.target;
   };
-  state.previous = performance.now(); state.raf = requestAnimationFrame(tick);
+  state.previous = performance.now(); state.raf = visualFrames.request(tick);
 }
 
 export function cancelSmoothScroll(element) {
   const state = element.__kwScroll; if (!state) return;
-  cancelAnimationFrame(state.raf); state.raf = null; state.target = element.scrollTop;
+  visualFrames.cancel(state.raf); state.raf = null; state.target = element.scrollTop;
 }

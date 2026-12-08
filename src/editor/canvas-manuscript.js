@@ -1,3 +1,4 @@
+import { visualFrames } from '../core/visual-frames.js';
 import { writingLayout } from './rust-writing-engine.js';
 
 const INK = 'nocturne-canvas-ink';
@@ -125,7 +126,7 @@ class CanvasManuscript {
 
   schedule() {
     if (this.frame) return;
-    this.frame = this.window.requestAnimationFrame(() => {
+    this.frame = visualFrames.request(() => {
       this.frame = 0;
       this.paint();
     });
@@ -250,7 +251,7 @@ class CanvasManuscript {
 
   destroy() {
     this.clear();
-    this.window.cancelAnimationFrame(this.frame);
+    visualFrames.cancel(this.frame);
     this.scroll?.removeEventListener('scroll', this.onScroll);
     this.canvas.remove();
   }

@@ -29,10 +29,11 @@ import {
 import { buildDocxRuns, buildStoredZip } from './core/compute.js';
 import { encryptJson, decryptJson } from './core/crypto.js';
 import { stripSecrets } from './core/record-protection.js';
+import { visualFrames } from './core/visual-frames.js';
 import { TYPO_LOOKUP, normalizeTypoToken } from './core/typos.js';
 import { getSmartSpellerMatches } from './core/smart-speller.js';
 import { platformFiles } from './platform/file-adapter.js';
-import { detectRuntime, configureNativeBars, bindNativeLifecycle, discoverNativeLan, minimizeNativeApp } from './platform/runtime.js';
+import { detectRuntime, configureNativeBars, bindNativeLifecycle, bindDesktopRefreshRate, discoverNativeLan, minimizeNativeApp } from './platform/runtime.js';
 import { CommandPalette } from './features/command-palette.js';
 import { TranslatorPage } from './features/translator-page.js';
 import { glossaryEntries, glossaryRecordId, glossaryWorldId } from './features/translator-glossary.js';
@@ -158,6 +159,13 @@ class NocturneWriter {
     this.db.protection = () => ({ enabled: !!this.state?.settings.e2e, password: this.state?.sessionPassword || '' });
     this.draftWrites = new Map();
     this.runtime = detectRuntime();
+    this.setAdaptiveRefreshRate = bindDesktopRefreshRate(rate => {
+      visualFrames.setRefreshRate(rate);
+      document.getElementById('preloader')?.inkScene?.setRefreshRate(rate);
+      document.querySelectorAll('[data-display-refresh-rate]').forEach(element => {
+        element.textContent = this.displayRefreshRateLabel();
+      });
+    });
     this.isComposing = false;
     this.kbTransitioning = false;
     const reviewMode = safeGetStorageItem(localStorage, 'nocturne-review-mode', 'write');
@@ -380,6 +388,7 @@ class NocturneWriter {
     this.state.sessionPassword = safeGetStorageItem(sessionStorage, 'nocturne-master-password', '');
     const settings = await this.db.get('settings', 'app');
     this.state.settings = this.validateSettings(settings?.value || {});
+    this.setAdaptiveRefreshRate(this.state.settings.adaptRefreshRate);
     const globalNotes = await this.db.get('settings', 'global-notes');
     this.state.globalNotes = globalNotes?.locked ? '' : (globalNotes?.text ?? this.state.globalNotes);
     const identity = await this.db.get('settings', 'sync-identity');
@@ -556,6 +565,7 @@ class NocturneWriter {
     merged.experimentalRustWritingEngine = source.experimentalRustWritingEngine === true;
     merged.experimentalCanvasManuscript = source.experimentalCanvasManuscript === true;
     merged.fastPreloader = source.fastPreloader === true;
+    merged.adaptRefreshRate = source.adaptRefreshRate === true;
     if (this.isMobileLayout()) {
       if (!Object.hasOwn(source, 'fontSize')) merged.fontSize = 18;
       if (!Object.hasOwn(source, 'lineHeight')) merged.lineHeight = 1.7;
@@ -16708,7 +16718,7 @@ class NocturneWriter {
 
   startCaretUpdateLoop() {
     if (this.caretLoopId) {
-      cancelAnimationFrame(this.caretLoopId);
+      visualFrames.cancel(this.caretLoopId);
       this.caretLoopId = null;
     }
     this._lastCaretActivity = 0;
@@ -16717,7 +16727,7 @@ class NocturneWriter {
     const runLoop = () => {
       if (Date.now() - this._lastCaretActivity < 3000) {
         this.updateCustomCaret();
-        this.caretLoopId = requestAnimationFrame(runLoop);
+        this.caretLoopId = visualFrames.request(runLoop);
       } else {
         this._caretLoopRunning = false;
         this.caretLoopId = null;
@@ -16729,8 +16739,8 @@ class NocturneWriter {
       this._lastCaretActivity = Date.now();
       if (!this._caretLoopRunning) {
         this._caretLoopRunning = true;
-        if (this.caretLoopId) cancelAnimationFrame(this.caretLoopId);
-        this.caretLoopId = requestAnimationFrame(runLoop);
+        if (this.caretLoopId) visualFrames.cancel(this.caretLoopId);
+        this.caretLoopId = visualFrames.request(runLoop);
       }
     };
 
@@ -20578,11 +20588,17 @@ class NocturneWriter {
     });
   }
 
+  displayRefreshRateLabel() {
+    if (visualFrames.refreshRate === null) return '';
+    const rate = visualFrames.refreshRate.toLocaleString(getLocaleName(), { maximumFractionDigits: 2 });
+    return ` · ${msg`${rate} Гц`}`;
+  }
+
   settingsContent(tab) {
     if (['history', 'manuscript-search', 'workspace-controls'].includes(tab)) return `<div class="tab-content active workflow-settings">${workflowSettingsContent(this, tab)}${tab === 'workspace-controls' ? `<button class="pill-btn" data-action="reset-workspace-controls">${t('Вернуть стандартные значения')}</button>` : ''}</div>`;
     const s = this.state.settings;
-    const row = (label, note, control) => `<div class="setting-row ${/class="toggle /.test(control) ? 'setting-row-switch' : ''}"><div class="setting-info"><span>${label}${note ? `<i class="bx bx-info-circle info-icon" tabindex="0" data-tip="${escapeHtml(note)}"></i>` : ''}</span>${note ? `<small>${note}</small>` : ''}</div><div class="setting-control">${control}</div></div>`;
-    const toggle = (key) => `<button type="button" class="toggle ${s[key] ? 'on' : ''}" data-setting="${key}" data-kind="toggle" role="switch" aria-checked="${!!s[key]}"></button>`;
+    const row = (label, note, control, detail = '') => `<div class="setting-row ${/class="toggle /.test(control) ? 'setting-row-switch' : ''}"><div class="setting-info"><span>${label}${note ? `<i class="bx bx-info-circle info-icon" tabindex="0" data-tip="${escapeHtml(note)}"></i>` : ''}</span>${note ? `<small>${note}${detail}</small>` : ''}</div><div class="setting-control">${control}</div></div>`;
+    const toggle = (key, label = '') => `<button type="button" class="toggle ${s[key] ? 'on' : ''}" data-setting="${key}" data-kind="toggle" role="switch" aria-checked="${!!s[key]}"${label ? ` aria-label="${escapeHtml(label)}"` : ''}></button>`;
     const range = (key, min, max, step = 1, suffix = '') => `<div class="range-field" data-range-field><input class="range-control" type="range" min="${min}" max="${max}" step="${step}" value="${s[key]}" data-setting="${key}" data-suffix="${escapeHtml(suffix)}"><input class="range-value-input" type="text" inputmode="${step < 1 ? 'decimal' : 'numeric'}" value="${s[key]}${suffix}" data-setting-input="${key}" data-suffix="${escapeHtml(suffix)}" data-min="${min}" data-max="${max}" data-step="${step}"></div>`;
     const select = (key, options) => this.renderSettingsSelect(key, options);
     const input = (key, type = 'text') => `<input class="form-control" type="${type}" value="${escapeHtml(s[key] || '')}" data-setting="${key}">`;
@@ -20593,6 +20609,7 @@ class NocturneWriter {
           ${row(t('Тема оформления'), t('Меняет базовую палитру интерфейса без изменения структуры документов.'), select('theme', [['nocturne', 'Nocturne Dark'], ['adaptive', 'Nocturne Adaptive'], ['blazing', 'Blazing Black'], ['midnight', 'Deep Midnight'], ['paper', 'Paper Light'], ['matrix', 'Cyberpunk Matrix'], ['lavender', 'Lavender Bloom'], ['crimson', 'Crimson Flame']]))}
           ${row(t('Кастомный акцентный цвет'), t('Обновляет кнопки, свечения и подсветку сущностей.'), this.renderAccentColorControl())}
           ${row(this.isMobileLayout() ? t('Прозрачность панелей') : t('Прозрачность окна / Blur'), this.isMobileLayout() ? t('Лёгкое размытие фона под меню и панелями.') : t('В веб-версии включает CSS-материал; desktop bridge сможет подключить Mica/Vibrancy.'), toggle('windowMaterial'))}
+          ${this.runtime.isElectron && !tutorialContext ? row(t('Адаптировать частоту обновления'), t('Ограничивает частоту обновления эффектов частотой монитора, на котором открыто окно.'), toggle('adaptRefreshRate', t('Адаптировать частоту обновления')), `<output data-display-refresh-rate>${this.displayRefreshRateLabel()}</output>`) : ''}
           ${row(t('Свечение курсора'), t('Добавляет мягкую подсветку вокруг позиции ввода, чтобы легче держать фокус на строке.'), toggle('cursorGlow'))}
           ${row(t('Стиль каретки'), t('Выберите форму курсора ввода: тонкая линия, блок или нижнее подчёркивание.'), select('caretStyle', [['line', t('Тонкая линия')], ['block', t('Блок')], ['underline', t('Подчеркивание')]]))}
           ${row(t('Скорость мигания'), t('Интервал мигания кастомной каретки в миллисекундах.'), range('caretBlink', 250, 1400, 10, 'ms'))}
@@ -20803,6 +20820,7 @@ class NocturneWriter {
       { tab: 'visual', label: t('Тема оформления'), note: t('Меняет базовую палитру интерфейса без изменения структуры документов.'), key: 'theme', type: 'select', options: [['nocturne', 'Nocturne Dark'], ['adaptive', 'Nocturne Adaptive'], ['blazing', 'Blazing Black'], ['midnight', 'Deep Midnight'], ['paper', 'Paper Light'], ['matrix', 'Cyberpunk Matrix'], ['lavender', 'Lavender Bloom'], ['crimson', 'Crimson Flame']] },
       { tab: 'visual', label: t('Кастомный акцентный цвет'), note: t('Обновляет кнопки, свечения и подсветку сущностей.'), key: 'accent', type: 'accent' },
       { tab: 'visual', label: t('Прозрачность окна / Blur'), note: t('В веб-версии включает CSS-материал; desktop bridge сможет подключить Mica/Vibrancy.'), key: 'windowMaterial', type: 'toggle' },
+      ...(this.runtime.isElectron && !tutorialContext ? [{ tab: 'visual', label: t('Адаптировать частоту обновления'), note: t('Ограничивает частоту обновления эффектов частотой монитора, на котором открыто окно.'), key: 'adaptRefreshRate', type: 'toggle' }] : []),
       { tab: 'visual', label: t('Свечение курсора'), note: t('Добавляет мягкую подсветку вокруг позиции ввода, чтобы легче держать фокус на строке.'), key: 'cursorGlow', type: 'toggle' },
       { tab: 'visual', label: t('Стиль каретки'), note: t('Выберите форму курсора ввода: тонкая линия, блок или нижнее подчёркивание.'), key: 'caretStyle', type: 'select', options: [['line', t('Тонкая линия')], ['block', t('Блок')], ['underline', t('Подчеркивание')]] },
       { tab: 'visual', label: t('Скорость мигания'), note: t('Интервал мигания кастомной каретки в миллисекундах.'), key: 'caretBlink', type: 'range', min: 250, max: 1400, step: 10, suffix: 'ms' },
@@ -22001,6 +22019,7 @@ class NocturneWriter {
 
   applySettings() {
     const s = this.state.settings;
+    this.setAdaptiveRefreshRate(s.adaptRefreshRate);
     this.settingsSurfaceRoot().querySelector('[data-rust-canvas-setting]')?.toggleAttribute('hidden', !s.experimentalRustWritingEngine);
     this.syncRustWritingEngine().catch(error => this.toast(error.message));
     const root = document.documentElement;
@@ -23236,7 +23255,7 @@ ${raw}`;
     });
     const color = getComputedStyle(document.documentElement).getPropertyValue('--accent');
     if (canvas.__sentimentTarget?.join(',') === values.join(',') && canvas.__sentimentColor === color) return;
-    cancelAnimationFrame(canvas.__sentimentFrame);
+    visualFrames.cancel(canvas.__sentimentFrame);
     canvas.__sentimentTarget = values; canvas.__sentimentColor = color;
     const render = points => {
       canvas.__sentimentValues = points;
@@ -23259,9 +23278,9 @@ ${raw}`;
       if (!canvas.isConnected) return;
       const progress = Math.max(0, Math.min(1, (time - start) / 240)), eased = 1 - (1 - progress) ** 3;
       render(values.map((value, index) => sample(index) + (value - sample(index)) * eased));
-      if (progress < 1) canvas.__sentimentFrame = requestAnimationFrame(tick);
+      if (progress < 1) canvas.__sentimentFrame = visualFrames.request(tick);
     };
-    canvas.__sentimentFrame = requestAnimationFrame(tick);
+    canvas.__sentimentFrame = visualFrames.request(tick);
   }
 
   startSprint() {

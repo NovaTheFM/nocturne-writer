@@ -1,3 +1,4 @@
+import { visualFrames } from '../../core/visual-frames.js';
 import { t } from '../../core/i18n.js';
 import { escapeHtml as esc } from '../../core/utils.js';
 import { isPinned, newId } from './model.js';
@@ -319,21 +320,21 @@ export class WorkspaceWindows {
 
         }
         this.position(record);
-        if (edge && (snapX.pending || snapY.pending)) frame = requestAnimationFrame(draw);
+        if (edge && (snapX.pending || snapY.pending)) frame = visualFrames.request(draw);
       };
       const move = next => {
-        latest = { clientX: next.clientX, clientY: next.clientY, altKey: next.altKey }; if (!frame) frame = requestAnimationFrame(draw);
+        latest = { clientX: next.clientX, clientY: next.clientY, altKey: next.altKey }; if (!frame) frame = visualFrames.request(draw);
       };
       const finish = () => {
-        if (frame) { cancelAnimationFrame(frame); draw(performance.now()); }
-        cancelAnimationFrame(frame); frame = null;
+        if (frame) { visualFrames.cancel(frame); draw(performance.now()); }
+        visualFrames.cancel(frame); frame = null;
         if (edge && !cancelled) {
           const width = /[ew]/.test(edge) ? snapX.anchor ?? record.geometry.width : record.geometry.width, height = /[ns]/.test(edge) ? snapY.anchor ?? record.geometry.height : record.geometry.height;
           record.geometry = { ...record.geometry, x: record.geometry.x + (edge.includes('w') ? record.geometry.width - width : 0), y: record.geometry.y + (edge.includes('n') ? record.geometry.height - height : 0), width, height }; this.position(record, { animate: true, duration: 160 });
         }
         target.removeEventListener('pointermove', move); target.removeEventListener('pointerup', finish); target.removeEventListener('pointercancel', cancel); if (target.hasPointerCapture(event.pointerId)) target.releasePointerCapture(event.pointerId); this.persist(record.view);
       };
-      const cancel = () => { cancelled = true; cancelAnimationFrame(frame); frame = null; latest = null; record.geometry = geometry; this.position(record, { animate: true, duration: 160 }); finish(); };
+      const cancel = () => { cancelled = true; visualFrames.cancel(frame); frame = null; latest = null; record.geometry = geometry; this.position(record, { animate: true, duration: 160 }); finish(); };
       target.addEventListener('pointermove', move); target.addEventListener('pointerup', finish); target.addEventListener('pointercancel', cancel);
     };
     header.addEventListener('pointerdown', start); element.querySelectorAll('[data-kw-resize]').forEach(handle => handle.addEventListener('pointerdown', start));

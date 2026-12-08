@@ -53,6 +53,25 @@ export async function minimizeNativeApp() {
   if (Capacitor.isNativePlatform()) await nativePlugins.App.minimizeApp();
 }
 
+export function bindDesktopRefreshRate(applyRate) {
+  const electronApi = !tutorialContext && window.nocturneElectron;
+  if (!electronApi?.monitorDisplayRefreshRate) return () => {};
+  let enabled = null;
+  let revision = 0;
+  electronApi.onDisplayRefreshRate(rate => { if (enabled) applyRate(rate); });
+  return next => {
+    if (next === enabled) return;
+    enabled = next;
+    const request = ++revision;
+    if (!enabled) applyRate(null);
+    electronApi.monitorDisplayRefreshRate(enabled).then(rate => {
+      if (enabled && request === revision) applyRate(rate);
+    }).catch(() => {
+      if (request === revision) applyRate(null);
+    });
+  };
+}
+
 export function bindNativeLifecycle({ onBack, onSuspend, onResume }) {
   if (tutorialContext) return;
   if (!Capacitor.isNativePlatform()) return;

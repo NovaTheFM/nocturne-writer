@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, shell, Menu } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, shell, Menu, screen } = require('electron');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { existsSync } = require('node:fs');
@@ -366,6 +366,52 @@ function refreshSyncToken() {
   return syncStatusPayload();
 }
 
+const displayRefreshMonitors = new WeakMap();
+
+function bindDisplayRefreshMonitor(win) {
+  let timer = null;
+  let lastRate = null;
+  const readRate = () => {
+    const rate = screen.getDisplayMatching(win.getBounds()).displayFrequency;
+    return Number.isFinite(rate) && rate > 0 ? rate : null;
+  };
+  const update = () => {
+    if (timer === null || win.isDestroyed() || win.webContents.isDestroyed()) return;
+    const rate = readRate();
+    if (rate === lastRate) return;
+    lastRate = rate;
+    win.webContents.send('nocturne:display-refresh-rate', rate);
+  };
+  const stop = () => {
+    clearInterval(timer);
+    timer = null;
+    lastRate = null;
+  };
+  displayRefreshMonitors.set(win, enabled => {
+    if (!enabled) {
+      stop();
+      return null;
+    }
+    lastRate = readRate();
+    // Electron's display events do not necessarily report refresh-rate-only changes.
+    timer ??= setInterval(update, 1000);
+    return lastRate;
+  });
+  const displayEvents = ['display-added', 'display-removed', 'display-metrics-changed'];
+  for (const event of displayEvents) screen.on(event, update);
+  for (const event of ['move', 'resize', 'focus']) win.on(event, update);
+  win.once('closed', () => {
+    stop();
+    for (const event of displayEvents) screen.removeListener(event, update);
+  });
+}
+
+ipcMain.handle('nocturne:monitor-display-refresh-rate', (event, enabled) => {
+  if (typeof enabled !== 'boolean' || !event.senderFrame || event.senderFrame !== event.sender.mainFrame) return null;
+  const win = BrowserWindow.fromWebContents(event.sender);
+  return displayRefreshMonitors.get(win)?.(enabled) ?? null;
+});
+
 function createWindow() {
   Menu.setApplicationMenu(null);
   const iconPath = existsSync(path.join(__dirname, '..', 'app_src', 'src', 'assets', 'icon.png'))
@@ -391,6 +437,7 @@ function createWindow() {
       allowRunningInsecureContent: false,
     },
   });
+  bindDisplayRefreshMonitor(win);
   win.setMenuBarVisibility(false);
   if (!process.env.NOCTURNE_TEST_PROFILE) win.maximize();
   if (typeof win.removeMenu === 'function') win.removeMenu();

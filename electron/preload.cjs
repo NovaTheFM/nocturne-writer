@@ -39,6 +39,12 @@ contextBridge.exposeInMainWorld('nocturneElectron', {
   windowMinimize: () => ipcRenderer.invoke('nocturne:window-minimize'),
   windowToggleMaximize: () => ipcRenderer.invoke('nocturne:window-maximize'),
   windowClose: () => ipcRenderer.invoke('nocturne:window-close'),
+  monitorDisplayRefreshRate: enabled => ipcRenderer.invoke('nocturne:monitor-display-refresh-rate', enabled === true),
+  onDisplayRefreshRate: callback => {
+    const listener = (_event, rate) => callback(rate);
+    ipcRenderer.on('nocturne:display-refresh-rate', listener);
+    return () => ipcRenderer.removeListener('nocturne:display-refresh-rate', listener);
+  },
   windowIsMaximized: () => ipcRenderer.invoke('nocturne:window-is-maximized'),
   onWindowMaximizedState: (callback) => {
     const listener = (_event, isMaximized) => callback(isMaximized);
