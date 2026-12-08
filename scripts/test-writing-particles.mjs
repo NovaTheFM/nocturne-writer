@@ -42,13 +42,15 @@ try {
     await delay(100);
   }
   browser = await chromium.launch({ channel: process.env.NOCTURNE_BROWSER_CHANNEL || 'chrome', headless: true });
-  page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+  page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   page.setDefaultTimeout(20_000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(url);
   await chooseDefaultInterfaceLanguage(page);
   await page.waitForFunction(() => window.nocturneApp?.startupInteractionReady);
+  assert.deepEqual(errors, []);
+  results.push({ name: 'Startup completes with the full preloader and no page errors', status: 'PASS' });
   await page.evaluate(async () => {
     const app = window.nocturneApp;
     await app.createDoc(app.defaultFolderId(), 'Проверка анимации');
@@ -107,6 +109,16 @@ try {
   await page.locator('.ink-preloader-replay.ready').waitFor({ state: 'visible' });
   assert.deepEqual(errors, []);
   results.push({ name: 'The preserved preloader effect still plays to completion', status: 'PASS' });
+
+  const localPreview = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const localErrors = [];
+  localPreview.on('pageerror', error => localErrors.push(error.message));
+  await localPreview.addInitScript(() => { HTMLCanvasElement.prototype.transferControlToOffscreen = undefined; });
+  await localPreview.goto(`${url}design-lab/nocturne-preloader/index.html`);
+  await localPreview.locator('.ink-preloader-status.painted').waitFor({ state: 'attached' });
+  await localPreview.locator('.ink-preloader-replay.ready').waitFor({ state: 'visible' });
+  assert.deepEqual(localErrors, []);
+  results.push({ name: 'The full preloader plays to completion when canvas drawing stays in the main thread', status: 'PASS' });
   console.log('PASS particle letters in DOM and Rust + Canvas');
 } catch (error) {
   results.push({ name: 'Typing animation', status: 'FAIL', error: error.stack });

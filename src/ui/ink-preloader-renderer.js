@@ -1080,7 +1080,7 @@ export function createInkRenderer(canvas, { archiveMode, startup, createCanvas, 
     paintNearLip(stage, sketch);
 
     const { data } = sketch.getImageData(0, 0, mask.width, mask.height);
-    return statusTargets(data, mask.width, mask.height).map(([x, y], index) => {
+    return inkParticleTargets(data, mask.width, mask.height).map(([x, y], index) => {
       const pixel = (Math.floor(y) * mask.width + Math.floor(x)) * 4;
       const angle = variation(index, 49) * Math.PI * 2;
       const spread = 14 + 44 * variation(index, 50);
