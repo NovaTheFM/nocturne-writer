@@ -53,12 +53,14 @@ import { BookmarkController } from './features/bookmark-controller.js';
 import { KnowledgeWorkspaceController } from './features/knowledge-workspace/controller.js';
 import { bookmarkDefaults, cloneBookmarks, normalizeBookmarks, textIndex, jsonEditorIndex, mapBookmarksBetweenBlocks } from './features/bookmark-model.js';
 import { NocturneEditorBridge } from './editor/nocturne-editor.js';
+import { scheduleCanvasManuscript, suspendCanvasManuscript } from './editor/canvas-manuscript.js';
 import { configureWritingEngine } from './editor/rust-writing-engine.js';
 import { closeHistory } from './vendor/tiptap/nocturne-tiptap.bundle.js';
 import { legacyAstToHtml, plainTextFromTiptapJson, textToLegacyAst } from './editor/document-adapter.js';
 import { aiIcon, iconSvg } from './ui/icons.js';
 import { manageModalFocus } from './ui/modal-focus.js';
 import { updateRangeMotion } from './ui/range-motion.js';
+import { clearWritingParticles, playWritingParticles } from './ui/writing-particles.js';
 import Sortable from './vendor/sortablejs/sortable.complete.esm.js';
 import { fastdom } from './vendor/fastdom/fastdom.js';
 import { gsap, Flip } from './vendor/gsap/gsap-flip.bundle.js';
@@ -360,7 +362,7 @@ class NocturneWriter {
       onChange: ({ paneId, doc, transaction }) => this.handleRichEditorChange(paneId, doc, transaction),
       onKeydown: (event) => {
         const editable = event.target.closest?.('.page-content');
-        if (editable && this.isEditable(editable) && event.key.length === 1 && !event.ctrlKey && !event.altKey && !event.metaKey) {
+        if (this.state.settings.writingAnimation !== 'particles' && editable && this.isEditable(editable) && event.key.length === 1 && !event.ctrlKey && !event.altKey && !event.metaKey) {
           setTimeout(() => this.spawnLetterAnimation(event.key), 0);
         }
       }
@@ -634,7 +636,7 @@ class NocturneWriter {
       aiProvider: allowedProviders,
       aiPersona: allowedPersonas,
       loreReaction: ['soft', 'warn', 'hard'],
-      writingAnimation: ['off', 'ripple', 'mist', 'sparkles', 'glow', 'spark'],
+      writingAnimation: ['off', 'ripple', 'mist', 'sparkles', 'particles', 'glow', 'spark'],
       smartDictionaryMode: ['local', 'api', 'hybrid'],
       smartDictionaryProvider: ['languagetool', 'hunspell'],
       smartDictionaryLang: ['auto', 'uk', 'ru', 'en'],
@@ -4159,6 +4161,7 @@ class NocturneWriter {
     document.addEventListener('compositionend', (event) => {
       this.isComposing = false;
       const editable = document.activeElement?.closest('.page-content');
+      if (editable && this.state.settings.writingAnimation === 'particles') this.animateWritingParticles(editable, event.data);
       if (this.nocturneEditor?.getByElement(editable)) return;
       if (editable) {
         this.editorInput(editable, event);
@@ -6456,6 +6459,8 @@ class NocturneWriter {
     }
     const editable = event.target.closest?.('.page-content');
     if (editable) {
+      if (this.state.settings.writingAnimation === 'particles' && !event.isComposing && !this.isComposing
+        && (event.inputType === 'insertText' || event.inputType === 'insertReplacementText')) this.animateWritingParticles(editable, event.data);
       if (this.nocturneEditor?.getByElement(event.target)) return;
       if (this.state.reviewMode === 'editor') return;
       this.hideEntityHoverCards();
@@ -6967,7 +6972,7 @@ class NocturneWriter {
       if (event.key === 'Backspace' && this.handleEmptyEditorBackspace(editable, event)) return;
     }
     if (editable && this.isEditable(editable) && event.key.length === 1 && !event.ctrlKey && !event.altKey && !event.metaKey) {
-      setTimeout(() => this.spawnLetterAnimation(event.key), 0);
+      if (this.state.settings.writingAnimation !== 'particles') setTimeout(() => this.spawnLetterAnimation(event.key), 0);
       if (!isTiptap && (this.state.settings.smartPunctuation || this.state.settings.autoReplaceDoubleDash || this.state.settings.autoReplaceEnDash)) this.smartPunctuationKey(event);
     }
     if (editable) this.lastEditKey = event.key;
@@ -16880,6 +16885,15 @@ class NocturneWriter {
     return false;
   }
 
+  animateWritingParticles(editable, text) {
+    if (this.state.reviewMode === 'editor' || this.shouldReduceSurfaceMotion() || window.matchMedia('(forced-colors: active)').matches) return;
+    const view = this.state.settings.experimentalCanvasManuscript ? this.nocturneEditor.getByElement(editable)?.view : null;
+    if (playWritingParticles(editable, text, view ? () => scheduleCanvasManuscript(view) : undefined) && view) {
+      suspendCanvasManuscript(view);
+      scheduleCanvasManuscript(view);
+    }
+  }
+
   spawnLetterAnimation(char) {
     const anim = this.state.settings.writingAnimation;
     if (!['sparkles', 'ripple', 'mist'].includes(anim) || !char.trim()) return;
@@ -20610,10 +20624,19 @@ class NocturneWriter {
     return `<output data-display-refresh-rate>${this.displayRefreshRateLabel()}</output>`;
   }
 
+  writingAnimationSetting() {
+    return {
+      tab: 'focus', key: 'writingAnimation', type: 'select',
+      label: t('Анимация письма'), note: t('Эффект при наборе текста.'),
+      options: [['sparkles', t('Искры')], ['ripple', t('Волна')], ['mist', t('Туман')], ['particles', t('Буквы из частиц')], ['off', t('Выключено')]],
+    };
+  }
+
   settingsContent(tab) {
     if (['history', 'manuscript-search', 'workspace-controls'].includes(tab)) return `<div class="tab-content active workflow-settings">${workflowSettingsContent(this, tab)}${tab === 'workspace-controls' ? `<button class="pill-btn" data-action="reset-workspace-controls">${t('Вернуть стандартные значения')}</button>` : ''}</div>`;
     const s = this.state.settings;
     const refreshRate = this.supportsRefreshRateMatching ? this.refreshRateSetting() : null;
+    const writingAnimation = this.writingAnimationSetting();
     const row = (label, note, control, detail = '') => `<div class="setting-row ${/class="toggle /.test(control) ? 'setting-row-switch' : ''}"><div class="setting-info"><span>${label}${note ? `<i class="bx bx-info-circle info-icon" tabindex="0" data-tip="${escapeHtml(note)}"></i>` : ''}</span>${note ? `<small>${note}${detail}</small>` : ''}</div><div class="setting-control">${control}</div></div>`;
     const toggle = (key, label = '') => `<button type="button" class="toggle ${s[key] ? 'on' : ''}" data-setting="${key}" data-kind="toggle" role="switch" aria-checked="${!!s[key]}"${label ? ` aria-label="${escapeHtml(label)}"` : ''}></button>`;
     const range = (key, min, max, step = 1, suffix = '') => `<div class="range-field" data-range-field><input class="range-control" type="range" min="${min}" max="${max}" step="${step}" value="${s[key]}" data-setting="${key}" data-suffix="${escapeHtml(suffix)}"><input class="range-value-input" type="text" inputmode="${step < 1 ? 'decimal' : 'numeric'}" value="${s[key]}${suffix}" data-setting-input="${key}" data-suffix="${escapeHtml(suffix)}" data-min="${min}" data-max="${max}" data-step="${step}"></div>`;
@@ -20690,7 +20713,7 @@ class NocturneWriter {
           ${row(t('Фокус на предложении / абзаце'), t('Приглушает соседний текст и помогает вычитывать текущий фрагмент.'), toggle('sentenceFocus'))}
           ${row(t('Пагинация MS Word'), t('Показывает текст на отдельных листах с полями. Содержимое и экспорт не меняются. По умолчанию выключена.'), toggle('autoPaginate'))}
           ${row(t('Линейки страниц'), t('Показывает тонкие направляющие полей и рабочей области страницы.'), toggle('showPageRulers'))}
-          ${row(t('Анимация письма'), t('Искры, волна, туман или отключение анимации ввода.'), select('writingAnimation', [['sparkles', t('Искры')], ['ripple', t('Волна')], ['mist', t('Туман')], ['off', t('Выключено')]]))}
+          ${row(writingAnimation.label, writingAnimation.note, select(writingAnimation.key, writingAnimation.options))}
           ${row(t('Дневная цель слов'), t('Количество слов, к которому стремится дневной прогресс в нижней части sidebar.'), range('dailyGoal', 100, 10000, 100))}
                               ${row(t('Show, Don’t Tell анализатор'), t('Локально подсвечивает слабые слова и места, где фразу можно показать действием.'), toggle('showDontTell'))}
           ${row(t('Фокус-линза'), t('Позволяет временно выделить диалоги или описания и приглушить остальной текст.'), select('dialogueLens', [['off', t('Выключено')], ['dialogues', t('Только диалоги')], ['descriptions', t('Только описания')]]))}
@@ -20861,7 +20884,7 @@ class NocturneWriter {
       { tab: 'focus', label: t('Фокус на предложении / абзаце'), note: t('Приглушает соседний текст и помогает вычитывать текущий фрагмент.'), key: 'sentenceFocus', type: 'toggle' },
       { tab: 'focus', label: t('Пагинация MS Word'), note: t('Показывает текст на отдельных листах с полями; по умолчанию выключена.'), key: 'autoPaginate', type: 'toggle' },
       { tab: 'focus', label: t('Линейки страниц'), note: t('Показывает тонкие направляющие полей и рабочей области страницы.'), key: 'showPageRulers', type: 'toggle' },
-      { tab: 'focus', label: t('Анимация письма'), note: t('Искры, волна, туман или отключение анимации ввода.'), key: 'writingAnimation', type: 'select', options: [['sparkles', t('Искры')], ['ripple', t('Волна')], ['mist', t('Туман')], ['off', t('Выключено')]] },
+      this.writingAnimationSetting(),
       { tab: 'focus', label: t('Дневная цель слов'), note: t('Количество слов, к которому стремится дневной прогресс в нижней части sidebar.'), key: 'dailyGoal', type: 'range', min: 100, max: 10000, step: 100 },
       { tab: 'focus', label: t('Show, Don’t Tell анализатор'), note: t('Локально подсвечивает слабые слова и места, где фразу можно показать действием.'), key: 'showDontTell', type: 'toggle' },
       { tab: 'focus', label: t('Фокус-линза'), note: t('Позволяет временно выделить диалоги или описания и приглушить остальной текст.'), key: 'dialogueLens', type: 'select', options: [['off', t('Выключено')], ['dialogues', t('Только диалоги')], ['descriptions', t('Только описания')]] },
@@ -22036,6 +22059,7 @@ class NocturneWriter {
 
   applySettings() {
     const s = this.state.settings;
+    if (s.writingAnimation !== 'particles' || this.shouldReduceSurfaceMotion()) clearWritingParticles();
     this.setAdaptiveRefreshRate(s.adaptRefreshRate);
     this.settingsSurfaceRoot().querySelector('[data-rust-canvas-setting]')?.toggleAttribute('hidden', !s.experimentalRustWritingEngine);
     this.syncRustWritingEngine().catch(error => this.toast(error.message));

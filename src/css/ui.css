@@ -6356,6 +6356,23 @@ body.theme-paper .mini-text-btn:hover {
 }
 
 /* Premium Writing Animations */
+.writing-particle-letter {
+  position: absolute;
+  pointer-events: none;
+  z-index: 2;
+  contain: strict;
+}
+
+::highlight(nocturne-writing-particles) {
+  color: transparent;
+  text-shadow: none;
+}
+
+@media print, (forced-colors: active), (prefers-reduced-motion: reduce) {
+  .writing-particle-letter { display: none; }
+  ::highlight(nocturne-writing-particles) { color: currentColor; }
+}
+
 .anim-letter {
   position: fixed;
   pointer-events: none;

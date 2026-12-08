@@ -1,4 +1,5 @@
 import { createVisualFrames } from '../core/visual-frames.js';
+import { createInkParticleWave, inkParticleTargets, inkParticleVariation as variation, paintInkParticleWave } from './ink-particles.js';
 
 export function createInkRenderer(canvas, { archiveMode, startup, createCanvas, onFinish, onCanvasLost }) {
   const context = canvas.getContext('2d', { alpha: true });
@@ -512,11 +513,6 @@ export function createInkRenderer(canvas, { archiveMode, startup, createCanvas, 
     context.restore();
   }
 
-  function variation(index, factor) {
-    const value = Math.sin(index * 37.61 + factor * 91.37) * 43758.5453;
-    return value - Math.floor(value);
-  }
-
   const moonMotes = Array.from({ length: 14 }, (_, index) => {
     const along = .17 + .77 * (index + variation(index, 9)) / 14;
     const angle = lerp(crescent.outer.start, crescent.outer.end, along);
@@ -583,30 +579,6 @@ export function createInkRenderer(canvas, { archiveMode, startup, createCanvas, 
     context.restore();
   }
 
-  function statusTargets(pixels, width, height) {
-    const points = [];
-    const cell = 4;
-    for (let y = 0; y < height; y += cell) {
-      for (let x = 0; x < width; x += cell) {
-        let best = 0;
-        let targetX = x;
-        let targetY = y;
-        for (let row = y; row < Math.min(y + cell, height); row++) {
-          for (let column = x; column < Math.min(x + cell, width); column++) {
-            const alpha = pixels[(row * width + column) * 4 + 3];
-            const score = alpha - Math.hypot(column - x - 1.5, row - y - 1.5) * 12;
-            if (score <= best) continue;
-            best = score;
-            targetX = column;
-            targetY = row;
-          }
-        }
-        if (best > 112) points.push([targetX + .5, targetY + .5]);
-      }
-    }
-    return points;
-  }
-
   function sampleStatusText(mask, sketch, text, font, lineHeight) {
     const density = 2;
     sketch.font = font;
@@ -620,23 +592,10 @@ export function createInkRenderer(canvas, { archiveMode, startup, createCanvas, 
     const centerY = mask.height / 2;
     sketch.fillText(text, centerX / density, centerY / density);
     const { data } = sketch.getImageData(0, 0, mask.width, mask.height);
-    return statusTargets(data, mask.width, mask.height).map(([x, y]) => ({
+    return inkParticleTargets(data, mask.width, mask.height).map(([x, y]) => ({
       x: (x - centerX) / density,
       y: (y - centerY) / density,
       fraction: x / mask.width,
-    }));
-  }
-
-  function waveStatus(points) {
-    return points.map((point, index) => ({
-      ...point,
-      start: statusStart + point.fraction * .44 + variation(index, 20) * .38,
-      span: .88 + variation(index, 21) * .43,
-      drift: (variation(index, 22) - .5) * 64,
-      lift: 8 + variation(index, 23) * 25,
-      curve: (variation(index, 24) - .5) * 12,
-      radius: .36 + variation(index, 25) * .53,
-      brightness: .47 + variation(index, 26) * .43,
     }));
   }
 
@@ -725,32 +684,16 @@ export function createInkRenderer(canvas, { archiveMode, startup, createCanvas, 
     if (!sketch) return null;
     const { label, font, lineHeight } = layout;
     if (archiveMode) {
-      return { ...layout, wave: waveStatus(sampleStatusText(mask, sketch, label, font, lineHeight)) };
+      return { ...layout, wave: createInkParticleWave(sampleStatusText(mask, sketch, label, font, lineHeight), statusStart) };
     }
     return { ...layout, letters: statusLetters(mask, sketch, label, font, lineHeight) };
-  }
-
-  function paintStatusDot(dot, x, progress, alpha) {
-    const scatter = 1 - smooth(progress);
-    const arc = Math.sin(Math.PI * progress);
-    context.globalAlpha = dot.brightness * alpha;
-    context.beginPath();
-    context.arc(x + dot.x + dot.drift * scatter + dot.curve * arc,
-      dot.y + dot.lift * scatter - 2.3 * arc, dot.radius * lerp(.84, 1, progress), 0, Math.PI * 2);
-    context.fill();
   }
 
   function paintStatusWave({ label, color, wave }, time) {
     const solid = smooth(phase(time, waveTextStart, waveReady));
     if (solid < 1) {
       context.fillStyle = '#d8bdff';
-      for (const dot of wave) {
-        const age = time - dot.start;
-        if (age <= 0) continue;
-        const progress = clamp(age / dot.span);
-        const appear = smooth(clamp(age / .22));
-        paintStatusDot(dot, 0, progress, appear * (1 - solid));
-      }
+      paintInkParticleWave(context, wave, time, 1 - solid);
     }
     if (solid > 0) {
       context.globalAlpha = solid;
