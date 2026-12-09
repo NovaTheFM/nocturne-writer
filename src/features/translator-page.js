@@ -1,4 +1,4 @@
-import { getLocale, msg, t, ui } from '../core/i18n.js';
+import { formatCount, getLocale, msg, t, ui } from '../core/i18n.js';
 import { escapeHtml, uid } from '../core/utils.js';
 import { LANGUAGES, PRESETS } from './translator-data.js';
 import { glossaryEntries, glossaryEntryKey, glossaryRecordId, groupGlossaryEntries } from './translator-glossary.js';
@@ -79,9 +79,6 @@ export class TranslatorPage {
       this.ownerObserver.observe(owner, { attributes: true, attributeFilter: ['class'] });
       void this.load();
       this.historyReady = this.refreshHistory();
-      if (!this.app.isMobileLayout()) this.app.runMotion(host, [
-        { opacity: .65, transform: 'translateY(6px)' }, { opacity: 1, transform: 'translateY(0)' },
-      ], { channel: 'kb-tab', duration: 240 });
       if (this.preferences.automatic && this.input.trim() !== this.submittedWord) this.schedule();
     }
     const worldId = this.app.state.activeLoreId || 'world';
@@ -176,12 +173,14 @@ export class TranslatorPage {
           <aside class="knowledge-result-group translator-glossary" aria-labelledby="translator-glossary-title">
             <header class="translator-glossary-header">
               <h2 id="translator-glossary-title">${icon('bookmark')} Сохранённые <span data-glossary-count aria-live="polite"></span></h2>
-              <button type="button" class="pill-btn" data-translate="export-saved" hidden>${icon('export')} В заметку</button>
             </header>
-            <label class="bookmark-search translator-glossary-search" data-glossary-filter>
-              ${icon('search')}
-              <input type="search" class="form-control" data-glossary-search aria-label="Найти сохранённый перевод" placeholder="Поиск по словам и переводам">
-            </label>
+            <div class="translator-glossary-tools">
+              <label class="bookmark-search translator-glossary-search">
+                ${icon('search')}
+                <input type="search" class="form-control" data-glossary-search aria-label="Найти сохранённый перевод" placeholder="Поиск по словам и переводам">
+              </label>
+              ${action('export-saved', 'Экспорт в заметку', 'export')}
+            </div>
             <div class="utility-list translator-glossary-list" data-glossary-list></div>
           </aside>
         </div>`;
@@ -317,7 +316,7 @@ export class TranslatorPage {
       if (this.glossaryWorld === worldId && this.glossaryState === 'ready') {
         this.setGlossaryEntries(entries);
         this.refreshSaveButtons();
-        this.renderGlossary();
+        this.renderGlossary({ animateAdded: true });
       }
       return true;
     } catch (error) {
@@ -354,7 +353,6 @@ export class TranslatorPage {
       this.app.runMotion(button.firstElementChild, [
         { transform: 'scale(.8)' }, { transform: 'scale(1.13)', offset: .6 }, { transform: 'scale(1)' },
       ], { channel: 'translation-save', duration: 210 });
-      this.app.toast(t('Перевод сохранён'));
     }
   }
 
@@ -396,13 +394,13 @@ export class TranslatorPage {
     if (switching) {
       if (scroll) scroll.scrollTop = this.viewScroll[saved ? 'glossary' : 'results'] || 0;
       this.host.querySelectorAll(saved ? '.translator-glossary' : '.translator-source, .translator-results').forEach(panel => {
-        this.app.runMotion(panel, [{ opacity: .5, transform: 'translateY(5px)' }, { opacity: 1, transform: 'translateY(0)' }],
+        this.app.runMotion(panel, [{ opacity: .5 }, { opacity: 1 }],
           { channel: 'translator-view', duration: 230 });
       });
     }
   }
 
-  renderGlossary() {
+  renderGlossary({ animateAdded = false } = {}) {
     if (!this.host) return;
     const list = this.host.querySelector('[data-glossary-list]');
     const count = this.host.querySelector('[data-glossary-count]');
@@ -414,8 +412,8 @@ export class TranslatorPage {
       ].join(' ')).includes(word))),
     })).filter(group => group.translations.length);
     count.textContent = this.glossary.length || '';
-    this.host.querySelector('[data-translate="export-saved"]').hidden = this.glossaryState !== 'ready' || !this.glossary.length;
-    this.host.querySelector('[data-glossary-filter]').hidden = !this.glossary.length && !this.glossaryQuery;
+    this.host.querySelector('[data-translate="export-saved"]').disabled = this.glossaryState !== 'ready' || !this.glossary.length;
+    this.host.querySelector('[data-glossary-search]').disabled = !this.glossary.length && !this.glossaryQuery;
     const notice = this.glossaryState === 'loading' ? t('Загрузка…')
       : this.glossaryState === 'locked' ? t('Сохранённые переводы защищены')
         : this.glossaryState === 'error' ? t('Не удалось открыть словарь')
@@ -432,9 +430,14 @@ export class TranslatorPage {
           </div>
         </div>`).join('')}
       </article>`).join('');
+    const previous = animateAdded && this.app.isSurfaceVisible(list)
+      ? new Set([...list.querySelectorAll('[data-entry-id]')].map(row => row.dataset.entryId)) : null;
     this.app.updateSurfaceHTML(list, markup
       ? markup + (groups.length > this.glossaryLimit ? ui('<button class="pill-btn translator-glossary-more" type="button" data-translate="more-saved">Показать ещё</button>') : '')
-      : `<p class="utility-empty">${escapeHtml(notice)}</p>`);
+      : `<p class="utility-empty">${escapeHtml(notice)}</p>`, { animate: false });
+    if (previous) for (const row of list.querySelectorAll('[data-entry-id]')) {
+      if (!previous.has(row.dataset.entryId)) this.app.runMotion(row, [{ opacity: .15 }, { opacity: 1 }], { channel: 'translation-save', duration: 200 });
+    }
   }
 
   async exportGlossary() {
@@ -453,7 +456,8 @@ export class TranslatorPage {
       }).join('\n');
     }).join('\n\n');
     const id = uid('note');
-    app.upsertNote({ id, title: t('Сохранённые переводы'), body });
+    const title = t('Сохранённые переводы');
+    app.upsertNote({ id, title, body });
     let saved;
     try {
       saved = await app.saveLore();
@@ -462,8 +466,34 @@ export class TranslatorPage {
     }
     if (saved) {
       app.knowledgeDividers.refresh('notes');
-      app.toast(t('Переводы сохранены в заметках.'));
+      if (world === app.state.lore) this.showExportResult(id, title, groups);
     }
+  }
+
+  showExportResult(id, title, groups) {
+    const app = this.app;
+    const paneId = this.host?.closest('.workspace-pane')?.dataset.paneId;
+    const modal = app.presentFormModal(ui`
+      <div class="form-modal project-dump-modal translator-export-modal" aria-labelledby="translator-export-title">
+        <div class="modal-head-row">
+          <div><h2 id="translator-export-title">Экспорт завершён</h2><p>${escapeHtml(title)}</p></div>
+          <button type="button" class="btn-icon" data-close-form aria-label="Закрыть">${icon('x')}</button>
+        </div>
+        <div class="dump-summary-grid">
+          <span>${escapeHtml(formatCount(groups.length, 'words'))}</span>
+          <span>${escapeHtml(formatCount(groups.reduce((sum, group) => sum + group.translations.length, 0), 'translations'))}</span>
+        </div>
+        <div class="form-actions">
+          <button type="button" class="pill-btn" data-close-form>Готово</button>
+          <button type="button" class="pill-btn ai-btn" data-open-exported-note>${icon('note')} Открыть заметку</button>
+        </div>
+      </div>`);
+    const overlay = modal.parentElement;
+    modal.querySelectorAll('[data-close-form]').forEach(button => { button.onclick = () => app.closeOverlay(overlay); });
+    modal.querySelector('[data-open-exported-note]').onclick = () => {
+      app.closeOverlay(overlay);
+      app.openLoreDetail('notes', id, paneId);
+    };
   }
 
   setHistory(history) {
@@ -913,15 +943,10 @@ export class TranslatorPage {
     this.resultsFrame = requestAnimationFrame(() => {
       this.resultsFrame = 0;
       if (!this.host) return;
-      const grid = this.host.querySelector('.translator-grid');
-      const update = () => {
-        for (const index of this.resultChanges) this.renderCard(index, true);
-        this.resultChanges.clear();
-        this.refreshSaveButtons();
-        this.renderStatus();
-      };
-      if (this.app.isSurfaceVisible(grid)) this.app.animateLayoutTransition(grid, update, { targets: this.cards, duration: .24 });
-      else update();
+      for (const index of this.resultChanges) this.renderCard(index, true);
+      this.resultChanges.clear();
+      this.refreshSaveButtons();
+      this.renderStatus();
     });
   }
 
@@ -1028,7 +1053,7 @@ export class TranslatorPage {
     if (provider.hidden) content.title = name;
     else content.removeAttribute('title');
     if (animate && changed && active && this.app.isSurfaceVisible(content)) this.app.runMotion(content, [
-      { opacity: .55, transform: 'translateY(4px)' }, { opacity: 1, transform: 'translateY(0)' },
+      { opacity: .55 }, { opacity: 1 },
     ], { channel: 'translator-result', duration: 210 });
   }
 }

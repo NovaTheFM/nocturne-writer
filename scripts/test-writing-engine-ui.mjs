@@ -117,12 +117,26 @@ async function canvasEvidence() {
       return { x, y: y + height / 2 };
     });
   });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.evaluate(() => {
+    window.selectionEdges = [];
+    document.addEventListener('transitionrun', event => {
+      if (event.target.matches?.('.canvas-selection .nocturne-selection-rect')) window.selectionEdges.push(event.propertyName);
+    });
+  });
   await page.mouse.move(points[0].x, points[0].y);
   await page.mouse.down();
   await canvas.waitFor({ state: 'hidden' });
   let previousWidth = 0, fixedEdge;
   for (const { x, y } of points.slice(1)) {
     await page.mouse.move(x, y);
+    await page.waitForFunction(() => {
+      const selection = getSelection();
+      const rect = document.querySelector('#nocturne-selection-layer .nocturne-selection-rect');
+      if (!rect || selection.isCollapsed) return false;
+      const target = selection.getRangeAt(0).getBoundingClientRect().left - 2;
+      return Math.abs(rect.getBoundingClientRect().left - target) < .06;
+    });
     const frame = await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
       const { width, right } = document.querySelector('#nocturne-selection-layer .nocturne-selection-rect').getBoundingClientRect();
       const selection = getSelection();
@@ -133,10 +147,15 @@ async function canvasEvidence() {
       && Math.abs(frame.right - fixedEdge) <= 1, JSON.stringify(frame));
     previousWidth = frame.width;
   }
+  assert.deepEqual(await page.evaluate(() => [...new Set(window.selectionEdges)]), ['left']);
   await page.mouse.up();
-  await page.mouse.click(points[0].x, points[0].y);
+  await page.evaluate(() => {
+    const editor = window.nocturneApp.nocturneEditor.get('primary');
+    editor.commands.setTextSelection(editor.state.selection.to);
+  });
   await page.waitForFunction(() => getSelection().isCollapsed);
   await canvas.waitFor({ state: 'visible' });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
 
   await page.evaluate(() => {
     const view = window.nocturneApp.nocturneEditor.get('primary').view;

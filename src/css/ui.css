@@ -62,6 +62,10 @@ textarea::selection {
               opacity 140ms ease;
 }
 
+#nocturne-selection-layer.canvas-selection .nocturne-selection-rect {
+  transition: left 65ms ease-out, right 65ms ease-out;
+  will-change: auto;
+}
 #nocturne-selection-layer.no-transition .nocturne-selection-rect,
 #nocturne-selection-layer.no-transition .nocturne-selection-handle,
 body.is-scrolling #nocturne-selection-layer .nocturne-selection-rect,
@@ -983,7 +987,7 @@ body.material .floating-menu-portal .popover-surface {
 }
 .pill-btn:hover { background: rgba(255,255,255,.06); border-color: #3e3e4d; }
 .pill-btn.ai-btn { border-color: rgba(var(--accent-rgb, 139, 92, 246),.32); background: rgba(var(--accent-rgb, 139, 92, 246),.06); }
-.pill-btn.ai-btn i { color: var(--accent); }
+.pill-btn.ai-btn i { color: var(--accent-hover); }
 .pill-btn.ai-btn:hover { box-shadow: 0 0 20px var(--accent-glow); background: rgba(var(--accent-rgb, 139, 92, 246),.14); }
 .dropdown-wrapper { position: relative; }
 .dropdown-menu {
@@ -4414,8 +4418,8 @@ body.resizing-floating-note {
   box-shadow: 0 2px 5px rgba(0,0,0,.3);
 }
 .toggle.on, .kb-divider-switch .toggle:checked { background: var(--accent); }
-.toggle.on::after, .kb-divider-switch .toggle:checked::after { transform: translateX(20px); }
-.toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 5px; }
+.toggle.on::after, .kb-divider-switch .toggle:checked::after { background: var(--on-accent); transform: translateX(20px); }
+.toggle:focus-visible { outline: 2px solid var(--accent-hover); outline-offset: 5px; }
 .toggle::before { content: ''; position: absolute; inset: -10px 0; border-radius: inherit; }
 .compact-settings-modal button.toggle {
   appearance: none;
@@ -4948,6 +4952,28 @@ body.sortable-active .note-card,
 .kb-section:has([data-kb-divider-view]) .kb-header-actions { flex-wrap: wrap; }
 .kb-text-divider { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 34px; padding: 2px 0 2px 3px; color: var(--text-main); cursor: grab; }
 .kb-text-divider.hidden { display: none !important; }
+.kb-divider-insertion {
+  position: fixed;
+  z-index: 6050;
+  height: 2px;
+  border-radius: 2px;
+  transform: translateY(-50%);
+  color: var(--accent-hover);
+  background: currentColor;
+  box-shadow: 0 0 10px var(--accent-glow);
+  pointer-events: none;
+}
+.kb-divider-insertion::before, .kb-divider-insertion::after {
+  content: '';
+  position: absolute;
+  top: -2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.kb-divider-insertion::before { inset-inline-start: 0; }
+.kb-divider-insertion::after { inset-inline-end: 0; }
 .kb-text-divider-heading { min-width: 0; }
 .kb-text-divider-center { text-align: center; }
 .kb-text-divider-right { text-align: right; }
@@ -5866,7 +5892,7 @@ body.mobile-shell-active .sortable-fallback-drag.timeline-item {
   --border-light: rgba(34, 197, 94, 0.06);
   --popover-bg-solid: #051408;
   --popover-bg-material: rgba(5, 20, 8, 0.72);
-  --popover-border: rgba(var(--accent-rgb, 139, 92, 246), 0.24);
+  --popover-border: color-mix(in srgb, var(--theme-tint) 24%, transparent);
   --workspace-bg:
     radial-gradient(circle at 16% 18%, color-mix(in srgb, var(--theme-tint) 18%, transparent), transparent 34%),
     radial-gradient(circle at 82% 10%, color-mix(in srgb, var(--theme-tint) 12%, transparent), transparent 30%),
@@ -5890,7 +5916,7 @@ body.mobile-shell-active .sortable-fallback-drag.timeline-item {
   --border-light: rgba(216, 180, 254, 0.06);
   --popover-bg-solid: #170f24;
   --popover-bg-material: rgba(23, 15, 36, 0.72);
-  --popover-border: rgba(var(--accent-rgb, 139, 92, 246), 0.24);
+  --popover-border: color-mix(in srgb, var(--theme-tint) 24%, transparent);
   --workspace-bg:
     radial-gradient(circle at 16% 18%, color-mix(in srgb, var(--theme-tint) 18%, transparent), transparent 34%),
     radial-gradient(circle at 82% 10%, color-mix(in srgb, var(--theme-tint) 12%, transparent), transparent 30%),
@@ -5926,7 +5952,8 @@ body.mobile-shell-active .sortable-fallback-drag.timeline-item {
   --settings-header-bg: rgba(22, 12, 13, .9);
 }
 .theme-adaptive {
-  --baseline-grid-color: rgba(var(--accent-rgb), 0.06);
+  --theme-tint: var(--accent);
+  --baseline-grid-color: color-mix(in srgb, var(--theme-tint) 6%, transparent);
   --bg-deep: color-mix(in srgb, var(--accent) 4%, #070709);
   --bg-panel: color-mix(in srgb, var(--accent) 8%, #0e0e12);
   --bg-glass: color-mix(in srgb, var(--accent) 8%, rgba(14, 14, 18, 0.74));
@@ -5944,43 +5971,39 @@ body.mobile-shell-active .sortable-fallback-drag.timeline-item {
     radial-gradient(circle at 54% 86%, rgba(var(--accent-rgb), .06), transparent 38%),
     linear-gradient(145deg, color-mix(in srgb, var(--accent) 3%, #050508) 0%, color-mix(in srgb, var(--accent) 6%, #0b0b0f) 44%, color-mix(in srgb, var(--accent) 3%, #060609) 100%);
   --workspace-grid: rgba(var(--accent-rgb), .028);
-  --workspace-grid-2: rgba(var(--accent-hover-rgb), .022);
+  --workspace-grid-2: color-mix(in srgb, var(--theme-tint) 2.2%, transparent);
   --workspace-grid-opacity: .42;
   --settings-header-bg: color-mix(in srgb, var(--accent) 4%, rgba(7, 7, 9, 0.95));
 }
 .theme-blazing {
   --theme-tint: #ef776d;
-  --baseline-grid-color: rgba(var(--accent-rgb), 0.06);
+  --baseline-grid-color: color-mix(in srgb, var(--theme-tint) 6%, transparent);
   --bg-deep: #000000;
   --bg-panel: #000000;
   --bg-glass: rgba(0, 0, 0, 0.82);
   --bg-page: #000000;
   --text-main: #fdf5f5;
   --text-muted: #aa8f90;
-  --border: rgba(var(--accent-rgb), 0.2);
-  --border-light: rgba(var(--accent-rgb), 0.08);
+  --border: color-mix(in srgb, var(--theme-tint) 20%, transparent);
+  --border-light: color-mix(in srgb, var(--theme-tint) 8%, transparent);
   --popover-bg-solid: #000000;
   --popover-bg-material: rgba(0, 0, 0, 0.85);
-  --popover-border: rgba(var(--accent-rgb), 0.28);
+  --popover-border: color-mix(in srgb, var(--theme-tint) 28%, transparent);
   --workspace-bg:
     radial-gradient(circle at 16% 18%, color-mix(in srgb, var(--theme-tint) 22%, transparent), transparent 34%),
     radial-gradient(circle at 82% 10%, color-mix(in srgb, var(--theme-tint) 12%, transparent), transparent 30%),
     radial-gradient(circle at 54% 86%, color-mix(in srgb, var(--theme-tint) 8%, transparent), transparent 38%),
     linear-gradient(145deg, #000000 0%, #000000 100%);
-  --workspace-grid: rgba(var(--accent-rgb), .035);
-  --workspace-grid-2: rgba(var(--accent-rgb), .025);
+  --workspace-grid: color-mix(in srgb, var(--theme-tint) 3.5%, transparent);
+  --workspace-grid-2: color-mix(in srgb, var(--theme-tint) 2.5%, transparent);
   --workspace-grid-opacity: .45;
   --settings-header-bg: rgba(0, 0, 0, 0.95);
   --pane-header-bg: rgba(0, 0, 0, 0.65);
   --card-bg: rgba(255, 255, 255, 0.015);
   --field-bg: rgba(255, 255, 255, 0.02);
-  --selection-bg: rgba(var(--accent-rgb), 0.35);
-  --selection-text: #fff;
 }
 .theme-paper {
   --theme-tint: #8f6c48;
-  --selection-text: var(--text-main);
-  --selection-bg: color-mix(in srgb, var(--theme-tint) 29%, transparent);
   --baseline-grid-color: rgba(91, 72, 48, 0.07);
   --bg-deep: #f4ecdf;
   --bg-panel: #efe4d2;
@@ -5997,9 +6020,9 @@ body.mobile-shell-active .sortable-fallback-drag.timeline-item {
   --popover-border: rgba(91, 72, 48, .19);
   --popover-shadow: 0 24px 60px rgba(70,53,32,.18), 0 1px 0 rgba(255,255,255,.72) inset, 0 0 0 1px rgba(91,72,48,.035) inset;
   --workspace-bg:
-    radial-gradient(circle at 18% 18%, rgba(var(--accent-rgb, 139, 92, 246), .12), transparent 34%),
-    radial-gradient(circle at 82% 12%, rgba(var(--accent-rgb, 139, 92, 246), .09), transparent 32%),
-    radial-gradient(circle at 54% 86%, rgba(var(--accent-rgb, 139, 92, 246), .06), transparent 38%),
+    radial-gradient(circle at 18% 18%, color-mix(in srgb, var(--theme-tint) 12%, transparent), transparent 34%),
+    radial-gradient(circle at 82% 12%, color-mix(in srgb, var(--theme-tint) 9%, transparent), transparent 32%),
+    radial-gradient(circle at 54% 86%, color-mix(in srgb, var(--theme-tint) 6%, transparent), transparent 38%),
     linear-gradient(145deg, #f1e8da 0%, #fbf5ea 48%, #ede2d0 100%);
   --workspace-grid: rgba(91,72,48,.038);
   --workspace-grid-2: rgba(91,72,48,.028);

@@ -4656,6 +4656,14 @@ export const messages = {
     "Тема оформлення",
     "Theme"
   ],
+  "Задаёт фон, поверхности, основной текст и полосы прокрутки. Nocturne Adaptive подстраивает палитру под акцент.": [
+    "Задає тло, поверхні, основний текст і смуги прокручування. Nocturne Adaptive підлаштовує палітру під акцент.",
+    "Sets the background, surfaces, text, and scrollbars. Nocturne Adaptive also adapts its palette to the accent."
+  ],
+  "Задаёт цвет активных элементов, каретки, выделения и свечения.": [
+    "Задає колір активних елементів, каретки, виділення й світіння.",
+    "Colors active controls, the caret, selections, and glows."
+  ],
   "Меняет базовую палитру интерфейса без изменения структуры документов.": [
     "Змінює базову палітру інтерфейсу, зберігаючи структуру документів.",
     "Changes the interface palette while preserving document structure."

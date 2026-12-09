@@ -188,6 +188,11 @@ async function desktop(page) {
     editor.commands.setContent('<p>Черновик для проверки навигации.</p>');
     await app.flushOpenDocuments();
     window.__originalEditor = editor;
+    const runMotion = app.runMotion;
+    app.runMotion = function (element, frames, options) {
+      if (element?.matches('.translator-page') && options?.channel === 'kb-tab') window.translatorEntrance = options.duration;
+      return runMotion.call(this, element, frames, options);
+    };
   });
   await openDesktopTranslator(page);
   await host.waitFor({ state: 'visible' });
@@ -195,6 +200,7 @@ async function desktop(page) {
   assert.ok(await page.locator('#kb-modal.active .kb-sidebar [data-kb-tab="translator"].active').isVisible());
   assert.ok(await host.locator('.kb-header').isVisible());
   assert.ok(await host.locator('.translator-glossary').isVisible());
+  assert.equal(await page.evaluate(() => window.translatorEntrance), 320);
   assert.equal(await page.locator('[data-translation-slot]').count(), 10);
   assert.equal(requests.length, 0);
   if (native) {
@@ -210,8 +216,27 @@ async function desktop(page) {
   assert.equal(requests.filter(item => item.word === 'луна').length, 10);
   assert.equal(await card(5).locator('.translator-word').textContent(), 'Yueliang');
   assert.equal(await card(5).locator('.translator-native').textContent(), '月亮');
+  await page.evaluate(() => {
+    const list = document.querySelector('[data-glossary-list]'), content = list.closest('.kb-main');
+    const start = performance.now(), frames = [];
+    window.translatorScrollFrames = new Promise(resolve => {
+      const read = time => {
+        frames.push({
+          width: list.clientWidth, rows: list.querySelectorAll('[data-entry-id]').length,
+          overflow: list.scrollHeight > list.clientHeight + 1, horizontalOverflow: content.scrollWidth > content.clientWidth + 1,
+        });
+        if (time - start >= 600) resolve(frames);
+        else requestAnimationFrame(read);
+      };
+      requestAnimationFrame(read);
+    });
+  });
   await saveVariants(page, card(0), 'moon', 'satellite');
   await saveVariants(page, card(1), 'Mond');
+  const scrollFrames = await page.evaluate(() => window.translatorScrollFrames);
+  assert.ok(scrollFrames.some(frame => frame.rows === 0) && scrollFrames.some(frame => frame.rows > 0));
+  assert.ok(scrollFrames.every(frame => !frame.overflow && !frame.horizontalOverflow));
+  assert.equal(new Set(scrollFrames.map(frame => frame.width)).size, 1);
   const glossary = host.locator('.translator-glossary');
   assert.equal(await glossary.locator('.translator-glossary-group').count(), 1);
   assert.equal(await glossary.locator('.translator-glossary-source').textContent(), 'луна');
@@ -232,9 +257,14 @@ async function desktop(page) {
   assert.match(await page.evaluate(() => window.__copiedTranslation), /Русский — луна[\s\S]*Английский — moon[\s\S]*Yuèliàng \(月亮\)/);
   await glossary.locator('[data-glossary-search]').fill('satellite');
   await glossary.locator('[data-translate="export-saved"]').click();
+  const exported = page.locator('#form-overlay.active .translator-export-modal');
+  await exported.waitFor();
+  assert.deepEqual(await exported.locator('.dump-summary-grid span').allTextContents(), ['1 слово', '3 перевода']);
   await page.waitForFunction(async () => (await window.nocturneApp.db.get('lore', 'world')).notes.some(note => note.title === 'Сохранённые переводы'));
   const savedNote = await page.evaluate(async () => (await window.nocturneApp.db.get('lore', 'world')).notes.find(note => note.title === 'Сохранённые переводы'));
   assert.match(savedNote.body, /луна — moon[\s\S]*луна — satellite[\s\S]*луна — Mond/);
+  await exported.getByRole('button', { name: 'Готово' }).click();
+  await exported.waitFor({ state: 'hidden' });
   await glossary.locator('[data-glossary-search]').clear();
 
   await host.locator('[data-action="close-kb"]').click();

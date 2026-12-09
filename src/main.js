@@ -8,6 +8,7 @@ import { TutorialDatabase } from './core/tutorial-db.js';
 import { tutorialContext, notifyTutorialParent } from './core/tutorial-context.js';
 import { defaultSettings, seedDocs, seedFolders, seedLore, KNOWLEDGE_CARD_MOTION } from './core/defaults.js';
 import {
+  accentAppearance,
   applySmartPunctuationToHtml,
   blockText,
   buildSummary,
@@ -6131,8 +6132,11 @@ class NocturneWriter {
     layer.classList.add('active');
     if (!layer._rectPool) layer._rectPool = [];
     if (entering) layer.__selectionFade = this.runMotion(layer, [{ opacity: 0 }, { opacity: 1 }], { channel: 'selection-layer', duration: 100 });
-    const immediate = canvas || this.shouldReduceSurfaceMotion() || document.body.classList.contains('is-scrolling');
+    const immediate = this.shouldReduceSurfaceMotion() || document.body.classList.contains('is-scrolling');
+    const modeChanged = layer.classList.contains('canvas-selection') !== canvas;
+    layer.classList.toggle('canvas-selection', canvas);
     layer.classList.toggle('no-transition', immediate);
+    const viewportWidth = canvas ? layer.clientWidth : 0;
     const used = new Set();
     for (const r of merged) {
       // Keep each line's rectangle while the selection wraps or reverses direction.
@@ -6145,8 +6149,12 @@ class NocturneWriter {
       }
       used.add(rectEl);
       const generation = rectEl.__selectionGeneration = (rectEl.__selectionGeneration || 0) + 1;
-      if (fresh || immediate) rectEl.classList.add('selection-entering');
-      Object.assign(rectEl.style, { transform: `translate3d(${r.left}px, ${r.top}px, 0)`, width: `${r.width}px`, height: `${r.height}px`, display: 'block', opacity: '1' });
+      if (fresh || immediate || modeChanged) rectEl.classList.add('selection-entering');
+      // Keep the two horizontal edges independent so the trailing edge cannot shift the anchor.
+      const bounds = canvas
+        ? { top: `${r.top}px`, left: `${r.left}px`, right: `${viewportWidth - r.left - r.width}px`, width: '', transform: '' }
+        : { top: '', left: '', right: '', width: `${r.width}px`, transform: `translate3d(${r.left}px, ${r.top}px, 0)` };
+      Object.assign(rectEl.style, bounds, { height: `${r.height}px`, display: 'block', opacity: '1' });
       rectEl.__selectionRect = r;
       if (fresh && !immediate && !entering) this.runMotion(rectEl, [{ opacity: 0 }, { opacity: 1 }], { channel: 'selection-presence', duration: 110 });
       else rectEl.__nocturneMotions?.get('selection-presence')?.animation?.cancel();
@@ -6219,8 +6227,9 @@ class NocturneWriter {
       return;
     }
 
-    const rawRects = this.nocturneEditor.getByElement(editable)
-      ? this.textSelectionRects(range, editable) : range.getClientRects();
+    const editor = this.nocturneEditor.getByElement(editable);
+    const canvas = !!editor && this.state.settings.experimentalRustWritingEngine && this.state.settings.experimentalCanvasManuscript;
+    const rawRects = editor ? this.textSelectionRects(range, editable) : range.getClientRects();
     if (!rawRects || !rawRects.length) {
       this.hideNocturneSelectionLayer(layer);
       return;
@@ -6234,16 +6243,16 @@ class NocturneWriter {
       if (/auto|scroll|hidden|clip/.test(style.overflowY)) { clip.top = Math.max(clip.top, bounds.top); clip.bottom = Math.min(clip.bottom, bounds.bottom); }
     }
     layer.style.clipPath = `inset(${Math.max(0, clip.top)}px ${Math.max(0, innerWidth - clip.right)}px ${Math.max(0, innerHeight - clip.bottom)}px ${Math.max(0, clip.left)}px)`;
-    const rects = [];
+    const rects = [], measure = canvas ? value => value : Math.round;
     for (let i = 0; i < rawRects.length; i++) {
       const rect = rawRects[i];
       if (rect.width > 1 && rect.height > 1) {
         if (rect.bottom > clip.top && rect.top < clip.bottom && rect.right > clip.left && rect.left < clip.right) {
           rects.push({
-            left: Math.round(rect.left - 2),
-            top: Math.round(rect.top - 1),
-            width: Math.round(rect.width + 4),
-            height: Math.round(rect.height + 2),
+            left: measure(rect.left - 2),
+            top: measure(rect.top - 1),
+            width: measure(rect.width + 4),
+            height: measure(rect.height + 2),
           });
         }
       }
@@ -6254,8 +6263,6 @@ class NocturneWriter {
       return;
     }
 
-    const canvas = this.state.settings.experimentalRustWritingEngine && this.state.settings.experimentalCanvasManuscript
-      && !!this.nocturneEditor.getByElement(editable);
     const serialized = `${custom}:${canvas}:${rects.map(r => `${r.left},${r.top},${r.width},${r.height}`).join(';')}`;
     if (this._lastSerializedRects === serialized) {
       return;
@@ -6263,6 +6270,7 @@ class NocturneWriter {
     this._lastSerializedRects = serialized;
 
     const merged = [];
+    if (canvas) rects.sort((a, b) => a.top - b.top || a.left - b.left);
     rects.forEach((rect) => {
       const last = merged.at(-1);
       if (last && Math.abs(last.top - rect.top) < 3 && Math.abs(last.height - rect.height) < 5 && rect.left <= last.left + last.width + 8) {
@@ -17471,13 +17479,13 @@ class NocturneWriter {
         }
         this.kbTransitioning = false;
       }
+      this.syncTranslatorPage();
       if (!detail) {
         this.setupKbDragDrop();
         this.applyKbSearch();
         if (enterCards) this.animateKbEntrance(active);
       }
       this.setupKbImportDnd();
-      this.syncTranslatorPage();
       const searchInput = document.getElementById('kb-search');
       if (searchInput) {
         searchInput.oninput = e => { this.state.kbSearch = e.target.value; this.applyKbSearch(); };
@@ -17595,6 +17603,7 @@ class NocturneWriter {
       </div>
     `;
 
+    this.syncTranslatorPage();
     if (!detail) {
       this.setupKbDragDrop();
       this.applyKbSearch();
@@ -17602,7 +17611,6 @@ class NocturneWriter {
     }
     this.kbTransitioning = false;
     this.setupKbImportDnd();
-    this.syncTranslatorPage();
 
     const searchInput = document.getElementById('kb-search');
     if (searchInput) {
@@ -17614,8 +17622,9 @@ class NocturneWriter {
   animateKbEntrance(tab) {
     const modal = document.getElementById('kb-modal');
     if (!modal?.classList.contains('active') || this.shouldReduceSurfaceMotion()) return;
-    if (tab === 'search' || tab === 'bookmarks') {
-      const surface = modal.querySelector(tab === 'search' ? '.knowledge-search' : '.bookmark-manager');
+    const surfaceSelector = { search: '.knowledge-search', bookmarks: '.bookmark-manager', translator: '.translator-page' }[tab];
+    if (surfaceSelector) {
+      const surface = modal.querySelector(surfaceSelector);
       this.runMotion(surface, [{ opacity: .25, transform: 'translateY(8px)' }, { opacity: 1, transform: 'translateY(0)' }], { channel: 'kb-tab', duration: 320 });
       return;
     }
@@ -17626,7 +17635,7 @@ class NocturneWriter {
   cancelKbEntrance() {
     this.kbEntranceGeneration = (this.kbEntranceGeneration || 0) + 1;
     const modal = document.getElementById('kb-modal');
-    modal?.querySelectorAll('.bookmark-manager, .knowledge-search').forEach(surface => {
+    modal?.querySelectorAll('.bookmark-manager, .knowledge-search, .translator-page').forEach(surface => {
       for (const motion of surface.__nocturneMotions?.values() || []) motion.animation.cancel();
     });
     modal?.querySelectorAll('.kb-enter-card').forEach(card => {
@@ -19117,6 +19126,7 @@ class NocturneWriter {
     const mobile = this.isMobileLayout?.();
     const dividerGrid = !!zone.dataset.kbDividerView;
     const isDivider = element => !!element?.hasAttribute('data-kb-divider-id');
+    let clearDropPreview;
     const sortable = new window.Sortable(zone, {
       animation: mobile ? KNOWLEDGE_CARD_MOTION.touchShuffle : KNOWLEDGE_CARD_MOTION.shuffle,
       easing: KNOWLEDGE_CARD_MOTION.easing,
@@ -19177,9 +19187,12 @@ class NocturneWriter {
         };
         if (!divider && zoneType !== 'workspaces') this.knowledgeWorkspace.beginExternal({ type: zoneType, id: event.item.dataset.loreId, worldId: this.state.activeLoreId || 'world', ...(zoneType === 'subtimeline' ? { parentId: zone.dataset.parentId } : {}) }, event);
         event.from.classList.add('is-dragging');
+        if (dividerGrid) clearDropPreview = this.previewKbDividerDrop(zone, event.item, event.originalEvent);
         this.updateTimelineConnectors(event.from);
       },
       onEnd: async (event) => {
+        clearDropPreview?.();
+        clearDropPreview = null;
         if (!isDivider(event.item) && zoneType !== 'workspaces' && this.knowledgeWorkspace.finishExternal(event)) {
           document.body.classList.remove('sortable-active');
           event.from.classList.remove('is-dragging'); event.to.classList.remove('is-dragging');
@@ -19224,16 +19237,53 @@ class NocturneWriter {
     this.kbSortables.push(sortable);
   }
 
-  placeKbDividerDrop(zone, dragged, event) {
+  previewKbDividerDrop(zone, dragged, event) {
+    const marker = document.createElement('div');
+    marker.className = 'kb-divider-insertion';
+    marker.setAttribute('aria-hidden', 'true');
+    marker.hidden = true;
+    document.body.append(marker);
+    const listeners = new AbortController();
+    const { signal } = listeners;
+    const scrollArea = zone.closest('.kb-main, .workspace-pane-body, .mobile-panel-body');
+    let point = event?.touches?.[0] || event;
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const drop = this.kbDividerDropAt(zone, dragged, point);
+      if (!drop) { marker.hidden = true; return; }
+      const bounds = zone.getBoundingClientRect();
+      const clip = scrollArea?.getBoundingClientRect();
+      const edge = drop.anchor.getBoundingClientRect();
+      const offset = Math.min(8, (parseFloat(getComputedStyle(zone).rowGap) || 0) / 2);
+      const y = drop.after ? edge.bottom + offset : edge.top - offset;
+      marker.style.left = `${bounds.left}px`;
+      marker.style.top = `${y}px`;
+      marker.style.width = `${bounds.width}px`;
+      marker.hidden = !!clip && (y < clip.top || y > clip.bottom);
+    };
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(update); };
+    const move = event => { point = event.touches?.[0] || event; schedule(); };
+    const clear = () => { listeners.abort(); cancelAnimationFrame(frame); marker.remove(); };
+    document.addEventListener('mousemove', move, { passive: true, capture: true, signal });
+    document.addEventListener('touchmove', move, { passive: true, capture: true, signal });
+    document.addEventListener('scroll', schedule, { passive: true, capture: true, signal });
+    window.addEventListener('blur', clear, { once: true, signal });
+    schedule();
+    return clear;
+  }
+
+  kbDividerDropAt(zone, dragged, event) {
     if (!event || event.type === 'touchcancel') return;
     const { clientX, clientY } = event.changedTouches?.[0] || event;
+    if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) return;
     const hit = document.elementFromPoint(clientX, clientY);
     const rowSelector = ':is([data-kb-divider-id], [data-lore-id])';
     let target = hit?.closest(`[data-kb-divider-view] > ${rowSelector}`);
     const draggedDivider = dragged.hasAttribute('data-kb-divider-id');
     const bounds = zone.getBoundingClientRect();
     const withinRowWidth = clientX >= bounds.left && clientX <= bounds.right;
-    const scrollArea = zone.closest('.kb-main, .workspace-pane-body, .mobile-kb-content');
+    const scrollArea = zone.closest('.kb-main, .workspace-pane-body, .mobile-panel-body');
     const onGrid = zone.contains(hit) || hit && (hit === zone.parentElement || hit === scrollArea) && clientY >= bounds.top - 28;
     if (draggedDivider && withinRowWidth && onGrid && target !== dragged) {
       target = null;
@@ -19264,7 +19314,13 @@ class NocturneWriter {
     }
     const before = after ? anchor.nextElementSibling : anchor;
     if (before === dragged || before === dragged.nextElementSibling) return;
-    this.animateLayoutTransition(zone, () => zone.insertBefore(dragged, before), {
+    return { anchor, after, before };
+  }
+
+  placeKbDividerDrop(zone, dragged, event) {
+    const drop = this.kbDividerDropAt(zone, dragged, event);
+    if (!drop) return;
+    this.animateLayoutTransition(zone, () => zone.insertBefore(dragged, drop.before), {
       targets: [...zone.children].filter(item => item !== dragged),
       duration: KNOWLEDGE_CARD_MOTION.landing / 1000,
     });
@@ -20783,8 +20839,8 @@ class NocturneWriter {
       visual: `
         <div class="tab-content active">
           ${row(t('Язык интерфейса'), t('Язык меню и уведомлений. Язык рукописи и проверки текста не меняется.'), select('interfaceLanguage', LANGUAGE_OPTIONS))}
-          ${row(t('Тема оформления'), t('Меняет базовую палитру интерфейса без изменения структуры документов.'), select('theme', [['nocturne', 'Nocturne Dark'], ['adaptive', 'Nocturne Adaptive'], ['blazing', 'Blazing Black'], ['midnight', 'Deep Midnight'], ['paper', 'Paper Light'], ['matrix', 'Cyberpunk Matrix'], ['lavender', 'Lavender Bloom'], ['crimson', 'Crimson Flame']]))}
-          ${row(t('Кастомный акцентный цвет'), t('Обновляет кнопки, свечения и подсветку сущностей.'), this.renderAccentColorControl())}
+          ${row(t('Тема оформления'), t('Задаёт фон, поверхности, основной текст и полосы прокрутки. Nocturne Adaptive подстраивает палитру под акцент.'), select('theme', [['nocturne', 'Nocturne Dark'], ['adaptive', 'Nocturne Adaptive'], ['blazing', 'Blazing Black'], ['midnight', 'Deep Midnight'], ['paper', 'Paper Light'], ['matrix', 'Cyberpunk Matrix'], ['lavender', 'Lavender Bloom'], ['crimson', 'Crimson Flame']]))}
+          ${row(t('Кастомный акцентный цвет'), t('Задаёт цвет активных элементов, каретки, выделения и свечения.'), this.renderAccentColorControl())}
           ${row(this.isMobileLayout() ? t('Прозрачность панелей') : t('Прозрачность окна / Blur'), this.isMobileLayout() ? t('Лёгкое размытие фона под меню и панелями.') : t('В веб-версии включает CSS-материал; desktop bridge сможет подключить Mica/Vibrancy.'), toggle('windowMaterial'))}
           ${refreshRate ? row(refreshRate.label, refreshRate.note, toggle(refreshRate.key, refreshRate.label), this.renderRefreshRateOutput()) : ''}
           ${row(t('Свечение курсора'), t('Добавляет мягкую подсветку вокруг позиции ввода, чтобы легче держать фокус на строке.'), toggle('cursorGlow'))}
@@ -20994,8 +21050,8 @@ class NocturneWriter {
       { tab: 'misc', label: t('Знакомство с Луной'), note: t('Путеводитель по основным и скрытым инструментам: от закладок и истории до сборки книги.'), key: 'lunaTutorial', type: 'action', action: 'start-tutorial' },
       ...workflowSettings,
       { tab: 'visual', label: t('Язык интерфейса'), note: t('Язык меню и уведомлений. Язык рукописи и проверки текста не меняется.'), key: 'interfaceLanguage', type: 'select', options: LANGUAGE_OPTIONS },
-      { tab: 'visual', label: t('Тема оформления'), note: t('Меняет базовую палитру интерфейса без изменения структуры документов.'), key: 'theme', type: 'select', options: [['nocturne', 'Nocturne Dark'], ['adaptive', 'Nocturne Adaptive'], ['blazing', 'Blazing Black'], ['midnight', 'Deep Midnight'], ['paper', 'Paper Light'], ['matrix', 'Cyberpunk Matrix'], ['lavender', 'Lavender Bloom'], ['crimson', 'Crimson Flame']] },
-      { tab: 'visual', label: t('Кастомный акцентный цвет'), note: t('Обновляет кнопки, свечения и подсветку сущностей.'), key: 'accent', type: 'accent' },
+      { tab: 'visual', label: t('Тема оформления'), note: t('Задаёт фон, поверхности, основной текст и полосы прокрутки. Nocturne Adaptive подстраивает палитру под акцент.'), key: 'theme', type: 'select', options: [['nocturne', 'Nocturne Dark'], ['adaptive', 'Nocturne Adaptive'], ['blazing', 'Blazing Black'], ['midnight', 'Deep Midnight'], ['paper', 'Paper Light'], ['matrix', 'Cyberpunk Matrix'], ['lavender', 'Lavender Bloom'], ['crimson', 'Crimson Flame']] },
+      { tab: 'visual', label: t('Кастомный акцентный цвет'), note: t('Задаёт цвет активных элементов, каретки, выделения и свечения.'), key: 'accent', type: 'accent' },
       { tab: 'visual', label: t('Прозрачность окна / Blur'), note: t('В веб-версии включает CSS-материал; desktop bridge сможет подключить Mica/Vibrancy.'), key: 'windowMaterial', type: 'toggle' },
       ...(this.supportsRefreshRateMatching ? [this.refreshRateSetting()] : []),
       { tab: 'visual', label: t('Свечение курсора'), note: t('Добавляет мягкую подсветку вокруг позиции ввода, чтобы легче держать фокус на строке.'), key: 'cursorGlow', type: 'toggle' },
@@ -22203,9 +22259,11 @@ class NocturneWriter {
     const root = document.documentElement;
     root.dataset.cardView = s.cardView === 'list' ? 'list' : 'grid';
     const rgb = hexToRgb(s.accent);
+    const { hover, onAccent } = accentAppearance(rgb, s.theme === 'paper');
     root.style.setProperty('--accent', s.accent);
-    root.style.setProperty('--accent-hover', `rgb(${Math.min(255, rgb.r + 28)}, ${Math.min(255, rgb.g + 28)}, ${Math.min(255, rgb.b + 28)})`);
-    root.style.setProperty('--accent-hover-rgb', `${Math.min(255, rgb.r + 28)}, ${Math.min(255, rgb.g + 28)}, ${Math.min(255, rgb.b + 28)}`);
+    root.style.setProperty('--accent-hover', `rgb(${hover})`);
+    root.style.setProperty('--accent-hover-rgb', hover);
+    root.style.setProperty('--on-accent', onAccent);
     root.style.setProperty('--accent-glow', `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, .25)`);
     root.style.setProperty('--accent-rgb', `${rgb.r}, ${rgb.g}, ${rgb.b}`);
     const fontStack = name => `${JSON.stringify(name)}, ${name === 'Courier New' ? 'monospace' : ['Manrope', 'Inter'].includes(name) ? 'sans-serif' : 'serif'}`;

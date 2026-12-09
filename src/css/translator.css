@@ -164,8 +164,10 @@
 .translator-language:hover i { transform: translateY(2px); }
 .translator-language.translator-source-language { margin: 0; padding: 0 9px; min-height: 34px; background: var(--surface-soft); }
 .translator-language.translator-source-language:hover { background: var(--hover-soft); }
-.translator-glossary-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; }
-.translator-glossary-header [data-translate="export-saved"] { margin-inline-start: auto; min-height: 33px; }
+.translator-glossary-tools { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: stretch; gap: 8px; margin-bottom: 12px; }
+.translator-glossary-tools .btn-icon { width: 36px; height: auto; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface-soft); }
+.translator-glossary-tools .btn-icon:not(:disabled):hover { color: var(--accent-hover); border-color: var(--translator-line); }
+.translator-export-modal { width: min(480px, calc(100vw - 32px)); }
 .translator-card-content { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 9px; min-width: 0; color: var(--text-muted); font-size: 12px; overflow-wrap: anywhere; }
 .translator-card[data-state="empty"] .translator-card-content { opacity: .48; }
 .translator-card-preview :is(.translator-card-content, .translator-card-actions, .translator-provider) { opacity: .62; }
@@ -207,8 +209,8 @@
 .translator-provider { padding-top: 2px; color: var(--text-muted); font-size: 10px; line-height: 1.3; }
 .translator-page :is(button, summary):focus-visible { outline: 2px solid var(--accent-hover); outline-offset: 1px; }
 
-.translator-glossary-search { margin-bottom: 12px; }
-.translator-glossary-list { gap: 8px; padding: 0; }
+.translator-glossary-search, .translator-glossary-search input { min-width: 0; }
+.translator-glossary-list { gap: 8px; padding: 1px; scrollbar-gutter: stable; overflow-anchor: none; }
 .translator-glossary-group.bookmark-manager-row { display: block; padding: 9px var(--translator-inset) 4px; }
 .translator-glossary-group h3 { margin: 0; }
 .translator-glossary-source.bookmark-manager-main { width: 100%; align-items: center; gap: 10px; padding: 0 0 8px; }

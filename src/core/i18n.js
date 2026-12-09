@@ -85,6 +85,7 @@ const countForms = {
   cards: { ru: ['карточка', 'карточки', 'карточек'], uk: ['картка', 'картки', 'карток'], en: ['card', 'cards', 'cards'] },
   records: { ru: ['другая запись', 'другие записи', 'других записей'], uk: ['інший запис', 'інші записи', 'інших записів'], en: ['other record', 'other records', 'other records'] },
   words: { ru: ['слово', 'слова', 'слов'], uk: ['слово', 'слова', 'слів'], en: ['word', 'words', 'words'] },
+  translations: { ru: ['перевод', 'перевода', 'переводов'], uk: ['переклад', 'переклади', 'перекладів'], en: ['translation', 'translations', 'translations'] },
   characters: { ru: ['знак', 'знака', 'знаков'], uk: ['знак', 'знаки', 'знаків'], en: ['character', 'characters', 'characters'] },
   pages: { ru: ['страница', 'страницы', 'страниц'], uk: ['сторінка', 'сторінки', 'сторінок'], en: ['page', 'pages', 'pages'] },
   documents: { ru: ['документ', 'документа', 'документов'], uk: ['документ', 'документи', 'документів'], en: ['document', 'documents', 'documents'] },

@@ -124,7 +124,7 @@ body.mobile-shell-active .mobile-segmented { grid-template-columns: none; grid-a
 .assoc-card { position: relative; }
 .assoc-card > .assoc-checkbox { appearance: none; position: absolute; top: 12px; right: 12px; width: 18px; height: 18px; margin: 0; border: 1px solid color-mix(in srgb, var(--text-main) 30%, var(--border)); border-radius: 5px; background: var(--bg-panel); cursor: pointer; transition: background-color 180ms ease, border-color 180ms ease; }
 .assoc-card > .assoc-checkbox:checked { background: var(--accent); border-color: var(--accent); }
-.assoc-checkbox::after { content: ''; display: block; width: 8px; height: 4px; margin: 4px 3px; border-left: 2px solid var(--button-text-strong); border-bottom: 2px solid var(--button-text-strong); transform: rotate(-45deg) scale(0); transition: transform 160ms cubic-bezier(.16,1,.3,1); }
+.assoc-checkbox::after { content: ''; display: block; width: 8px; height: 4px; margin: 4px 3px; border-left: 2px solid var(--on-accent); border-bottom: 2px solid var(--on-accent); transform: rotate(-45deg) scale(0); transition: transform 160ms cubic-bezier(.16,1,.3,1); }
 .assoc-checkbox:checked::after { transform: rotate(-45deg) scale(1); }
 .assoc-card:has(.assoc-checkbox:focus-visible) { outline: 2px solid var(--accent); outline-offset: 3px; }
 .assoc-card-main { padding-right: 24px; }

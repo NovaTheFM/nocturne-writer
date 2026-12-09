@@ -14,6 +14,7 @@
   --text-paper: #d1d1d8;
   --accent: #8b5cf6;
   --accent-hover: #a78bfa;
+  --on-accent: #fff;
   --accent-glow: rgba(var(--accent-rgb, 139, 92, 246), 0.25);
   --border: #22222a;
   --border-light: rgba(255, 255, 255, 0.04);
@@ -31,16 +32,15 @@
   --popover-bg-solid: #111116;
   --popover-bg-material: rgba(20, 20, 28, .58);
   --popover-backdrop-filter: blur(32px) saturate(1.34);
-  --popover-border: rgba(var(--accent-rgb, 139, 92, 246), .2);
   --popover-shadow: 0 24px 64px rgba(0,0,0,.52), 0 1px 0 rgba(255,255,255,.07) inset, 0 0 0 1px rgba(255,255,255,.026) inset;
   --menu-enter-duration: 240ms;
   --menu-exit-duration: 150ms;
   --menu-enter-easing: cubic-bezier(.22, 1, .36, 1);
   --menu-exit-easing: cubic-bezier(.4, 0, 1, 1);
   --workspace-bg:
-    radial-gradient(circle at 22% 18%, rgba(var(--accent-rgb, 139, 92, 246), .13), transparent 34%),
-    radial-gradient(circle at 80% 12%, rgba(var(--accent-rgb, 139, 92, 246), .075), transparent 30%),
-    radial-gradient(circle at 52% 82%, rgba(var(--accent-rgb, 139, 92, 246), .045), transparent 36%),
+    radial-gradient(circle at 22% 18%, color-mix(in srgb, var(--theme-tint) 13%, transparent), transparent 34%),
+    radial-gradient(circle at 80% 12%, color-mix(in srgb, var(--theme-tint) 7.5%, transparent), transparent 30%),
+    radial-gradient(circle at 52% 82%, color-mix(in srgb, var(--theme-tint) 4.5%, transparent), transparent 36%),
     linear-gradient(145deg, #07070a 0%, #0d0d12 44%, #09090d 100%);
   --workspace-grid: rgba(255,255,255,.025);
   --workspace-grid-2: rgba(255,255,255,.018);
@@ -52,17 +52,18 @@
   --field-bg: rgba(255,255,255,.035);
   --card-bg: rgba(255,255,255,.025);
   --button-text-strong: #fff;
-  --selection-bg: color-mix(in srgb, var(--accent) 46%, rgba(255,255,255,.08));
-  --selection-text: #fff;
-  --theme-tint: var(--accent);
+  --theme-tint: #8b5cf6;
   --sentence-short-color: #34f5a6;
   --sentence-long-color: #ff5f7d;
 }
 
 :root, body, .app-shell {
   --pane-header-bg: color-mix(in srgb, var(--bg-deep) 76%, transparent);
-  --line-highlight: color-mix(in srgb, var(--theme-tint) 29%, transparent);
-  --line-highlight-border: color-mix(in srgb, var(--theme-tint) 42%, transparent);
+  --line-highlight: color-mix(in srgb, var(--accent-hover) 26%, transparent);
+  --line-highlight-border: color-mix(in srgb, var(--accent-hover) 40%, transparent);
+  --selection-bg: var(--line-highlight);
+  --selection-text: var(--text-main);
+  --popover-border: color-mix(in srgb, var(--theme-tint) 18%, var(--border));
   --scrollbar-thumb: color-mix(in srgb, var(--theme-tint) 27%, color-mix(in srgb, var(--text-muted) 26%, var(--bg-panel)));
   --scrollbar-thumb-hover: color-mix(in srgb, var(--theme-tint) 50%, var(--text-muted));
   --chrome-solid: color-mix(in srgb, var(--bg-panel) 85%, var(--bg-deep));

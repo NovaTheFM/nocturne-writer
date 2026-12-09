@@ -148,6 +148,28 @@ export function hexToRgb(hex) {
   return { r: (int >> 16) & 255, g: (int >> 8) & 255, b: int & 255 };
 }
 
+export function accentAppearance({ r, g, b }, lightTheme) {
+  const luminance = channels => {
+    const [red, green, blue] = channels.map(channel => {
+      const s = channel / 255;
+      return s <= .04045 ? s / 12.92 : ((s + .055) / 1.055) ** 2.4;
+    });
+    return .2126 * red + .7152 * green + .0722 * blue;
+  };
+  const accent = [r, g, b];
+  const neutral = lightTheme ? 0 : 255;
+  const blend = amount => accent.map(channel => Math.round(channel + (neutral - channel) * amount));
+  // These luminance bounds keep the foreground accent readable on the app palettes.
+  let from = .12, to = 1;
+  for (let index = 0; index < 8; index++) {
+    const midpoint = (from + to) / 2;
+    const brightness = luminance(blend(midpoint));
+    if (lightTheme ? brightness <= .12 : brightness >= .28) to = midpoint;
+    else from = midpoint;
+  }
+  return { hover: blend(to).join(', '), onAccent: luminance(accent) >= .179 ? '#101014' : '#fff' };
+}
+
 export function applySmartPunctuation(text = '') {
   return text
     .replace(/--/g, '—')

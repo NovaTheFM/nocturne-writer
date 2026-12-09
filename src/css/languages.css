@@ -42,7 +42,7 @@
 .language-choice.selected { border-color: rgba(var(--accent-rgb,139,92,246),.45); background: rgba(var(--accent-rgb,139,92,246),.09); }
 .language-choice-check { display: grid; place-items: center; width: 19px; height: 19px; margin-left: auto; border: 1px solid var(--border); border-radius: 50%; color: transparent; transition: color 200ms ease, background 200ms ease, border-color 200ms ease; }
 .language-choice-check .bx { font-size: 15px; color: inherit; }
-.language-choice.selected .language-choice-check { color: var(--button-text-strong); border-color: var(--accent); background: var(--accent); }
+.language-choice.selected .language-choice-check { color: var(--on-accent); border-color: var(--accent); background: var(--accent); }
 .language-choice:focus-visible, .language-confirm:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .language-choice:disabled, .language-confirm:disabled { cursor: progress; opacity: .65; }
 .language-welcome .form-actions { margin-top: 22px; }
