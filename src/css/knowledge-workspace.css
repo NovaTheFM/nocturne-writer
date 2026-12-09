@@ -122,7 +122,7 @@ button.kw-save { cursor:pointer; text-align:left; }
 .kw-container-head small:empty { display:none; }
 .kw-container-head .btn-icon { width:25px; height:25px; flex-shrink:0; font-size:17px; }
 .kw-container-pin { font-size:13px; color:var(--text-muted); }
-.kw-container-scroll { position:absolute; inset:64px 0 0; padding:24px 20px 20px; box-sizing:border-box; overflow:visible; overflow-anchor:none; overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:color-mix(in srgb,var(--text-muted) 25%,transparent) transparent; }
+.kw-container-scroll { position:absolute; inset:64px 0 0; padding:24px 20px 20px; box-sizing:border-box; overflow:visible; overflow-anchor:none; overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:var(--scrollbar-thumb) transparent; }
 .knowledge-workspace :is(.kw-container-scroll,.editor-scroll-area,.kw-window-body,.kw-embedded-form),.kw-picker-list { scroll-behavior:auto; }
 .kw-folder.kw-expanded[data-kw-scrollable] > .kw-presence > .kw-container-surface > .kw-container-scroll { overflow-y:auto; overflow-x:hidden; touch-action:pan-y; }
 .kw-group > .kw-presence > .kw-container-surface,.kw-folder.kw-expanded:not([data-kw-scrollable]) > .kw-presence > .kw-container-surface { overflow:visible; }

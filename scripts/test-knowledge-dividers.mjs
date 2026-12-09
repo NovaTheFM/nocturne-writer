@@ -94,13 +94,15 @@ try {
   const divider = grid('characters').locator('[data-kb-divider-id]');
   const width = await divider.evaluate(element => [element.getBoundingClientRect().width, element.parentElement.getBoundingClientRect().width]);
   assert.ok(Math.abs(width[0] - width[1]) <= 2, JSON.stringify(width));
-  const move = divider.locator('[data-action="kb-divider-up"]');
-  await move.focus();
-  await move.click();
-  await page.waitForFunction(() => {
-    const zone = document.querySelector('#kb-sec-characters.active [data-dnd-zone]');
-    return zone?.children[1]?.hasAttribute('data-kb-divider-id');
-  });
+  assert.deepEqual(await divider.locator('.kb-text-divider-actions button').evaluateAll(buttons => buttons.map(button => button.dataset.action)), ['edit-kb-divider', 'delete-kb-divider']);
+  const heading = divider.getByRole('heading');
+  const anna = grid('characters').locator(':scope > [data-lore-id="anna"]');
+  await drag(heading, grid('characters'), { x: .89, y: -.03 });
+  assert.deepEqual(await order('characters'), ['Север <Юг>', 'anna', 'boris']);
+  await drag(heading, grid('characters'), { x: .89, y: 1.19 });
+  assert.deepEqual(await order('characters'), ['anna', 'boris', 'Север <Юг>']);
+  await drag(heading, grid('characters'), { x: .89, y: -.03 });
+  await drag(anna, divider, { x: .16, y: .18 });
   assert.deepEqual(await order('characters'), ['anna', 'Север <Юг>', 'boris']);
   const edit = divider.locator('[data-action="edit-kb-divider"]');
   await edit.focus(); await edit.click();
@@ -131,7 +133,6 @@ try {
   await page.screenshot({ path: resolve(output, 'knowledge-divider.png') });
   results.push({ name: 'The full-width divider uses Nocturne controls and supports centered and right-aligned text-colored lines', status: 'PASS', width, textWidth });
 
-  const anna = grid('characters').locator(':scope > [data-lore-id="anna"]');
   await drag(anna, divider, { x: .16, y: .82 });
   assert.deepEqual(await order('characters'), ['Второстепенные', 'anna', 'boris']);
 
@@ -200,7 +201,9 @@ try {
   await page.evaluate(id => {
     const heading = document.querySelector(`#kb-sec-notes.active [data-kb-divider-id="${id}"] [data-divider-lines]`);
     heading.addEventListener('transitionrun', event => {
-      if (event.pseudoElement === '::after' && event.propertyName === 'transform') heading.dataset.lineExpansion = '';
+      if (event.pseudoElement === '::after' && event.propertyName === 'transform') {
+        heading.dataset.lineExpansion = String(!heading.parentElement._activeNocturneAnim);
+      }
     });
     if (new DOMMatrixReadOnly(getComputedStyle(heading, '::after').transform).a > .15) throw new Error('Original divider line has not contracted');
   }, animatedId);
@@ -209,6 +212,7 @@ try {
     const heading = document.querySelector(`#kb-sec-notes.active [data-kb-divider-id="${id}"] [data-line-expansion]`);
     return heading && new DOMMatrixReadOnly(getComputedStyle(heading, '::after').transform).a > .98;
   }, animatedId);
+  assert.equal(await animatedHeading.getAttribute('data-line-expansion'), 'true');
   assert.deepEqual(await order('notes'), ['idea', 'С линией', 'Новые записи', 'done']);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   results.push({ name: 'Divider appearance uses the card entrance and lines contract on lift and expand after release', status: 'PASS' });

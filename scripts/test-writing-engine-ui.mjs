@@ -106,6 +106,38 @@ async function canvasEvidence() {
   });
   await canvas.waitFor({ state: 'visible' });
 
+  const points = await paragraph.evaluate(element => {
+    const node = document.createTreeWalker(element, NodeFilter.SHOW_TEXT).nextNode();
+    const range = document.createRange();
+    return Array.from({ length: 10 }, (_, step) => {
+      const offset = 21 - step * 2;
+      range.setStart(node, offset);
+      range.collapse(true);
+      const { x, y, height } = range.getBoundingClientRect();
+      return { x, y: y + height / 2 };
+    });
+  });
+  await page.mouse.move(points[0].x, points[0].y);
+  await page.mouse.down();
+  await canvas.waitFor({ state: 'hidden' });
+  let previousWidth = 0, fixedEdge;
+  for (const { x, y } of points.slice(1)) {
+    await page.mouse.move(x, y);
+    const frame = await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
+      const { width, right } = document.querySelector('#nocturne-selection-layer .nocturne-selection-rect').getBoundingClientRect();
+      const selection = getSelection();
+      resolve({ width, right, backwards: selection.anchorOffset > selection.focusOffset, nativeWidth: selection.getRangeAt(0).getBoundingClientRect().width });
+    }))));
+    fixedEdge ??= frame.right;
+    assert.ok(frame.backwards && frame.width > previousWidth && Math.abs(frame.width - frame.nativeWidth - 4) <= 1
+      && Math.abs(frame.right - fixedEdge) <= 1, JSON.stringify(frame));
+    previousWidth = frame.width;
+  }
+  await page.mouse.up();
+  await page.mouse.click(points[0].x, points[0].y);
+  await page.waitForFunction(() => getSelection().isCollapsed);
+  await canvas.waitFor({ state: 'visible' });
+
   await page.evaluate(() => {
     const view = window.nocturneApp.nocturneEditor.get('primary').view;
     view.dom.closest('.editor-scroll-area').scrollTop = view.dom.closest('.editor-scroll-area').scrollHeight;

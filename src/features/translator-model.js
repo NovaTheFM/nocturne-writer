@@ -5,7 +5,6 @@ export const TRANSLATOR_PREFERENCES = 'translator-preferences';
 export const TRANSLATOR_HISTORY = 'translator-history';
 export const TRANSLATOR_BYTE_LIMIT = 500;
 export const ENGINES = ['auto', 'google', 'mymemory'];
-export const EXAMPLES = ['вдохновение', 'солнце', 'свобода', 'путешествие', 'будущее', 'улыбка', 'знание'];
 
 const encoder = new TextEncoder();
 const greek = /\p{Script=Greek}/u;
@@ -22,6 +21,7 @@ export function fitsTranslationLimit(text) {
 
 export function translationPreferences(value) {
   return {
+    sourceLanguage: LANGUAGES.has(value?.sourceLanguage) ? value.sourceLanguage : 'ru',
     languages: PRESETS.custom_core.map((code, index) => LANGUAGES.has(value?.languages?.[index]) ? value.languages[index] : code),
     engine: ENGINES.includes(value?.engine) ? value.engine : 'auto',
     automatic: value?.automatic !== false,
@@ -31,7 +31,18 @@ export function translationPreferences(value) {
 
 export function translationHistory(value) {
   if (!Array.isArray(value)) return [];
-  return [...new Set(value.filter(term => typeof term === 'string' && term.trim() && fitsTranslationLimit(term)))].slice(0, 10);
+  const seen = new Set(), history = [];
+  for (const item of value) {
+    const text = clean(typeof item === 'string' ? item : item?.text);
+    if (!text || !fitsTranslationLimit(text)) continue;
+    const sourceLanguage = LANGUAGES.has(item?.sourceLanguage) ? item.sourceLanguage : 'ru';
+    const key = JSON.stringify([sourceLanguage, text]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    history.push({ text, sourceLanguage });
+    if (history.length === 10) break;
+  }
+  return history;
 }
 
 const clean = value => typeof value === 'string' ? value.trim() : '';
@@ -80,31 +91,33 @@ async function readJson(fetcher, endpoint, params, signal) {
   return response.json();
 }
 
-async function google(word, language, fetcher, signal) {
+const cyrillicLanguages = new Set(['ru', 'uk', 'be', 'kk', 'sr', 'bg']);
+
+async function google(word, language, fetcher, signal, source) {
   const data = await readJson(fetcher, 'https://translate.googleapis.com/translate_a/single',
-    [['client', 'gtx'], ['sl', 'ru'], ['tl', language], ['dt', 't'], ['dt', 'bd'], ['dt', 'rm'], ['q', word]], signal);
+    [['client', 'gtx'], ['sl', source], ['tl', language], ['dt', 't'], ['dt', 'bd'], ['dt', 'rm'], ['q', word]], signal);
   const segments = Array.isArray(data?.[0]) ? data[0].filter(Array.isArray) : [];
   const text = segments.map(part => part[0] ?? '').join('').trim();
-  if (!text || (fingerprint(text) === fingerprint(word) && /\p{Script=Cyrillic}/u.test(word) && !['uk', 'be', 'kk', 'sr', 'bg'].includes(language))) return null;
+  if (!text || (fingerprint(text) === fingerprint(word) && cyrillicLanguages.has(source) && /\p{Script=Cyrillic}/u.test(word) && !cyrillicLanguages.has(language))) return null;
   const romanized = segments.map(part => clean(part[2])).filter(Boolean).join(' ');
   const variants = Array.isArray(data[1]) ? data[1].flatMap(row => Array.isArray(row?.[1]) ? row[1] : []) : [];
   return result(language, 'google', text, { romanized, variants });
 }
 
-async function myMemory(word, language, fetcher, signal) {
+async function myMemory(word, language, fetcher, signal, source) {
   const data = await readJson(fetcher, 'https://api.mymemory.translated.net/get',
-    [['q', word], ['langpair', 'ru|' + language]], signal);
+    [['q', word], ['langpair', source + '|' + language]], signal);
   const main = decodeEntities(data?.responseData?.translatedText);
   if (Number(data?.responseStatus) !== 200 || data.quotaFinished) return null;
   const values = [main, ...(Array.isArray(data.matches) ? data.matches.map(match => decodeEntities(match?.translation)) : [])];
   const echo = fingerprint(word);
   const transliterated = romanizationFingerprint(displayTranslation(word));
-  const cyrillicSource = /\p{Script=Cyrillic}/u.test(word);
-  const similarScript = ['uk', 'be', 'kk', 'sr', 'bg'].includes(language);
+  const cyrillicSource = cyrillicLanguages.has(source) && /\p{Script=Cyrillic}/u.test(word);
+  const similarScript = cyrillicLanguages.has(language);
   const valid = values.filter(value => {
     if (!value || language === 'grc' && !greek.test(value)) return false;
     if (!cyrillicSource) return true;
-    return (similarScript || fingerprint(value) !== echo) && romanizationFingerprint(value) !== transliterated;
+    return similarScript || fingerprint(value) !== echo && romanizationFingerprint(value) !== transliterated;
   });
   return valid.length ? result(language, 'mymemory', valid[0], { variants: valid.slice(1) }) : null;
 }
@@ -120,26 +133,28 @@ async function wiktionary(word, language, fetcher, signal) {
   return entries.length ? result(language, 'wiktionary', entries[0], { variants: entries.slice(1) }) : null;
 }
 
-export async function translateWord(word, language, engine, signal, fetcher = globalThis.fetch) {
+export async function translateWord(word, language, engine, signal, fetcher = globalThis.fetch, source = 'ru') {
   signal.throwIfAborted();
+  if (source === language) return result(language, 'local', word);
   const normalized = word.trim().toLocaleLowerCase('ru').normalize('NFC');
-  if (language === 'grc') {
+  if (language === 'grc' && source === 'ru') {
     const dictionary = localResult(normalized, language);
     if (dictionary) return dictionary;
   }
   const providers = language === 'grc'
-    ? [[wiktionary, 'grc'], [myMemory, 'grc'], [google, 'el']]
+    ? [...(source === 'ru' ? [[wiktionary, 'grc']] : []), [myMemory, 'grc'], [google, 'el']]
     : { auto: [[google, language], [myMemory, language]], google: [[google, language]], mymemory: [[myMemory, language]] }[engine];
   for (const [provider, target] of providers) {
+    if (provider === google && source === 'grc') continue;
     try {
-      const value = await provider(word, target, fetcher, signal);
+      const value = await provider(word, target, fetcher, signal, source);
       signal.throwIfAborted();
       if (value) return value;
     } catch {
       signal.throwIfAborted();
     }
   }
-  return engine === 'auto' ? localResult(normalized, language) : null;
+  return engine === 'auto' && source === 'ru' ? localResult(normalized, language) : null;
 }
 
 export function presentTranslation(value, ascii) {

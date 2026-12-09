@@ -3,7 +3,7 @@ import { escapeHtml, uid } from '../core/utils.js';
 import { LANGUAGES, PRESETS } from './translator-data.js';
 import { glossaryEntries, glossaryEntryKey, glossaryRecordId, groupGlossaryEntries } from './translator-glossary.js';
 import {
-  ENGINES, EXAMPLES, TRANSLATOR_BYTE_LIMIT, TRANSLATOR_HISTORY, TRANSLATOR_PREFERENCES,
+  ENGINES, TRANSLATOR_BYTE_LIMIT, TRANSLATOR_HISTORY, TRANSLATOR_PREFERENCES,
   fitsTranslationLimit, presentTranslation, translateWord, translationHistory, translationPreferences,
 } from './translator-model.js';
 
@@ -132,9 +132,11 @@ export class TranslatorPage {
         </div>
         <form class="translator-source" autocomplete="off">
           <div class="translator-source-row">
-            <label for="translator-query">Русский</label>
+            <button type="button" class="translator-language translator-source-language" data-translate="choose-source" aria-haspopup="dialog">
+              <span data-language-name></span>${icon('chevron-down')}
+            </button>
             <div class="translator-query-wrap">
-              <textarea class="form-control translator-field" id="translator-query" name="query" rows="1" placeholder="Слово или фраза" maxlength="500" spellcheck="false" enterkeyhint="go" aria-describedby="translator-status"></textarea>
+              <textarea class="form-control translator-field" id="translator-query" name="query" rows="1" placeholder="Слово или фраза" aria-label="Слово или фраза" dir="auto" maxlength="500" spellcheck="false" enterkeyhint="go" aria-describedby="translator-status"></textarea>
               ${action('speak-source', 'Озвучить исходный текст', 'volume-full')}
               ${action('clear', 'Очистить текст', 'x')}
             </div>
@@ -142,7 +144,6 @@ export class TranslatorPage {
           </div>
           <div class="translator-source-meta">
             <span class="translator-status" id="translator-status" role="status"></span>
-            <div class="translator-examples" data-translate-examples></div>
           </div>
         </form>
         <div class="translator-workbench">
@@ -164,7 +165,6 @@ export class TranslatorPage {
                     <div class="translator-card-actions">
                       ${action('save', 'Сохранить перевод', 'bookmark')}
                       ${action('retry', 'Повторить перевод', 'refresh')}
-                      ${action('speak', 'Озвучить перевод', 'volume-full')}
                       ${action('copy', 'Копировать перевод', 'copy-alt')}
                     </div>
                   </div>
@@ -176,6 +176,7 @@ export class TranslatorPage {
           <aside class="knowledge-result-group translator-glossary" aria-labelledby="translator-glossary-title">
             <header class="translator-glossary-header">
               <h2 id="translator-glossary-title">${icon('bookmark')} Сохранённые <span data-glossary-count aria-live="polite"></span></h2>
+              <button type="button" class="pill-btn" data-translate="export-saved" hidden>${icon('export')} В заметку</button>
             </header>
             <label class="bookmark-search translator-glossary-search" data-glossary-filter>
               ${icon('search')}
@@ -191,8 +192,6 @@ export class TranslatorPage {
       event.preventDefault();
       if (!this.composing) void this.run();
     });
-    const examples = this.host.querySelector('[data-translate-examples]');
-    for (const term of EXAMPLES) examples.append(this.termButton(term, 'example'));
     this.field.addEventListener('compositionstart', () => { this.composing = true; clearTimeout(this.timer); });
     this.field.addEventListener('compositionend', () => { this.composing = false; this.changeText(this.field.value); });
     this.field.addEventListener('input', () => { if (!this.composing) this.changeText(this.field.value); });
@@ -335,11 +334,11 @@ export class TranslatorPage {
 
   saved(entry) { return this.glossaryKeys.has(glossaryEntryKey(entry)); }
 
-  translationChoices({ value, word: source }) {
+  translationChoices({ value, word: source, sourceLanguage }) {
     const { main, native, variants } = presentTranslation(value, this.preferences.ascii);
     const variantSource = new Map(value.variants.map(raw => [presentTranslation({ text: raw, variants: [] }, this.preferences.ascii).main, raw]));
     return [{ text: main, native }, ...variants.map(text => ({ text, native: variantSource.get(text) !== text ? variantSource.get(text) : '' }))]
-      .map(item => ({ ...item, source, language: value.language }));
+      .map(item => ({ ...item, source, sourceLanguage, language: value.language }));
   }
 
   async saveChoice(choice, button) {
@@ -411,19 +410,20 @@ export class TranslatorPage {
     const groups = groupGlossaryEntries(this.glossary).reverse().map(group => ({
       ...group,
       translations: group.translations.filter(entry => words.every(word => searchLanguage([
-        group.source, entry.text, entry.native || '', this.labels.get(entry.language) || '', entry.language,
+        group.source, this.labels.get(group.sourceLanguage), entry.text, entry.native || '', this.labels.get(entry.language) || '', entry.language,
       ].join(' ')).includes(word))),
     })).filter(group => group.translations.length);
     count.textContent = this.glossary.length || '';
+    this.host.querySelector('[data-translate="export-saved"]').hidden = this.glossaryState !== 'ready' || !this.glossary.length;
     this.host.querySelector('[data-glossary-filter]').hidden = !this.glossary.length && !this.glossaryQuery;
     const notice = this.glossaryState === 'loading' ? t('Загрузка…')
       : this.glossaryState === 'locked' ? t('Сохранённые переводы защищены')
         : this.glossaryState === 'error' ? t('Не удалось открыть словарь')
           : this.glossary.length ? t('Совпадений нет') : t('Нажмите на закладку рядом с переводом, чтобы сохранить его.');
     const markup = groups.slice(0, this.glossaryLimit).map(group => `
-      <article class="bookmark-manager-row translator-glossary-group" data-surface-key="${escapeHtml(group.source)}">
+      <article class="bookmark-manager-row translator-glossary-group" data-surface-key="${escapeHtml(group.key)}">
         <h3>
-          <button type="button" class="bookmark-manager-main translator-glossary-source" data-translate="recall-saved" title="${escapeHtml(t('Перевести снова'))}"><span class="bookmark-row-icon"><i class="bx bxs-bookmark" aria-hidden="true"></i></span><span class="bookmark-row-copy"><strong dir="auto">${escapeHtml(group.source)}</strong></span></button>
+          <button type="button" class="bookmark-manager-main translator-glossary-source" data-translate="recall-saved" data-source-language="${group.sourceLanguage}" title="${escapeHtml(t('Перевести снова'))}"><span class="bookmark-row-icon"><i class="bx bxs-bookmark" aria-hidden="true"></i></span><span class="bookmark-row-copy"><strong dir="auto">${escapeHtml(group.source)}</strong>${group.sourceLanguage !== 'ru' ? `<small>${escapeHtml(this.labels.get(group.sourceLanguage))}</small>` : ''}</span></button>
         </h3>
         ${group.translations.map(entry => `<div class="translator-glossary-row" data-entry-id="${escapeHtml(entry.id)}" data-surface-key="${escapeHtml(entry.id)}">
           <div class="bookmark-row-copy"><strong dir="auto">${escapeHtml(entry.text)}</strong><small>${escapeHtml(this.labels.get(entry.language) || entry.language)}${entry.native ? ` · <bdi>${escapeHtml(entry.native)}</bdi>` : ''}</small></div>
@@ -437,6 +437,35 @@ export class TranslatorPage {
       : `<p class="utility-empty">${escapeHtml(notice)}</p>`);
   }
 
+  async exportGlossary() {
+    const app = this.app, world = app.state.lore, worldId = this.glossaryWorld;
+    if (world.locked || this.glossaryState !== 'ready' || (app.state.activeLoreId || 'world') !== worldId) return;
+    await this.writes;
+    const record = await app.db.get('settings', glossaryRecordId(worldId));
+    if (record?.locked || world !== app.state.lore || worldId !== this.glossaryWorld) return;
+    const groups = groupGlossaryEntries(glossaryEntries(record?.value)).reverse();
+    if (!groups.length) return;
+    const body = groups.map(group => {
+      const source = group.sourceLanguage === 'ru' ? group.source : `${group.source} (${this.labels.get(group.sourceLanguage)})`;
+      return group.translations.map(entry => {
+        const translated = entry.native ? `${entry.text} (${entry.native})` : entry.text;
+        return `${source} — ${translated} · ${this.labels.get(entry.language) || entry.language}`;
+      }).join('\n');
+    }).join('\n\n');
+    const id = uid('note');
+    app.upsertNote({ id, title: t('Сохранённые переводы'), body });
+    let saved;
+    try {
+      saved = await app.saveLore();
+    } finally {
+      if (!saved) world.notes = world.notes.filter(note => note.id !== id);
+    }
+    if (saved) {
+      app.knowledgeDividers.refresh('notes');
+      app.toast(t('Переводы сохранены в заметках.'));
+    }
+  }
+
   setHistory(history) {
     if (this.historyLocked || (this.app.state.settings.e2e && !this.app.state.sessionPassword)) return;
     this.historyVersion = (this.historyVersion || 0) + 1;
@@ -445,24 +474,23 @@ export class TranslatorPage {
     void this.save(TRANSLATOR_HISTORY, this.history);
   }
 
-  termButton(term, actionName) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'translator-term';
-    button.dataset.translate = actionName;
-    button.textContent = term;
-    return button;
-  }
-
   renderHistory() {
     if (!this.host) return;
     const list = this.host.querySelector('[data-history-list]');
     this.host.querySelector('[data-translate="clear-history"]').hidden = !this.history.length;
     if (this.history.length) {
-      list.replaceChildren(...this.history.map(term => {
-        const button = this.termButton(term, 'recall');
-        button.classList.add('floating-menu-item');
-        button.title = term;
+      list.replaceChildren(...this.history.map(({ text, sourceLanguage }) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'floating-menu-item';
+        button.dataset.translate = 'recall';
+        button.dataset.sourceLanguage = sourceLanguage;
+        const word = document.createElement('span'), language = document.createElement('small');
+        word.textContent = text;
+        word.dir = 'auto';
+        language.textContent = this.labels.get(sourceLanguage);
+        button.append(word, language);
+        button.title = text;
         return button;
       }));
     } else {
@@ -471,7 +499,13 @@ export class TranslatorPage {
   }
 
   refreshPreferences() {
-    const { engine, automatic, ascii, languages } = this.preferences;
+    const { engine, automatic, ascii, languages, sourceLanguage } = this.preferences;
+    const source = this.host.querySelector('[data-translate="choose-source"]');
+    const sourceName = this.labels.get(sourceLanguage);
+    source.querySelector('[data-language-name]').textContent = sourceName;
+    source.setAttribute('aria-label', `${t('Язык оригинала')} — ${sourceName}`);
+    source.title = source.getAttribute('aria-label');
+    this.field.lang = sourceLanguage;
     this.syncChoice('#translator-engine', engine);
     this.syncChoice('#translator-preset', Object.keys(PRESETS).find(id => PRESETS[id].every((code, index) => code === languages[index])) || '');
     for (const [selector, checked] of [['[data-automatic]', automatic], ['[data-ascii]', ascii]]) {
@@ -536,12 +570,13 @@ export class TranslatorPage {
   }
 
   chooseLanguage(index) {
-    const current = this.preferences.languages[index];
+    const source = index === undefined;
+    const current = source ? this.preferences.sourceLanguage : this.preferences.languages[index];
     const overlay = document.getElementById('form-overlay');
     this.app.presentFormModal(ui`
       <section class="form-modal utility-modal translator-language-dialog">
         <div class="modal-head-row">
-          <h2>Язык перевода</h2>
+          <h2>${t(source ? 'Язык оригинала' : 'Язык перевода')}</h2>
           <button type="button" class="btn-icon" data-close-language aria-label="Закрыть">${icon('x')}</button>
         </div>
         <div class="translator-language-search">
@@ -561,11 +596,14 @@ export class TranslatorPage {
       const markup = `<button type="button" class="utility-row" data-target-language="${code}" ${selected ? 'aria-current="true"' : ''}>
         ${icon('globe')}<div><strong>${label}</strong><small>${code}</small></div>${icon(selected ? 'check' : 'chevron-right')}
       </button>`;
-      return { searchable: searchLanguage(name + ' ' + code), markup };
+      return { name: searchLanguage(name), code, markup };
     });
     const render = () => {
-      const words = searchLanguage(field.value.trim()).split(/\s+/u);
-      list.innerHTML = entries.filter(entry => words.every(word => entry.searchable.includes(word))).map(entry => entry.markup).join('');
+      const query = searchLanguage(field.value.trim());
+      const words = query.split(/\s+/u);
+      const score = entry => entry.name === query || entry.code.toLowerCase() === query ? 2 : Number(entry.name.startsWith(query));
+      list.innerHTML = entries.filter(entry => words.every(word => `${entry.name} ${entry.code.toLowerCase()}`.includes(word)))
+        .sort((a, b) => score(b) - score(a)).map(entry => entry.markup).join('');
       empty.hidden = !!list.firstElementChild;
       list.scrollTop = 0;
     };
@@ -584,6 +622,10 @@ export class TranslatorPage {
       if (!code) return;
       this.app.closeOverlay(overlay);
       if (code === current) return;
+      if (source) {
+        this.setSourceLanguage(code);
+        return;
+      }
       this.preferences.languages[index] = code;
       this.slots[index] = null;
       this.savePreferences();
@@ -591,6 +633,15 @@ export class TranslatorPage {
     };
     render();
     field.focus({ preventScroll: true });
+  }
+
+  setSourceLanguage(code, translate = true) {
+    if (!LANGUAGES.has(code) || code === this.preferences.sourceLanguage) return;
+    this.preferences.sourceLanguage = code;
+    this.stopSpeaking();
+    this.resetSlots();
+    this.savePreferences();
+    if (translate) this.translateConfigured();
   }
 
   async click(event) {
@@ -651,23 +702,32 @@ export class TranslatorPage {
         this.glossaryLimit += 40;
         this.renderGlossary();
         break;
+      case 'export-saved':
+        await this.app.runSurfaceAction(button, t('Сохранение…'), () => this.exportGlossary())
+          .catch(error => this.app.toast(error.message || t('Не удалось сохранить изменения.')));
+        break;
+      case 'choose-source':
+        this.chooseLanguage();
+        break;
       case 'choose-language':
         this.chooseLanguage(index);
         break;
-      case 'example':
       case 'recall':
-      case 'recall-saved':
+      case 'recall-saved': {
         this.closeDisclosure(button.closest('details'));
+        const original = button.querySelector('strong, :scope > span')?.textContent ?? '';
+        this.setSourceLanguage(button.dataset.sourceLanguage, false);
         if (button.dataset.translate === 'recall-saved') {
           this.setGlossaryView(false);
           this.field.scrollIntoView({ block: 'nearest' });
           if (!this.app.isMobileLayout()) this.field.focus({ preventScroll: true });
         }
-        this.field.value = button.textContent;
-        this.changeText(button.textContent, false);
+        this.field.value = original;
+        this.changeText(original, false);
         if (button.dataset.translate === 'recall') this.host.querySelector('[data-translator-history] summary').focus();
         await this.run();
         break;
+      }
       case 'clear':
         this.field.value = '';
         this.changeText('');
@@ -681,10 +741,7 @@ export class TranslatorPage {
         await this.run([index], true);
         break;
       case 'speak-source':
-        this.speak(this.input.trim(), 'ru-RU');
-        break;
-      case 'speak':
-        if (value) this.speak(value.text, value.language);
+        this.speak(this.input.trim(), this.preferences.sourceLanguage === 'ru' ? 'ru-RU' : this.preferences.sourceLanguage);
         break;
       case 'copy':
         if (value) await this.copy(presentTranslation(value, this.preferences.ascii).main);
@@ -699,7 +756,7 @@ export class TranslatorPage {
           const { main, native, variants } = presentTranslation(value, this.preferences.ascii);
           return [this.labels.get(value.language) + ' — ' + main + (native ? ' (' + native + ')' : '') + (variants.length ? '\n  ' + variants.join(' · ') : '')];
         });
-        if (lines.length) await this.copy([t('Русский') + ' — ' + this.input.trim(), ...lines].join('\n'));
+        if (lines.length) await this.copy([this.labels.get(this.preferences.sourceLanguage) + ' — ' + this.input.trim(), ...lines].join('\n'));
         break;
       }
     }
@@ -798,7 +855,7 @@ export class TranslatorPage {
 
   activeSlot(index) {
     const slot = this.slots[index];
-    return slot?.word === this.input.trim() && !slot.pending && slot.value ? slot : null;
+    return slot?.word === this.input.trim() && slot.sourceLanguage === this.preferences.sourceLanguage && !slot.pending && slot.value ? slot : null;
   }
 
   async run(indices, refresh = false) {
@@ -807,8 +864,8 @@ export class TranslatorPage {
     if (!word || !fitsTranslationLimit(word)) return;
     await Promise.all([this.loading, this.historyReady]);
     if (word !== this.input.trim() || !this.visible || this.app.resettingData || this.app.importingProject) return;
-    const { engine, languages } = this.preferences;
-    const signature = JSON.stringify([word, engine, languages]);
+    const { engine, languages, sourceLanguage } = this.preferences;
+    const signature = JSON.stringify([word, sourceLanguage, engine, languages]);
     if (this.batch?.signature === signature && !refresh) return;
     const requested = new Set(this.submittedWord === word && indices ? indices : this.slots.keys());
     this.slots.forEach((slot, index) => { if (slot?.pending) requested.add(index); });
@@ -816,7 +873,7 @@ export class TranslatorPage {
     const controller = new AbortController();
     const batch = this.batch = { signature, controller };
     this.submittedWord = word;
-    if (this.history[0] !== word) this.setHistory([word, ...this.history]);
+    if (this.history[0]?.text !== word || this.history[0]?.sourceLanguage !== sourceLanguage) this.setHistory([{ text: word, sourceLanguage }, ...this.history]);
     const jobs = new Map();
     for (const index of requested) {
       const language = languages[index];
@@ -829,10 +886,10 @@ export class TranslatorPage {
     const work = async () => {
       for (const [language, slots] of queue) {
         if (controller.signal.aborted) return;
-        const key = JSON.stringify([word, engine, language]);
+        const key = JSON.stringify([word, sourceLanguage, engine, language]);
         const cached = this.cache.get(key);
         let value = !refresh && cached?.expires > Date.now() ? cached.value : null;
-        try { value ||= await translateWord(word, language, engine, controller.signal); }
+        try { value ||= await translateWord(word, language, engine, controller.signal, undefined, sourceLanguage); }
         catch { if (controller.signal.aborted) return; }
         if (controller.signal.aborted) return;
         if (value && value.provider !== 'local') {
@@ -841,7 +898,7 @@ export class TranslatorPage {
           if (this.cache.size > 120) this.cache.delete(this.cache.keys().next().value);
         }
         for (const index of slots) {
-          this.slots[index] = value ? { word, value } : { word, failed: true };
+          this.slots[index] = value ? { word, sourceLanguage, value } : { word, sourceLanguage, failed: true };
           this.resultChanges.add(index);
         }
         this.scheduleResults();
@@ -921,7 +978,6 @@ export class TranslatorPage {
     this.host.querySelector('[data-translate="speak-source"]').hidden = !hasText || !window.speechSynthesis;
     this.host.querySelector('[data-translate="clear"]').hidden = !this.input;
     this.host.querySelector('[data-translate="copy-all"]').disabled = !ready;
-    this.host.querySelector('[data-translate-examples]').hidden = hasText;
     const label = tooLong ? msg`Лимит — ${TRANSLATOR_BYTE_LIMIT} байт`
       : pending ? t('Переводим…')
         : draft && !this.preferences.automatic ? t('Нажмите «Перевести», чтобы обновить результаты.')
@@ -943,11 +999,9 @@ export class TranslatorPage {
     card.classList.toggle('translator-card-preview', !!value && !active);
     card.setAttribute('aria-busy', String(!!slot?.pending));
     card.querySelector('[data-translate="retry"]').hidden = !failed && !(active && (value.provider === 'local' || (value.language === 'el' && this.preferences.languages[index] === 'grc')));
-    for (const actionName of ['copy', 'speak']) {
-      const button = card.querySelector('[data-translate="' + actionName + '"]');
-      button.hidden = !value || actionName === 'speak' && !window.speechSynthesis;
-      button.setAttribute('aria-disabled', String(!active));
-    }
+    const copyButton = card.querySelector('[data-translate="copy"]');
+    copyButton.hidden = !value;
+    copyButton.setAttribute('aria-disabled', String(!active));
     if (!value) {
       this.app.updateSurfaceHTML(content, failed ? escapeHtml(t('Нет перевода')) : '—', { animate: false });
       provider.hidden = true;

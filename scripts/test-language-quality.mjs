@@ -48,6 +48,25 @@ async function quality(item, mode, gate) {
 }
 try {
   globalThis.fetch = () => { throw new Error('Offline language checking must not use a remote service'); };
+  await record('Russian fiction: inversion, coordinated gerunds and dialogue attributions', 'manuscript-grammar', async () => {
+    for (const text of [
+      'Его взгляд встретила знакомая картина.',
+      'В лицо ему ударил резкий ветер.',
+      'Она ушла, быстро собрав вещи и закрыв дверь.',
+      'Он произнёс это, глядя в окна.',
+      'Подобные зверям, они вышли из тумана.',
+      'Он лишился средства быстрого поиска дороги.',
+      '— Вы слышите... — со страхом в голосе проговорил проводник.',
+    ]) {
+      const { issues } = await engine(text, 'ru');
+      assert.equal(issues.length, 0, JSON.stringify({ text, issues }));
+    }
+    for (const [text, gold] of [
+      ['Я увидел как поезд остановился.', 'Я увидел, как поезд остановился.'],
+      ['Она заметил движение.', 'Она заметила движение.'],
+      ['Собрав вещи он закрыл дверь.', 'Собрав вещи, он закрыл дверь.'],
+    ]) assert.ok(anyCorrectionPlan((await engine(text, 'ru')).issues, text, [gold]), text);
+  });
   for (const item of [...LANGUAGE_QUALITY_CASES, ...LANGUAGE_QUALITY_CONTROLS]) await quality(item, 'local', 'frozen-600');
   console.log(`Frozen offline: ${results.filter(item => item.passed).length}/${results.length}`);
   for (const item of LANGUAGE_QUALITY_HOLDOUT) await quality(item, 'local', 'unseen-vocabulary');

@@ -120,6 +120,28 @@ class CanvasManuscript {
     this.ranges = [];
     this.onScroll = () => this.schedule();
     this.scroll?.addEventListener('scroll', this.onScroll, { passive: true });
+    this.onPress = event => {
+      if (event.button !== 0 || !event.isPrimary) return;
+      this.selectionPointer = event.pointerId;
+      this.clear();
+    };
+    this.onRelease = event => {
+      if (this.selectionPointer !== event.pointerId) return;
+      this.selectionPointer = null;
+      this.schedule();
+    };
+    this.onSelection = () => {
+      if (!view.hasFocus() || this.selectionPointer != null) return;
+      const selection = this.document.getSelection();
+      if (selection?.isCollapsed && this.canvas.hidden) this.schedule();
+      else if (selection && !selection.isCollapsed && view.dom.contains(selection.anchorNode) && !this.canvas.hidden) this.clear();
+    };
+    this.onBlur = () => { this.selectionPointer = null; };
+    view.dom.addEventListener('pointerdown', this.onPress, { capture: true, passive: true });
+    this.document.addEventListener('pointerup', this.onRelease, { capture: true, passive: true });
+    this.document.addEventListener('pointercancel', this.onRelease, { capture: true, passive: true });
+    this.document.addEventListener('selectionchange', this.onSelection);
+    this.window.addEventListener('blur', this.onBlur);
     this.onLoss = () => this.clear();
     this.onRestore = () => this.schedule();
     this.canvas.addEventListener('contextlost', this.onLoss);
@@ -163,10 +185,12 @@ class CanvasManuscript {
   paint() {
     const { context, canvas, pageShell, document, view, scroll, window } = this;
     const kernel = writingLayout();
+    const selection = document.getSelection();
     this.coveredByTextOverlays = this.hasTextOverlays();
     if (!kernel || !context || context.isContextLost?.() || !scroll || !pageShell.isConnected
       || view.isDestroyed || view.composing || document.fonts?.status === 'loading'
-      || (view.hasFocus() && !view.state.selection.empty)
+      || this.selectionPointer != null
+      || (view.hasFocus() && (!view.state.selection.empty || selection && !selection.isCollapsed && view.dom.contains(selection.anchorNode)))
       || this.coveredByTextOverlays || view.dom.closest('.sentence-focus-on, .lens-dialogues, .lens-descriptions')
       || document.body.classList.contains('resizing-workspace')
       || window.matchMedia('(forced-colors: active), print').matches) {
@@ -256,6 +280,11 @@ class CanvasManuscript {
     this.clear();
     visualFrames.cancel(this.frame);
     this.scroll?.removeEventListener('scroll', this.onScroll);
+    this.view.dom.removeEventListener('pointerdown', this.onPress, true);
+    this.document.removeEventListener('pointerup', this.onRelease, true);
+    this.document.removeEventListener('pointercancel', this.onRelease, true);
+    this.document.removeEventListener('selectionchange', this.onSelection);
+    this.window.removeEventListener('blur', this.onBlur);
     this.canvas.remove();
   }
 }

@@ -4444,6 +4444,22 @@ export const messages = {
     "Картку вже видалено. Закрийте форму й оновіть список.",
     "This card has been deleted. Close the form and refresh the list."
   ],
+  "Заменить имя персонажа в текстах?": [
+    "Замінити ім’я персонажа в текстах?",
+    "Replace the character’s name in your writing?"
+  ],
+  "Да, заменить в текстах": [
+    "Так, замінити в текстах",
+    "Yes, replace in writing"
+  ],
+  "Нет, только в карточке": [
+    "Ні, лише в картці",
+    "No, update the card only"
+  ],
+  "Имя персонажа изменено в карточке.": [
+    "Ім’я персонажа змінено в картці.",
+    "Character name updated on the card."
+  ],
   "Имя персонажа изменено во всех текстах.": [
     "Ім’я персонажа змінено в усіх текстах.",
     "Character name updated throughout all text."

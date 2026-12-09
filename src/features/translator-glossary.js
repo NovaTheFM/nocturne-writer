@@ -1,10 +1,14 @@
+import { LANGUAGES } from './translator-data.js';
+
 const PREFIX = 'translation-glossary:';
 
 export const glossaryRecordId = worldId => PREFIX + worldId;
 export const glossaryWorldId = id => typeof id === 'string' && id.startsWith(PREFIX) ? id.slice(PREFIX.length) : '';
 const wordKey = word => word.trim().normalize('NFC').replace(/\s+/gu, ' ').toLocaleLowerCase('ru');
-export const glossaryEntryKey = ({ source, language, text, native }) =>
-  JSON.stringify([wordKey(source), language, wordKey(native || text)]);
+const sourceLanguageOf = entry => LANGUAGES.has(entry.sourceLanguage) ? entry.sourceLanguage : 'ru';
+const sourceKey = entry => JSON.stringify([sourceLanguageOf(entry), wordKey(entry.source)]);
+export const glossaryEntryKey = ({ language, text, native, ...entry }) =>
+  JSON.stringify([sourceKey(entry), language, wordKey(native || text)]);
 
 export function glossaryEntries(value) {
   if (!Array.isArray(value)) return [];
@@ -22,8 +26,8 @@ export function glossaryEntries(value) {
 export function groupGlossaryEntries(entries) {
   const groups = new Map();
   for (const entry of entries) {
-    const key = wordKey(entry.source);
-    if (!groups.has(key)) groups.set(key, { source: entry.source, translations: [] });
+    const key = sourceKey(entry);
+    if (!groups.has(key)) groups.set(key, { key, source: entry.source, sourceLanguage: sourceLanguageOf(entry), translations: [] });
     groups.get(key).translations.push(entry);
   }
   return [...groups.values()];

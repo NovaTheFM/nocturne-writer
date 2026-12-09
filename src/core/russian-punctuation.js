@@ -3,6 +3,8 @@ import { INFINITIVE_GOVERNORS } from './language-data/russian-infinitive-frames.
 const personalSubjects = new Set(['я', 'ты', 'он', 'она', 'оно', 'мы', 'вы', 'они']);
 const clauseConjunctions = new Set(['чтобы', 'хотя', 'поскольку', 'когда', 'если', 'пока']);
 const interrogativeAdverbs = new Set(['почему', 'зачем']);
+const speechPredicates = new Set(['говорить', 'сказать', 'спросить', 'ответить', 'проговорить', 'произнести', 'вымолвить', 'прошептать', 'воскликнуть', 'выкрикнуть', 'подумать', 'пробормотать']);
+const perceptionPredicates = new Set(['видеть', 'увидеть', 'слышать', 'услышать', 'чувствовать', 'почувствовать', 'замечать', 'заметить', 'вспомнить', 'помнить', 'понимать', 'понять']);
 const commaMessage = 'В этой конструкции нужна запятая.';
 
 export function russianContextPunctuation(text, tokens, data) {
@@ -69,7 +71,10 @@ export function russianContextPunctuation(text, tokens, data) {
         const chain = tokens.slice(start, end);
         const names = chain.every(token => noun(token).some(item => /:(?:Name|Patr|Fam)(?::|$)/u.test(item.tag)));
         const headFollows = analyses === adjective && gap(tokens[end - 1], tokens[end]) && noun(tokens[end]).length;
-        if (!names && !headFollows) for (let index = start + 1; index < end; index++) markBetween(tokens[index - 1], tokens[index], ruleId);
+        const nestedNouns = analyses === noun && shared.size === 1 && shared.has('R') && chain.some((token, index) =>
+          gap(token, chain[index + 1]) && adjective(token).some(item => item.case === 'R'
+            && noun(chain[index + 1]).some(head => head.case === 'R' && head.number === item.number && (head.number === 'p' || head.gender === item.gender))));
+        if (!names && !headFollows && !nestedNouns) for (let index = start + 1; index < end; index++) markBetween(tokens[index - 1], tokens[index], ruleId);
       }
       start = end - 1;
     }
@@ -89,7 +94,7 @@ export function russianContextPunctuation(text, tokens, data) {
 
   let first = 0;
   for (let end = 1; end <= tokens.length; end++) {
-    if (end < tokens.length && !/[.!?;:\n]/u.test(text.slice(tokens[end - 1].end, tokens[end].start))) continue;
+    if (end < tokens.length && !/[.!?;:\r\n]/u.test(text.slice(tokens[end - 1].end, tokens[end].start))) continue;
     const sentence = tokens.slice(first, end);
     if (sentence.length === 3) {
       const [left, modal, right] = sentence;
@@ -132,6 +137,8 @@ export function russianContextPunctuation(text, tokens, data) {
       if (token.word === 'что' && precedingPredicate && clausePredicate(following)
         && !['угодно', 'попало', 'либо', 'нибудь'].includes(next?.word)
         && !['потому', 'оттого', 'так', 'более'].includes(previous.word)) comma(previous.end, 'finite-complement-comma');
+      if (token.word === 'как' && following.some(finite)
+        && previous.analyses.some(item => item.pos === 'verb' && perceptionPredicates.has(item.lemma))) comma(previous.end, 'indirect-question-comma');
       if (token.word === 'особенно' && noun(previous).length && next && noun(next).length) comma(previous.end, 'attached-detail-comma');
     }
     for (let index = first; index < end; index++) {
@@ -175,9 +182,18 @@ export function russianContextPunctuation(text, tokens, data) {
       for (let index = 0; index < separators.length; index++) {
         const separator = separators[index], dash = origin + separator.index + separator[0].indexOf(separator[1]);
         const authorStart = origin + separator.index + separator[0].length;
-        const author = tokenAt(authorStart);
-        if (!author || !finite(author)) continue;
         const authorIndex = tokenIndexAt(authorStart);
+        const author = tokens[authorIndex];
+        if (!author || author.start !== authorStart) continue;
+        const paragraphEnd = origin + body.length;
+        const followingDash = separators[index + 1];
+        const end = followingDash ? origin + followingDash.index : paragraphEnd;
+        const authorWords = tokens.slice(authorIndex, authorIndex + 8).filter(item => item.start < end);
+        const speech = authorWords.findIndex((item, position) =>
+          (position === 0 || authorWords.slice(0, position).every((word, i) => gap(word, authorWords[i + 1])))
+          && item.analyses.some(reading => reading.pos === 'verb' && speechPredicates.has(reading.lemma))
+          && authorWords.slice(0, position + 1).some(finite));
+        if (!finite(author) && speech < 0) continue;
         let speakerIndex = authorIndex + 1;
         while (speakerIndex < authorIndex + 4 && gap(tokens[speakerIndex - 1], tokens[speakerIndex])
           && tokens[speakerIndex].analyses.some(item => /^(?:ADV|PARTICLE)$/u.test(item.tag))) speakerIndex++;
@@ -185,7 +201,7 @@ export function russianContextPunctuation(text, tokens, data) {
         const speakerSubject = personalSubjects.has(speaker?.word) || noun(speaker).some(item => item.case === 'Nom' && /:(?:Anim|Name|Patr|Fam):/u.test(item.tag));
         const utterance = tokens.slice(tokenIndexAt(origin), tokenIndexAt(origin + separator.index));
         const completeSpeech = utterance.some(item => predicate(item) || imperative(item) || personalSubjects.has(item.word) || noun(item).length || /^(?:INTJ|PARTICLE)$/u.test(item.analyses[0]?.tag || ''));
-        if (!speakerSubject || !gap(tokens[speakerIndex - 1], speaker) || !completeSpeech) continue;
+        if ((!speakerSubject || !gap(tokens[speakerIndex - 1], speaker)) && speech < 0 || !completeSpeech) continue;
         if (opening?.[1] === '-') {
           const offset = origin + opening[0].indexOf('-');
           add(offset, offset + 1, '—', 'dialogue-dash', 'punctuation', 'Реплика начинается с тире.');
@@ -197,7 +213,9 @@ export function russianContextPunctuation(text, tokens, data) {
         while (finish > origin && /[\t ]/u.test(text[finish - 1])) finish--;
         const punctuation = text[finish - 1];
         const quoted = /[»”]/u.test(punctuation), inside = quoted ? text[finish - 2] : punctuation;
-        if (!/[,!?…]/u.test(inside)) {
+        const speechEnd = text.slice(origin, finish).replace(/[»”]$/u, '');
+        const completeSentence = /[!?…]$|\.{3}$/u.test(speechEnd);
+        if (!/[,!?…]/u.test(inside) && !completeSentence) {
           if (inside === '.' && interrogativeAdverbs.has(utterance[0]?.word)) add(finish - (quoted ? 2 : 1), finish - (quoted ? 1 : 0), '?', 'direct-question-mark');
           else if (inside === '.' && !quoted) add(finish - 1, finish, ',', 'dialogue-author-comma');
           else comma(finish, 'dialogue-author-comma');
@@ -214,7 +232,11 @@ export function russianContextPunctuation(text, tokens, data) {
             if (word.raw[0] === word.raw[0].toLowerCase()) comma(authorEnd, 'dialogue-continuation-comma');
             else add(authorEnd, authorEnd, '.', 'dialogue-continuation-period');
           }
-          if (!allCaps && word && terminal === ',' && word.raw[0] !== word.raw[0].toLowerCase() && !data.properForms.has(word.word)) add(word.start, word.end, word.raw.toLowerCase(), 'dialogue-continuation-case', 'capitalization', 'Продолжение одного предложения после слов автора начинается со строчной буквы.');
+          if (!allCaps && word && terminal === ',' && word.raw[0] !== word.raw[0].toLowerCase() && !data.properForms.has(word.word)) {
+            if (completeSentence) add(authorEnd - 1, authorEnd, '.', 'dialogue-continuation-period');
+            else if (!clauseConjunctions.has(word.word) && !interrogativeAdverbs.has(word.word) && word.word !== 'как')
+              add(word.start, word.end, word.raw.toLowerCase(), 'dialogue-continuation-case', 'capitalization', 'Продолжение одного предложения после слов автора начинается со строчной буквы.');
+          }
           if (continuation[1] === '-') {
             const offset = origin + continuation.index + continuation[0].indexOf('-');
             add(offset, offset + 1, '—', 'dialogue-dash', 'punctuation', 'После слов автора ставится тире.');

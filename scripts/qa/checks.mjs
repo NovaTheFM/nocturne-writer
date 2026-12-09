@@ -24,6 +24,7 @@ export const PROJECT_CHECKS = [
   check('knowledge-workspace-unit', ['--test', 'scripts/test-knowledge-workspace-unit.mjs'], ['database', 'lore', 'security', 'navigation'], { modes: ['smoke', 'full'] }),
   check('knowledge-workspace-navigation', ['scripts/test-knowledge-workspace-navigation.mjs'], ['database', 'navigation', 'keyboard', 'accessibility', 'motion', 'responsive', 'visual'], { ownScenarioReport: 'results.json', modes: ['smoke', 'full'] }),
   check('knowledge-dividers', ['scripts/test-knowledge-dividers.mjs'], ['database', 'lore', 'navigation', 'responsive'], { platforms: ['desktop'], ownScenarioReport: 'results.json', modes: ['smoke', 'full'] }),
+  check('theme-colors', ['scripts/test-theme-colors.mjs'], ['settings', 'visual'], { platforms: ['desktop'], ownScenarioReport: 'results.json', modes: ['smoke', 'full'] }),
   check('backup-comparison', ['--test', 'scripts/test-backup-comparison.mjs'], ['backups', 'import', 'bookmarks', 'database']),
   check('review-improvements', ['--import', './scripts/qa/observe-playwright.mjs', 'scripts/test-review-improvements.mjs'], ['history', 'bookmarks', 'writing', 'lore', 'backups', 'import', 'motion', 'responsive', 'localization'], { ownScenarioReport: 'results.json', timeout: 300_000 }),
   check('luna-docking', ['scripts/test-luna-docking.mjs'], ['motion', 'visual', 'responsive', 'navigation'], { ports: [5361], ownScenarioReport: 'results.json', timeout: 300_000, modes: ['smoke', 'full'] }),
@@ -79,6 +80,7 @@ export const PROJECT_CHECKS = [
   check('review-mode-ui', ['--import', './scripts/qa/observe-playwright.mjs', 'scripts/test-review-mode-ui.mjs'], ['writing', 'review', 'motion', 'responsive', 'accessibility'], { ownScenarioReport: 'results.json' }),
   check('knowledge-search', ['--import', './scripts/qa/observe-playwright.mjs', 'scripts/test-knowledge-search.mjs'], ['lore', 'search', 'notes', 'responsive', 'keyboard', 'accessibility'], { ownScenarioReport: 'results.json', timeout: 180_000 }),
   check('character-rename', ['--import', './scripts/qa/observe-playwright.mjs', 'scripts/test-character-rename.mjs'], ['lore', 'writing', 'notes', 'database', 'security', 'responsive', 'keyboard', 'touch', 'accessibility', 'motion'], { ownScenarioReport: 'results.json', timeout: 240_000 }),
+  check('character-rename-card-only', ['scripts/test-character-rename.mjs', '--card-only'], ['lore', 'writing', 'notes', 'database'], { ownScenarioReport: 'results.json', modes: [] }),
   check('name-inflections', ['--test', '--experimental-test-coverage', '--test-coverage-include=src/core/name-inflections.js', 'scripts/test-name-inflections.mjs'], ['lore', 'writing', 'search', 'ai', 'dictionary']),
 ];
 

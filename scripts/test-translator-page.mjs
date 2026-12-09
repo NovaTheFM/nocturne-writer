@@ -47,7 +47,8 @@ async function prepare(page) {
     const target = new URL(route.request().url());
     const word = target.searchParams.get('q') || target.searchParams.get('page');
     const language = target.searchParams.get('tl') || target.searchParams.get('langpair')?.split('|')[1];
-    requests.push({ word, language, host: target.host });
+    const source = target.searchParams.get('sl') || target.searchParams.get('langpair')?.split('|')[0];
+    requests.push({ word, source, language, host: target.host });
     if (word === 'задержка') await delay(1500);
     if (word === 'пауза') await delay(480);
     const headers = { 'access-control-allow-origin': '*' };
@@ -222,12 +223,19 @@ async function desktop(page) {
   assert.equal(await card(5).locator('.translator-word').textContent(), 'Yuèliàng');
   assert.equal(requests.filter(item => item.word === 'луна').length, 10);
   await options.click();
-  await card(5).locator('[data-translate="speak"]').click();
-  assert.deepEqual(await page.evaluate(() => window.__spokenTranslations), [{ text: '月亮', lang: 'zh-CN' }]);
+  assert.equal(await host.locator('[data-translate="speak"], [data-translate-examples]').count(), 0);
+  await host.locator('[data-translate="speak-source"]').click();
+  assert.deepEqual(await page.evaluate(() => window.__spokenTranslations), [{ text: 'луна', lang: 'ru-RU' }]);
   await card(5).locator('.translator-native').click();
   assert.equal(await page.evaluate(() => window.__copiedTranslation), '月亮');
   await host.locator('[data-translate="copy-all"]').click();
   assert.match(await page.evaluate(() => window.__copiedTranslation), /Русский — луна[\s\S]*Английский — moon[\s\S]*Yuèliàng \(月亮\)/);
+  await glossary.locator('[data-glossary-search]').fill('satellite');
+  await glossary.locator('[data-translate="export-saved"]').click();
+  await page.waitForFunction(async () => (await window.nocturneApp.db.get('lore', 'world')).notes.some(note => note.title === 'Сохранённые переводы'));
+  const savedNote = await page.evaluate(async () => (await window.nocturneApp.db.get('lore', 'world')).notes.find(note => note.title === 'Сохранённые переводы'));
+  assert.match(savedNote.body, /луна — moon[\s\S]*луна — satellite[\s\S]*луна — Mond/);
+  await glossary.locator('[data-glossary-search]').clear();
 
   await host.locator('[data-action="close-kb"]').click();
   await page.locator('#kb-modal.active').waitFor({ state: 'detached' });
@@ -265,6 +273,21 @@ async function desktop(page) {
   await query.press('Enter');
   await page.waitForFunction(() => document.querySelectorAll('.translator-card[data-state="ready"]').length === 10);
   assert.equal(requests.filter(item => item.word === 'дубликаты' && item.language === 'en').length, 1);
+  await host.locator('[data-translate="choose-source"]').click();
+  await languageSearch.fill('немецкий');
+  await languageSearch.press('Enter');
+  await query.fill('Geschenk');
+  await query.press('Enter');
+  await page.waitForFunction(() => window.nocturneApp.translator.slots.every(slot => slot?.word === 'Geschenk' && slot.value));
+  assert.ok(requests.some(item => item.word === 'Geschenk' && item.source === 'de'));
+  assert.ok(!requests.some(item => item.word === 'Geschenk' && item.source !== 'de'));
+  await page.evaluate(() => window.nocturneApp.translator.writes);
+  await page.reload();
+  await openDesktopTranslator(page);
+  await page.waitForFunction(() => document.querySelector('#translator-query')?.lang === 'de');
+  await host.locator('[data-translate="choose-source"]').click();
+  await languageSearch.fill('русский');
+  await languageSearch.press('Enter');
   await query.fill('я'.repeat(251));
   assert.equal(await query.getAttribute('aria-invalid'), 'true');
   assert.ok(!requests.some(item => item.word.startsWith('яяя')));
@@ -297,7 +320,7 @@ async function desktop(page) {
   await glossary.locator('.translator-glossary-row').first().waitFor();
   assert.deepEqual(await glossary.locator('.translator-glossary-row strong').allTextContents(), ['moon', 'Mond']);
   await history.click();
-  await host.getByRole('button', { name: 'дубликаты', exact: true }).click();
+  await host.getByRole('button', { name: 'дубликаты Русский', exact: true }).click();
   await page.waitForFunction(() => document.querySelectorAll('.translator-card[data-state="ready"]').length === 10);
   assert.equal(await query.inputValue(), 'дубликаты');
 
@@ -308,7 +331,7 @@ async function desktop(page) {
   });
   await query.fill('защищённый пример');
   await query.press('Enter');
-  await page.waitForFunction(() => window.nocturneApp.translator.history[0] === 'защищённый пример');
+  await page.waitForFunction(() => window.nocturneApp.translator.history[0]?.text === 'защищённый пример');
   const record = await page.evaluate(async () => {
     const app = window.nocturneApp;
     await app.translator.writes;
@@ -342,7 +365,8 @@ async function mobile(page) {
   assert.ok(await host.locator('.translator-header').isVisible());
   assert.ok(await host.evaluate(element => element.scrollWidth <= element.clientWidth));
   assert.equal(await host.locator('.translator-grid').evaluate(element => getComputedStyle(element).gridTemplateColumns.split(' ').length), 1);
-  await host.getByRole('button', { name: 'солнце', exact: true }).click();
+  await query.fill('солнце');
+  await query.press('Enter');
   await page.waitForFunction(() => document.querySelectorAll('.translator-card[data-state="ready"]').length === 10);
   assert.equal(await card(4).locator('.translator-native').textContent(), 'ἥλιος');
   assert.equal(await card(8).locator('.translator-provider').textContent(), 'Словарь Nocturne');

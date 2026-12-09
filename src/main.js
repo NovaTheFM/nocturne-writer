@@ -6124,14 +6124,14 @@ class NocturneWriter {
     layer.__selectionFade.finished.then(clear);
   }
 
-  updateNocturneSelectionPool(layer, merged, custom) {
+  updateNocturneSelectionPool(layer, merged, custom, canvas = false) {
     const entering = !layer.classList.contains('active') || layer.__selectionHiding;
     layer.__selectionGeneration = (layer.__selectionGeneration || 0) + 1;
     layer.__selectionHiding = false;
     layer.classList.add('active');
     if (!layer._rectPool) layer._rectPool = [];
     if (entering) layer.__selectionFade = this.runMotion(layer, [{ opacity: 0 }, { opacity: 1 }], { channel: 'selection-layer', duration: 100 });
-    const immediate = this.shouldReduceSurfaceMotion() || document.body.classList.contains('is-scrolling');
+    const immediate = canvas || this.shouldReduceSurfaceMotion() || document.body.classList.contains('is-scrolling');
     layer.classList.toggle('no-transition', immediate);
     const used = new Set();
     for (const r of merged) {
@@ -6254,7 +6254,9 @@ class NocturneWriter {
       return;
     }
 
-    const serialized = `${custom}:${rects.map(r => `${r.left},${r.top},${r.width},${r.height}`).join(';')}`;
+    const canvas = this.state.settings.experimentalRustWritingEngine && this.state.settings.experimentalCanvasManuscript
+      && !!this.nocturneEditor.getByElement(editable);
+    const serialized = `${custom}:${canvas}:${rects.map(r => `${r.left},${r.top},${r.width},${r.height}`).join(';')}`;
     if (this._lastSerializedRects === serialized) {
       return;
     }
@@ -6273,7 +6275,7 @@ class NocturneWriter {
       }
     });
 
-    this.updateNocturneSelectionPool(layer, merged, custom);
+    this.updateNocturneSelectionPool(layer, merged, custom, canvas);
   }
 
   setCurrentBlockAlign(align) {
@@ -9029,8 +9031,6 @@ class NocturneWriter {
       'new-kb-divider': () => this.knowledgeDividers.edit(event.target.closest('[data-divider-tab]')?.dataset.dividerTab),
       'edit-kb-divider': () => { const row = event.target.closest('[data-kb-divider-id]'); if (row) this.knowledgeDividers.edit(row.dataset.dividerTab, row.dataset.kbDividerId); },
       'delete-kb-divider': () => { const row = event.target.closest('[data-kb-divider-id]'); if (row) return this.knowledgeDividers.remove(row.dataset.dividerTab, row.dataset.kbDividerId); },
-      'kb-divider-up': () => this.knowledgeDividers.moveFrom(event.target, -1),
-      'kb-divider-down': () => this.knowledgeDividers.moveFrom(event.target, 1),
       'accept-ai': () => this.acceptSuggestion(),
       'reject-ai': () => this.rejectSuggestion(),
       'clean-note': () => {
@@ -18105,7 +18105,6 @@ class NocturneWriter {
       }
       if (grid.dataset.kbDividerView) {
         const rows = this.knowledgeDividers.domRows(grid.dataset.dndZone, grid);
-        this.knowledgeDividers.updateMoveButtons(rows, isSearching);
         const visible = isSearching ? visibleKnowledgeRows(rows, row => row.divider ? row.divider.text.toLowerCase().includes(q) : matchedCards.has(row.element)) : null;
         for (const row of rows) {
           if (!row.divider) continue;
@@ -19168,6 +19167,10 @@ class NocturneWriter {
         };
 
         const divider = isDivider(event.item);
+        if (divider) {
+          event.item.__kbDividerLift = {};
+          event.item.classList.toggle('kb-divider-lines-held', !this.shouldReduceSurfaceMotion());
+        }
         this.kbDragState = divider ? null : {
           id: event.item.dataset.loreId,
           type: zoneType,
@@ -19192,11 +19195,18 @@ class NocturneWriter {
         this.updateTimelineConnectors(event.from);
         this.updateTimelineConnectors(event.to);
         this.kbSuppressClickUntil = Date.now() + 260;
+        if (dividerGrid || zoneType === 'workspaces') this.knowledgeWorkspace.consumeDragClick();
         
         // Trigger FLIP landing animation
         const landing = event.item && this.lastDragMousePos && this.dragClickOffset
           ? this.animateKbSortableDrop(event.item, this.lastDragMousePos, this.dragClickOffset)
           : Promise.resolve();
+        const lift = event.item.__kbDividerLift;
+        if (lift) landing.then(() => {
+          if (event.item.__kbDividerLift !== lift) return;
+          event.item.__kbDividerLift = null;
+          event.item.classList.remove('kb-divider-lines-held');
+        });
 
         if (timelineDrop) landing.finally(() => {
           if (dropGeneration === this.kbEntranceGeneration && this.isSurfaceVisible(event.to)) this.animateTimelineConnectors(event.to);
@@ -19207,7 +19217,6 @@ class NocturneWriter {
         if (event.oldIndex !== index) {
           await this.persistKbDomOrder(zoneType, event.from);
         }
-        if (zoneType === 'workspaces') this.knowledgeWorkspace.consumeDragClick();
         this.kbDragState = null;
       },
     });
@@ -19221,9 +19230,16 @@ class NocturneWriter {
     const hit = document.elementFromPoint(clientX, clientY);
     const rowSelector = ':is([data-kb-divider-id], [data-lore-id])';
     let target = hit?.closest(`[data-kb-divider-view] > ${rowSelector}`);
-    if (hit === zone) {
+    const draggedDivider = dragged.hasAttribute('data-kb-divider-id');
+    const bounds = zone.getBoundingClientRect();
+    const withinRowWidth = clientX >= bounds.left && clientX <= bounds.right;
+    const scrollArea = zone.closest('.kb-main, .workspace-pane-body, .mobile-kb-content');
+    const onGrid = zone.contains(hit) || hit && (hit === zone.parentElement || hit === scrollArea) && clientY >= bounds.top - 28;
+    if (draggedDivider && withinRowWidth && onGrid && target !== dragged) {
+      target = null;
       let distance = Infinity;
       for (const row of zone.querySelectorAll(`:scope > ${rowSelector}:not(.hidden, .note-card-completed)`)) {
+        if (row === dragged) continue;
         const rect = row.getBoundingClientRect();
         const gap = Math.max(rect.top - clientY, clientY - rect.bottom, 0);
         if (gap >= distance) continue;
@@ -19232,7 +19248,6 @@ class NocturneWriter {
       }
     }
     if (target?.parentElement !== zone || target === dragged || target.classList.contains('note-card-completed')) return;
-    const draggedDivider = dragged.hasAttribute('data-kb-divider-id');
     const targetDivider = target.hasAttribute('data-kb-divider-id');
     if (!draggedDivider && !targetDivider) return;
     const rect = target.getBoundingClientRect();
@@ -19620,19 +19635,21 @@ class NocturneWriter {
 
   confirmCharacterRename(before, after, form) {
     this.pendingConfirmation?.(false);
+    const world = this.state.lore;
     return new Promise(resolve => {
       const overlay = document.getElementById('form-overlay');
       this.presentFormModal(ui`
         <div class="form-modal confirm-modal character-rename-modal" aria-describedby="character-rename-description">
           <div class="confirm-icon"><i class="bx bx-user-pin" aria-hidden="true"></i></div>
-          <h2>Вы уверены, что хотите изменить имя персонажа?</h2>
+          <h2>Заменить имя персонажа в текстах?</h2>
           <p id="character-rename-description">Имя «${escapeHtml(this.entityDisplayName(before))}» будет заменено на «${escapeHtml(this.entityDisplayName(after))}» во всех рукописях, заметках, записях, событиях таймлайна и остальных текстах приложения.</p>
           <div class="character-rename-preview" data-rename-preview aria-live="polite"><p class="form-helper">Считаем затронутые тексты…</p></div>
           <p class="character-rename-status" data-rename-status role="status" aria-live="polite" hidden></p>
           <div class="form-actions character-rename-actions">
-            <button type="button" class="pill-btn ai-btn" data-rename-choice="rename">Да, изменить</button>
-            <button type="button" class="pill-btn" data-rename-choice="cancel" autofocus>Не изменять</button>
+            <button type="button" class="pill-btn ai-btn" data-rename-choice="rename">Да, заменить в текстах</button>
+            <button type="button" class="pill-btn" data-rename-choice="card-only" autofocus>Нет, только в карточке</button>
             <button type="button" class="pill-btn" data-rename-choice="alias">Изменить с сохранением старого имени как алиаса</button>
+            <button type="button" class="pill-btn" data-rename-choice="cancel">Отмена</button>
           </div>
         </div>`);
       let busy = false, ready = false;
@@ -19647,35 +19664,51 @@ class NocturneWriter {
         resolve(value);
       };
       this.pendingConfirmation = close;
-      overlay.querySelectorAll('[data-rename-choice]:not([data-rename-choice="cancel"])').forEach(button => { button.disabled = true; });
+      overlay.querySelectorAll('[data-rename-choice="rename"], [data-rename-choice="alias"]').forEach(button => { button.disabled = true; });
       this.previewCharacterRename(before, after).then(preview => {
         if (this.pendingConfirmation !== close) return;
         this.updateSurfaceHTML(overlay.querySelector('[data-rename-preview]'), ui`<div class="rename-impact"><span>${formatCount(preview.counts.docs, 'documents')}</span><span>${formatCount(preview.counts.cards, 'cards')}</span><span>${formatCount(preview.counts.other, 'records')}</span></div>${preview.ambiguous.length ? ui`<p class="form-error">Есть совпадающие имена: ${escapeHtml(preview.ambiguous.map(item => this.entityDisplayName(item)).join(', '))}. Проверьте примеры: короткое имя может относиться к другому персонажу.</p>` : ''}<div class="rename-samples">${preview.samples.map(sample => `<div class="rename-sample"><strong>${escapeHtml(sample.title)}</strong><del>${escapeHtml(sample.before)}</del><ins>${escapeHtml(sample.after)}</ins></div>`).join('')}</div><p class="form-helper">Показаны примеры. Правка также затронет связанные черновики и записи в корзине.</p>`);
         ready = true;
-        overlay.querySelectorAll('[data-rename-choice]').forEach(button => { button.disabled = false; });
+        if (!busy) overlay.querySelectorAll('[data-rename-choice]').forEach(button => { button.disabled = false; });
       }).catch(error => {
         if (this.pendingConfirmation !== close) return;
         this.updateSurfaceHTML(overlay.querySelector('[data-rename-preview]'), `<p class="form-error" role="alert">${escapeHtml(error.message)}</p>`);
       });
       overlay.querySelectorAll('[data-rename-choice]').forEach(button => {
         button.onclick = async () => {
-          if (button.dataset.renameChoice === 'cancel') return close(false);
-          if (busy || !ready) return;
+          const choice = button.dataset.renameChoice;
+          if (choice === 'cancel') return close(false);
+          if (busy || (!ready && choice !== 'card-only')) return;
           await this.runSurfaceAction(button, t('Изменение имени…'), async () => {
             busy = true;
             const buttons = [...overlay.querySelectorAll('[data-rename-choice]')];
             buttons.forEach(item => { item.disabled = true; });
             const status = overlay.querySelector('[data-rename-status]');
-            status.hidden = false; status.textContent = t('Обновляем имя во всех текстах…');
+            status.hidden = false;
+            status.textContent = t(choice === 'card-only' ? 'Сохранение…' : 'Обновляем имя во всех текстах…');
             try {
-              await this.renameCharacterEverywhere(before, after, { keepAlias: button.dataset.renameChoice === 'alias' });
-              busy = false; close(true);
+              if (choice === 'card-only') {
+                const index = world.characters.indexOf(before);
+                if (world !== this.state.lore || index === -1) throw new Error(t('Не удалось сохранить изменения.'));
+                world.characters[index] = after;
+                try {
+                  if (!await this.saveLore()) throw new Error(t('Не удалось сохранить изменения.'));
+                } catch (error) {
+                  if (world.characters[index] === after) world.characters[index] = before;
+                  throw error;
+                }
+                this.refreshVisibleEntityLinks();
+              } else await this.renameCharacterEverywhere(before, after, { keepAlias: choice === 'alias' });
+              busy = false; close(choice);
             } catch (error) {
               status.textContent = error.code === 'SYNC_RETRY'
                 ? t('Данные изменились в другой вкладке или при синхронизации. Обновите их и повторите переименование. Имя не изменено.')
                 : msg`${error.message || t('Не удалось сохранить изменения.')} Имя не изменено.`;
               status.setAttribute('role', 'alert');
-            } finally { busy = false; buttons.forEach(item => { item.disabled = false; }); }
+            } finally {
+              busy = false;
+              buttons.forEach(item => { item.disabled = !ready && ['rename', 'alias'].includes(item.dataset.renameChoice); });
+            }
           });
         };
       });
@@ -20139,9 +20172,10 @@ class NocturneWriter {
         if (form.dataset.renamePending) return;
         form.dataset.renamePending = 'true';
         try {
-          if (!await this.confirmCharacterRename(item, next, form)) return;
+          const choice = await this.confirmCharacterRename(item, next, form);
+          if (!choice) return;
           this.renderAll();
-          this.toast(t('Имя персонажа изменено во всех текстах.'));
+          this.toast(t(choice === 'card-only' ? 'Имя персонажа изменено в карточке.' : 'Имя персонажа изменено во всех текстах.'));
         } finally { delete form.dataset.renamePending; }
         return;
       }

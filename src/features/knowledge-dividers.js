@@ -85,14 +85,12 @@ export class KnowledgeDividers {
     return `<button type="button" class="pill-btn" data-action="new-kb-divider" data-divider-tab="${tab}" title="${escapeHtml(t('Добавить текстовый разделитель'))}"><i class="bx bx-text" aria-hidden="true"></i>${escapeHtml(t('Разделитель'))}</button>`;
   }
 
-  markup(divider, { moveUp, moveDown }) {
-    const button = (action, icon, label, disabled = false) => `<button type="button" class="btn-icon" data-action="${action}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}"${disabled ? ' disabled' : ''}><i class="bx ${icon}" aria-hidden="true"></i></button>`;
+  markup(divider) {
+    const button = (action, icon, label) => `<button type="button" class="btn-icon" data-action="${action}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}"><i class="bx ${icon}" aria-hidden="true"></i></button>`;
     const id = escapeHtml(divider.id);
     return `<div class="kb-text-divider" data-kb-divider-id="${id}" data-surface-key="kb-divider-${id}" data-divider-tab="${divider.tab}">
       <div class="kw-text-content kw-text-${divider.style} kb-text-divider-heading kb-text-divider-${divider.align}" role="heading" aria-level="3"${divider.visualSeparation ? ' data-divider-lines' : ''}><span>${escapeHtml(divider.text)}</span></div>
       <div class="kb-text-divider-actions">
-        ${button('kb-divider-up', 'bx-chevron-up', t('Выше в списке'), !moveUp)}
-        ${button('kb-divider-down', 'bx-chevron-down', t('Ниже в списке'), !moveDown)}
         ${button('edit-kb-divider', 'bx-edit', t('Редактировать разделитель'))}
         ${button('delete-kb-divider', 'bx-trash', t('Удалить разделитель'))}
       </div>
@@ -119,10 +117,7 @@ export class KnowledgeDividers {
     const cards = shown.filter(row => row.card);
     const renderCard = { characters: 'characterCard', locations: 'locationCard', notes: 'noteCard' }[tab];
     const indices = new Map(cards.map((row, index) => [row, index]));
-    return shown.map((row, index) => row.divider ? this.markup(row.divider, {
-      moveUp: !query && index > 0,
-      moveDown: !query && index < shown.length - 1 && !shown[index + 1].card?.completed,
-    })
+    return shown.map(row => row.divider ? this.markup(row.divider)
       : view === 'mobile' ? app.mobileLoreCard(tab, row.card, indices.get(row), cards.length) : app[renderCard](row.card, view === 'modal')).join('');
   }
 
@@ -138,23 +133,13 @@ export class KnowledgeDividers {
   refresh(tab, except) {
     const app = this.app;
     document.querySelectorAll(`[data-kb-divider-view][data-dnd-zone="${tab}"]`).forEach(zone => {
+      if (zone === except) return;
       const view = zone.dataset.kbDividerView;
       const query = view === 'mobile' ? (app.state.mobile.loreSearch || '').toLowerCase().trim() : '';
-      if (zone === except) this.updateMoveButtons(this.domRows(tab, zone), !!query);
-      else {
-        zone.__motionMarkup = null;
-        app.updateSurfaceHTML(zone, this.render(tab, view, query), { animate: app.isSurfaceVisible(zone) && !app.shouldReduceSurfaceMotion() });
-      }
+      zone.__motionMarkup = null;
+      app.updateSurfaceHTML(zone, this.render(tab, view, query), { animate: app.isSurfaceVisible(zone) && !app.shouldReduceSurfaceMotion() });
     });
     if (!app.isMobileLayout()) app.applyKbSearch();
-  }
-
-  updateMoveButtons(rows, filtered) {
-    rows.forEach((row, index) => {
-      if (!row.divider) return;
-      row.element.querySelector('[data-action="kb-divider-up"]').disabled = filtered || index === 0;
-      row.element.querySelector('[data-action="kb-divider-down"]').disabled = filtered || index === rows.length - 1 || !!rows[index + 1]?.card?.completed;
-    });
   }
 
   async save(tab, world, update) {
@@ -220,22 +205,4 @@ export class KnowledgeDividers {
     await this.save(tab, world, this.all.filter(item => item.id !== id));
   }
 
-  moveFrom(target, direction) {
-    const row = target.closest('[data-kb-divider-id]');
-    if (row) return this.move(row.dataset.dividerTab, row.dataset.kbDividerId, direction, target.closest('button'));
-  }
-
-  async move(tab, id, direction, button) {
-    const zone = button?.closest('[data-dnd-zone]');
-    if (!zone || zone.__sortable?.option?.('disabled')) return;
-    const rows = this.domRows(tab, zone);
-    const index = rows.findIndex(row => row.divider?.id === id);
-    const other = rows[index + direction];
-    if (index < 0 || !other || other.card?.completed) return;
-    [rows[index], rows[index + direction]] = [other, rows[index]];
-    if (await this.save(tab, this.app.state.lore, placeKnowledgeDividers(rows, this.all))) {
-      const row = zone.querySelector(`[data-kb-divider-id="${CSS.escape(id)}"]`);
-      (row?.querySelector(`[data-action="${button.dataset.action}"]:not(:disabled)`) || row?.querySelector('[data-action="edit-kb-divider"]'))?.focus({ preventScroll: true });
-    }
-  }
 }

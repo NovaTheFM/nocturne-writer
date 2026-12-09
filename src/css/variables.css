@@ -49,12 +49,26 @@
   --settings-header-bg: rgba(8,8,10,.92);
   --hover-soft: rgba(255,255,255,.055);
   --surface-soft: rgba(255,255,255,.035);
-  --pane-header-bg: rgba(10,10,14,.58);
   --field-bg: rgba(255,255,255,.035);
   --card-bg: rgba(255,255,255,.025);
   --button-text-strong: #fff;
   --selection-bg: color-mix(in srgb, var(--accent) 46%, rgba(255,255,255,.08));
   --selection-text: #fff;
+  --theme-tint: var(--accent);
   --sentence-short-color: #34f5a6;
   --sentence-long-color: #ff5f7d;
 }
+
+:root, body, .app-shell {
+  --pane-header-bg: color-mix(in srgb, var(--bg-deep) 76%, transparent);
+  --line-highlight: color-mix(in srgb, var(--theme-tint) 29%, transparent);
+  --line-highlight-border: color-mix(in srgb, var(--theme-tint) 42%, transparent);
+  --scrollbar-thumb: color-mix(in srgb, var(--theme-tint) 27%, color-mix(in srgb, var(--text-muted) 26%, var(--bg-panel)));
+  --scrollbar-thumb-hover: color-mix(in srgb, var(--theme-tint) 50%, var(--text-muted));
+  --chrome-solid: color-mix(in srgb, var(--bg-panel) 85%, var(--bg-deep));
+  --chrome-material: color-mix(in srgb, var(--chrome-solid) 76%, transparent);
+  --window-material: color-mix(in srgb, var(--bg-deep) 87%, transparent);
+}
+
+:root { color-scheme: dark; }
+body.theme-paper { color-scheme: light; }

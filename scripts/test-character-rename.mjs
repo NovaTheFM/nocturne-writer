@@ -6,11 +6,14 @@ import { chromium } from 'playwright';
 import { characterNameReplacement, renameCharacterReferences } from '../src/features/character-rename.js';
 import { anchorAt, jsonEditorIndex, makeBookmark } from '../src/features/bookmark-model.js';
 import { availablePort, killOwnedProcess } from './qa/runner.mjs';
+import { chooseDefaultInterfaceLanguage } from './qa/first-run-language.mjs';
 
 const output = resolve(process.env.NOCTURNE_QA_DIR || 'release/qa/character-rename');
 await mkdir(output, { recursive: true });
 const results = [];
+const cardOnlyScenario = 'declining text replacement changes only the character card';
 async function record(name, run) {
+  if (process.argv.includes('--card-only') && name !== cardOnlyScenario) return;
   try { results.push({ name, passed: true, measurements: await run() }); }
   catch (error) { results.push({ name, passed: false, error: error.stack }); }
   await writeFile(join(output, 'results.json'), JSON.stringify(results, null, 2));
@@ -58,8 +61,9 @@ async function check(name, run, options = {}) {
     page.on('pageerror', error => errors.push(error.message));
     page.on('dialog', async dialog => { dialogs.push(dialog.type()); await dialog.dismiss(); });
     try {
-      await page.goto(url); await page.waitForSelector('.app-shell.ready');
-      await page.waitForFunction(() => getComputedStyle(document.getElementById('preloader')).visibility === 'hidden');
+      await page.goto(url);
+      await chooseDefaultInterfaceLanguage(page);
+      await page.waitForFunction(() => window.nocturneApp?.startupInteractionReady);
       await page.evaluate(async before => {
         const a = window.nocturneApp;
         a.state.settings.automaticBackups = false; a.state.settings.timeMachine = false;
@@ -159,7 +163,7 @@ try {
   }, { viewport: { width, height: 900 }, ...(width < 500 ? { isMobile: true, hasTouch: true } : {}) });
   await check('cancel and Escape preserve data, form edits and focus; unchanged names do not prompt', async page => {
     await propose(page);
-    assert.equal(await page.locator('.character-rename-modal button').count(), 3);
+    assert.equal(await page.locator('.character-rename-modal button').count(), 4);
     await page.locator('[data-rename-choice="cancel"]').click();
     assert.equal(await page.locator('#lore-form [name="firstName"]').inputValue(), 'Александр');
     assert.equal(await page.locator('#lore-form [name="firstName"]').evaluate(el => el === document.activeElement), true);
@@ -173,6 +177,22 @@ try {
     await page.waitForFunction(() => window.nocturneApp.state.lore.characters[0].body === 'Новое описание');
     assert.equal(await page.locator('#form-overlay .character-rename-modal').count(), 0);
     return { cancel: true, escape: true, draftRetained: true, unchanged: true };
+  });
+  await check(cardOnlyScenario, async page => {
+    const before = await page.evaluate(() => window.nocturneApp.nocturneEditor.get('primary').getText());
+    await propose(page);
+    await page.locator('[data-rename-choice="card-only"]').click();
+    await renamed(page);
+    const data = await page.evaluate(async () => {
+      const app = window.nocturneApp;
+      const world = await app.db.get('lore', app.state.activeLoreId || 'world');
+      const card = world.characters.find(item => item.id === 'char-rename');
+      return { name: card.name, text: app.nocturneEditor.get('primary').getText(), note: world.notes[0].body };
+    });
+    assert.equal(data.name, 'Александр Северный');
+    assert.equal(data.text, before);
+    assert.match(data.note, /Эрион/);
+    return { cardSaved: true, preexistingMentions: true };
   });
   for (const keepAlias of [false, true]) await check(`rename ${keepAlias ? 'with alias' : 'without alias'} updates every live text and survives reload`, async page => {
     await page.evaluate(async () => {
@@ -302,8 +322,9 @@ try {
     assert.ok(alias.width >= yes.width + no.width); assert.ok(alias.y >= yes.bottom && alias.y >= no.bottom);
     assert.ok(geometry.boxes.every(box => box.x >= 0 && box.right <= geometry.viewport && box.height >= 44));
     assert.equal(geometry.overflow, false); assert.equal(geometry.described, true);
-    await page.locator('[data-rename-choice="cancel"]').focus();
+    await page.locator('[data-rename-choice="card-only"]').focus();
     await page.keyboard.press('Tab'); assert.equal(await page.evaluate(() => document.activeElement.dataset.renameChoice), 'alias');
+    await page.keyboard.press('Tab'); assert.equal(await page.evaluate(() => document.activeElement.dataset.renameChoice), 'cancel');
     await page.keyboard.press('Tab'); assert.equal(await page.evaluate(() => document.activeElement.dataset.renameChoice), 'rename');
     await page.screenshot({ path: join(output, `mobile-${width}-paper.png`) });
     await page.locator('[data-rename-choice="cancel"]').tap(); await page.waitForSelector('#lore-form');
