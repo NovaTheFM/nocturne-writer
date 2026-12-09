@@ -1,4 +1,4 @@
-const collections = new Set(['characters', 'locations', 'timeline', 'notes', 'rules', 'subEvents']);
+const collections = new Set(['characters', 'locations', 'timeline', 'notes', 'rules', 'subEvents', 'dividers']);
 const canonical = value => Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object'
   ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])])) : value;
 const equal = (a, b) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));

@@ -36,6 +36,7 @@ import { platformFiles } from './platform/file-adapter.js';
 import { detectRuntime, configureNativeBars, bindNativeLifecycle, bindDisplayRefreshRate, discoverNativeLan, minimizeNativeApp } from './platform/runtime.js';
 import { CommandPalette } from './features/command-palette.js';
 import { TranslatorPage } from './features/translator-page.js';
+import { KnowledgeDividers, knowledgeDividerTabs, normalizeKnowledgeDividers, placeKnowledgeDividers, visibleKnowledgeRows } from './features/knowledge-dividers.js';
 import { glossaryEntries, glossaryRecordId, glossaryWorldId } from './features/translator-glossary.js';
 import { buildAiContext, serializeAiContextSafe } from './features/ai-context.js';
 import { KNOWLEDGE_SEARCH_TYPES, findTextMatches, queryTerms, highlightSearchText, searchKnowledge, searchSnippet } from './features/knowledge-search.js';
@@ -324,6 +325,7 @@ class NocturneWriter {
     this.typoMatchIndex = [];
     this.commandPalette = new CommandPalette(this);
     this.translator = new TranslatorPage(this);
+    this.knowledgeDividers = new KnowledgeDividers(this);
     this.trash = new TrashController(this);
     this.bookmarks = new BookmarkController(this);
     this.history = new HistoryController(this);
@@ -717,6 +719,7 @@ class NocturneWriter {
       locations: Array.isArray(this.state.lore?.locations) ? this.state.lore.locations : [],
       timeline: Array.isArray(this.state.lore?.timeline) ? this.state.lore.timeline : [],
       notes: Array.isArray(this.state.lore?.notes) ? this.state.lore.notes : [],
+      dividers: normalizeKnowledgeDividers(this.state.lore?.dividers),
     };
     if (!this.state.docs.some((doc) => doc.id === this.state.activeDocId)) this.state.activeDocId = this.state.docs[0]?.id || null;
     if (this.state.activeSubtimelineId && !this.timelineEvent(this.state.activeSubtimelineId)) this.state.activeSubtimelineId = null;
@@ -950,6 +953,7 @@ class NocturneWriter {
       locations: (lore?.locations || []).map((item, index) => this.normalizeLocation(item, index)),
       timeline: (lore?.timeline || []).map((item, index) => this.normalizeTimelineEvent(item, index)),
       notes: (lore?.notes || []).map((item, index) => this.normalizeNote(item, index)),
+      dividers: normalizeKnowledgeDividers(lore?.dividers),
       rules: (lore?.rules || []).map(rule => typeof rule === 'string' ? { id: uid('rule'), text: rule } : rule),
     };
   }
@@ -2166,25 +2170,17 @@ class NocturneWriter {
     if (tab === 'workspaces') return this.knowledgeWorkspace.managerMarkup();
     if (tab === 'bookmarks') return this.bookmarks.manager({ context: paneId });
     if (tab === 'search') return this.renderKnowledgeSearch();
-    if (tab === 'locations') {
-      const locs = [...this.state.lore.locations].sort((a, b) => a.order - b.order);
-      return ui`<section class="kb-pane-section"><h2>Локации</h2><div class="locations-grid" data-dnd-zone="locations">${locs.length ? locs.map((item) => this.locationCard(item, false)).join('') : this.emptyStateMarkup('bx-map-alt', t('Локаций пока нет.'), t('Добавьте первое место, чтобы связать сцену с миром.'), 'new-lore', t('Добавить место'), 'data-lore-type="locations"')}</div></section>`;
-    }
     if (tab === 'timeline') {
       if (pane?.subtimelineParentId) return this.renderPaneSubtimeline(paneId, pane.subtimelineParentId);
       const time = [...this.state.lore.timeline].sort((a, b) => (a.order - b.order) || parseTimelineRank(a.date) - parseTimelineRank(b.date));
       return ui`<section class="kb-pane-section"><h2>Таймлайн</h2><div class="timeline-container" data-dnd-zone="timeline">${time.length ? time.map((item, i, arr) => this.timelineCard(item, { isLast: i === arr.length - 1 })).join('') : this.emptyStateMarkup('bx-git-commit', t('Хронология пока пуста.'), t('Добавьте первое событие, чтобы собрать порядок истории.'), 'new-lore', t('Добавить событие'), 'data-lore-type="timeline"')}</div></section>`;
     }
-    if (tab === 'notes') {
-      const notes = [...(this.state.lore.notes || [])].sort((a, b) => {
-        if (a.completed && !b.completed) return 1;
-        if (!a.completed && b.completed) return -1;
-        return a.order - b.order;
-      });
-      return ui`<section class="kb-pane-section"><h2>Записи</h2><div class="character-grid" data-dnd-zone="notes">${notes.length ? notes.map((item) => this.noteCard(item, false)).join('') : this.emptyStateMarkup('bx-note', t('Записей пока нет.'), t('Добавьте первую свободную запись или заметку к миру.'), 'new-lore', t('Создать запись'), 'data-lore-type="notes"')}</div></section>`;
-    }
-    const chars = [...this.state.lore.characters].sort((a, b) => a.order - b.order);
-    return ui`<section class="kb-pane-section"><h2>Персонажи</h2><div class="character-grid" data-dnd-zone="characters">${chars.length ? chars.map((item) => this.characterCard(item, false)).join('') : this.emptyStateMarkup('bx-user-pin', t('Персонажей пока нет.'), t('Создайте первый профиль для распознавания имён в тексте.'), 'new-lore', t('Создать профиль'), 'data-lore-type="characters"')}</div></section>`;
+    const supported = knowledgeDividerTabs.has(tab) ? tab : 'characters';
+    const [label, grid] = { characters: [t('Персонажи'), 'character-grid'], locations: [t('Локации'), 'locations-grid'], notes: [t('Записи'), 'character-grid'] }[supported];
+    return `<section class="kb-pane-section">
+      <div class="kb-divider-pane-header"><h2>${label}</h2>${this.knowledgeDividers.addButton(supported)}</div>
+      <div class="${grid}" data-dnd-zone="${supported}" data-kb-divider-view="pane">${this.knowledgeDividers.render(supported, 'pane')}</div>
+    </section>`;
   }
 
   renderPaneSubtimeline(paneId, parentId) {
@@ -2836,17 +2832,11 @@ class NocturneWriter {
     if (this.state.activeSubtimelineId) return this.renderMobileSubtimeline(this.state.activeSubtimelineId);
     const q = (this.state.mobile.loreSearch || '').toLowerCase().trim();
     const filter = (item) => !q || `${this.entityDisplayName(item)} ${item.title || ''} ${item.role || ''} ${item.body || ''} ${item.date || ''}`.toLowerCase().includes(q);
-    const chars = [...this.state.lore.characters].sort((a, b) => a.order - b.order).filter(filter);
-    const locs = [...this.state.lore.locations].sort((a, b) => a.order - b.order).filter(filter);
     const time = [...this.state.lore.timeline].sort((a, b) => (a.order - b.order) || parseTimelineRank(a.date) - parseTimelineRank(b.date)).filter(filter);
-    const notes = [...(this.state.lore.notes || [])].sort((a, b) => Number(!!a.completed) - Number(!!b.completed) || a.order - b.order).filter(filter);
-    let list = active === 'characters'
-      ? (chars.length ? chars.map((item, index) => this.mobileLoreCard('characters', item, index, chars.length)).join('') : this.emptyStateMarkup('bx-user-pin', t('Персонажей пока нет.'), t('Создайте первый профиль.'), 'new-lore', t('Создать'), 'data-lore-type="characters"'))
-      : active === 'locations'
-        ? (locs.length ? locs.map((item, index) => this.mobileLoreCard('locations', item, index, locs.length)).join('') : this.emptyStateMarkup('bx-map-alt', t('Локаций пока нет.'), t('Добавьте место.'), 'new-lore', t('Добавить'), 'data-lore-type="locations"'))
-        : active === 'notes' ? (notes.length ? notes.map(item => this.mobileLoreCard('notes', item)).join('') : this.emptyStateMarkup('bx-note', t('Записей пока нет.'), t('Сохраните идеи для своего мира.'), 'new-lore', t('Добавить'), 'data-lore-type="notes"'))
-          : (time.length ? time.map((item, i, arr) => this.timelineCard(item, { isLast: i === arr.length - 1, draggable: true })).join('') : this.emptyStateMarkup('bx-git-commit', t('Таймлайн пуст.'), t('Добавьте событие.'), 'new-lore', t('Добавить'), 'data-lore-type="timeline"'));
-    if (q && !({ characters: chars, locations: locs, notes, timeline: time }[active]?.length)) list = this.emptyStateMarkup('bx-search', t('Совпадений нет'), t('Попробуйте другое имя или очистите поиск.'));
+    const supportsDividers = knowledgeDividerTabs.has(active);
+    let list = supportsDividers ? this.knowledgeDividers.render(active, 'mobile', q)
+      : (time.length ? time.map((item, i, arr) => this.timelineCard(item, { isLast: i === arr.length - 1, draggable: true })).join('') : this.emptyStateMarkup('bx-git-commit', t('Таймлайн пуст.'), t('Добавьте событие.'), 'new-lore', t('Добавить'), 'data-lore-type="timeline"'));
+    if (q && active === 'timeline' && !time.length) list = this.emptyStateMarkup('bx-search', t('Совпадений нет'), t('Попробуйте другое имя или очистите поиск.'));
     const zone = active === 'timeline' ? 'timeline' : active;
     return ui`
       ${options.asTab ? this.mobileTabHeader(t('База знаний'), active === 'translator' ? '' : t('Персонажи, локации и таймлайн')) : this.mobilePanelHeader(t('База знаний'), active === 'translator' ? '' : t('Персонажи, локации и таймлайн'))}
@@ -2883,8 +2873,8 @@ class NocturneWriter {
         ${active === 'translator' ? this.translator.surface() : active === 'workspaces' ? this.knowledgeWorkspace.managerMarkup() : active === 'bookmarks' ? this.bookmarks.manager({ context: 'mobile' }) : active === 'search' ? this.renderKnowledgeSearch() : ui`
         ${this.kbViewTools()}
         <div class="mobile-search-field"><i class="bx bx-search" aria-hidden="true"></i><input data-mobile-lore-search aria-label="Поиск в базе знаний" type="search" placeholder="Поиск в базе" value="${escapeHtml(this.state.mobile.loreSearch || '')}"></div>
-        <div class="mobile-panel-actions"><button class="pill-btn ai-btn" data-action="new-lore" data-lore-type="${active}"><i class="bx bx-plus"></i> Добавить</button><span class="mobile-drag-hint"><i class="bx bx-grid-vertical"></i> Удерживайте карточку, чтобы перенести</span></div>
-        <div class="mobile-kb-list ${active === 'timeline' ? 'timeline-container timeline-mobile-list' : ''}" data-dnd-zone="${escapeHtml(zone)}">${list}</div>
+        <div class="mobile-panel-actions"><button class="pill-btn ai-btn" data-action="new-lore" data-lore-type="${active}"><i class="bx bx-plus"></i> Добавить</button>${this.knowledgeDividers.addButton(active)}<span class="mobile-drag-hint"><i class="bx bx-grid-vertical"></i> Удерживайте карточку, чтобы перенести</span></div>
+        <div class="mobile-kb-list ${active === 'timeline' ? 'timeline-container timeline-mobile-list' : ''}" data-dnd-zone="${escapeHtml(zone)}"${supportsDividers ? ` data-kb-divider-view="mobile"${q ? ' data-kb-filtered' : ''}` : ''}>${list}</div>
         `}
         </div>
       </div>`;
@@ -6690,6 +6680,12 @@ class NocturneWriter {
   }
 
   handleDoubleClick(event) {
+    const divider = event.target.closest?.('[data-kb-divider-id] .kw-text-content')?.closest('[data-kb-divider-id]');
+    if (divider) {
+      event.preventDefault();
+      this.knowledgeDividers.edit(divider.dataset.dividerTab, divider.dataset.kbDividerId);
+      return;
+    }
     const title = event.target.closest?.('[data-floating-title]');
     if (!title) return;
     event.preventDefault();
@@ -9030,6 +9026,11 @@ class NocturneWriter {
       'new-doc': () => this.openDocForm(event.target.closest('[data-folder-id]')?.dataset.folderId || this.defaultFolderId()),
       'delete-doc': () => this.confirmDeleteDoc(event.target.closest('[data-doc-id]')?.dataset.docId || this.state.activeDocId),
       'new-lore': () => this.editLore(event.target.closest('[data-lore-type]')?.dataset.loreType),
+      'new-kb-divider': () => this.knowledgeDividers.edit(event.target.closest('[data-divider-tab]')?.dataset.dividerTab),
+      'edit-kb-divider': () => { const row = event.target.closest('[data-kb-divider-id]'); if (row) this.knowledgeDividers.edit(row.dataset.dividerTab, row.dataset.kbDividerId); },
+      'delete-kb-divider': () => { const row = event.target.closest('[data-kb-divider-id]'); if (row) return this.knowledgeDividers.remove(row.dataset.dividerTab, row.dataset.kbDividerId); },
+      'kb-divider-up': () => this.knowledgeDividers.moveFrom(event.target, -1),
+      'kb-divider-down': () => this.knowledgeDividers.moveFrom(event.target, 1),
       'accept-ai': () => this.acceptSuggestion(),
       'reject-ai': () => this.rejectSuggestion(),
       'clean-note': () => {
@@ -9651,7 +9652,7 @@ class NocturneWriter {
     }
     
     // 1. Record current positions of all animated elements inside container
-    const matched = targets || Array.from(container.querySelectorAll('.doc-item, .section-title, .char-card, .loc-card, .timeline-item, .note-card'));
+    const matched = targets || Array.from(container.querySelectorAll('.doc-item, .section-title, .char-card, .loc-card, .timeline-item, .note-card, .kb-text-divider, [data-kb-divider-view="mobile"] > .mobile-lore-card'));
     const rawCandidates = matched.length ? matched : Array.from(container.children);
     const candidateList = rawCandidates.filter(el => !el.matches('h1, h2, h3, h4, header, .kb-header, .kb-pane-breadcrumb, .pane-back-btn'));
     const visibility = new Map(candidateList.map(element => [element, element.getClientRects().length ? { rect: element.getBoundingClientRect(), font: getComputedStyle(element).font, color: getComputedStyle(element).color } : null]));
@@ -13677,13 +13678,13 @@ class NocturneWriter {
         }
       }
       for (const node of oldNodes) if (!used.has(node)) {
-        if (animate && exits.get(node) && node.matches('.utility-row, .utility-list, .utility-empty, .form-actions, .modal-head-row, .dump-summary-grid, .sync-device-card, .sync-start, .sync-pairing, .sync-connection-form, .sync-options-content, .sync-find-computer, .sync-feedback, .conflict-versions, .mobile-kb-content, .bookmark-manager-row, .formatting-item, .dictionary-card, .macro-item, .floating-manager-card, .floating-manager-grid')) this.animateSurfaceContent(node, true, exits.get(node));
+        if (animate && exits.get(node) && node.matches('.utility-row, .utility-list, .utility-empty, .form-actions, .modal-head-row, .dump-summary-grid, .sync-device-card, .sync-start, .sync-pairing, .sync-connection-form, .sync-options-content, .sync-find-computer, .sync-feedback, .conflict-versions, .mobile-kb-content, .bookmark-manager-row, .formatting-item, .dictionary-card, .macro-item, .floating-manager-card, .floating-manager-grid, .kb-text-divider')) this.animateSurfaceContent(node, true, exits.get(node));
         node.remove();
       }
     };
     const structural = oldNodes.length !== nextNodes.length || oldNodes.some((node, index) => this.surfaceNodeKey(node) !== this.surfaceNodeKey(nextNodes[index] || next));
     if (animate && structural && element.matches('.sync-mobile-content')) this.animateHeightTransition(element, update);
-    else if (animate && structural && !(this.kbRendering && element.closest('#kb-modal')) && element.matches('.utility-list, .sync-device-list, .docs-list-scroll, .folder-docs, .mobile-folder-docs, .command-group, .command-palette-results, .character-grid, .locations-grid, .timeline-container, .mobile-lore-grid, .bookmark-manager-list, .mobile-bookmarks-list, .pane-bookmarks-list, .formatting-list, .dictionary-list, .macros-list, .floating-manager-grid')) this.animateLayoutTransition(element, update);
+    else if (animate && structural && !(this.kbRendering && element.closest('#kb-modal')) && element.matches('.utility-list, .sync-device-list, .docs-list-scroll, .folder-docs, .mobile-folder-docs, .command-group, .command-palette-results, .character-grid, .locations-grid, .timeline-container, .mobile-lore-grid, .mobile-kb-list[data-kb-divider-view], .bookmark-manager-list, .mobile-bookmarks-list, .pane-bookmarks-list, .formatting-list, .dictionary-list, .macros-list, .floating-manager-grid')) this.animateLayoutTransition(element, update);
     else update();
     if (animate && textChanged && !element.closest('input, textarea, [contenteditable="true"], .page-content') && this.isSurfaceVisible(element)) {
       this.runMotion(element, [{ opacity: .6 }, { opacity: 1 }], { channel: 'text', duration: 160, easing: 'ease-out' });
@@ -17365,14 +17366,7 @@ class NocturneWriter {
     const active = this.state.activeKbTab;
     const detail = this.activeLoreDetailItem();
     
-    let chars = [...this.state.lore.characters].sort((a, b) => a.order - b.order);
-    let locs = [...this.state.lore.locations].sort((a, b) => a.order - b.order);
     let time = [...this.state.lore.timeline].sort((a, b) => (a.order - b.order) || parseTimelineRank(a.date) - parseTimelineRank(b.date));
-    let notes = [...(this.state.lore.notes || [])].sort((a, b) => {
-      if (a.completed && !b.completed) return 1;
-      if (!a.completed && b.completed) return -1;
-      return a.order - b.order;
-    });
     const activeSubtimeline = this.activeSubtimeline();
 
     const sidebarExists = document.querySelector('#kb-modal .kb-sidebar');
@@ -17424,22 +17418,24 @@ class NocturneWriter {
               <h1>Управление Персонажами</h1>
               <div class="kb-header-actions">
                 <button class="pill-btn" data-action="dump-kb-characters" title="Экспорт персонажей"><i class="bx bx-download"></i> Дамп персонажей</button>
+                ${this.knowledgeDividers.addButton('characters')}
                 <button class="pill-btn ai-btn" data-action="new-lore" data-lore-type="characters"><i class="bx bx-plus"></i> Создать профиль</button>
                 ${this.kbCloseButton()}
               </div>
             </div>
-            <div class="character-grid" data-dnd-zone="characters">${chars.length ? chars.map((item) => this.characterCard(item, true)).join('') : this.emptyStateMarkup('bx-user-pin', t('Персонажей пока нет.'), t('Создайте первый профиль, чтобы Nocturne начал узнавать имена в тексте.'), 'new-lore', t('Создать профиль'), 'data-lore-type="characters"')}</div>
+            <div class="character-grid" data-dnd-zone="characters" data-kb-divider-view="modal">${this.knowledgeDividers.render('characters', 'modal')}</div>
           </section>
           <section class="kb-section ${active === 'locations' ? 'active' : ''}" id="kb-sec-locations">
             <div class="kb-header">
               <h1>Мир и Локации</h1>
               <div class="kb-header-actions">
                 <button class="pill-btn" data-action="dump-kb-locations" title="Экспорт локаций"><i class="bx bx-download"></i> Дамп локаций</button>
+                ${this.knowledgeDividers.addButton('locations')}
                 <button class="pill-btn ai-btn" data-action="new-lore" data-lore-type="locations"><i class="bx bx-plus"></i> Добавить место</button>
                 ${this.kbCloseButton()}
               </div>
             </div>
-            <div class="locations-grid" data-dnd-zone="locations">${locs.length ? locs.map((item) => this.locationCard(item, true)).join('') : this.emptyStateMarkup('bx-map-alt', t('Локаций пока нет.'), t('Добавьте первое место мира или сцены.'), 'new-lore', t('Добавить место'), 'data-lore-type="locations"')}</div>
+            <div class="locations-grid" data-dnd-zone="locations" data-kb-divider-view="modal">${this.knowledgeDividers.render('locations', 'modal')}</div>
           </section>
           <section class="kb-section ${active === 'timeline' ? 'active' : ''}" id="kb-sec-timeline">
             <div class="kb-header">
@@ -17458,11 +17454,12 @@ class NocturneWriter {
               <div class="kb-header-actions">
                 <button class="pill-btn cleaner-btn" data-action="clean-all-notes" title="«Чистильщик™»"><i class="reaper-icon"></i>«Чистильщик™»</button>
                 <button class="pill-btn" data-action="dump-kb-notes" title="Экспорт записей"><i class="bx bx-download"></i> Дамп записей</button>
+                ${this.knowledgeDividers.addButton('notes')}
                 <button class="pill-btn ai-btn" data-action="new-lore" data-lore-type="notes"><i class="bx bx-plus"></i> Новая запись</button>
                 ${this.kbCloseButton()}
               </div>
             </div>
-            <div class="character-grid" data-dnd-zone="notes">${notes.length ? notes.map((item) => this.noteCard(item, true)).join('') : this.emptyStateMarkup('bx-note', t('Записей пока нет.'), t('Добавьте первую свободную запись или заметку к миру.'), 'new-lore', t('Создать запись'), 'data-lore-type="notes"')}</div>
+            <div class="character-grid" data-dnd-zone="notes" data-kb-divider-view="modal">${this.knowledgeDividers.render('notes', 'modal')}</div>
           </section>
           ${activeSubtimeline ? this.subtimelinePanel(activeSubtimeline) : ''}
         `);
@@ -17539,22 +17536,24 @@ class NocturneWriter {
             <h1>Управление Персонажами</h1>
             <div class="kb-header-actions">
               <button class="pill-btn" data-action="dump-kb-characters" title="Экспорт персонажей"><i class="bx bx-download"></i> Дамп персонажей</button>
+              ${this.knowledgeDividers.addButton('characters')}
               <button class="pill-btn ai-btn" data-action="new-lore" data-lore-type="characters"><i class="bx bx-plus"></i> Создать профиль</button>
                 ${this.kbCloseButton()}
             </div>
           </div>
-          <div class="character-grid" data-dnd-zone="characters">${chars.length ? chars.map((item) => this.characterCard(item, true)).join('') : this.emptyStateMarkup('bx-user-pin', t('Персонажей пока нет.'), t('Создайте первый профиль, чтобы Nocturne начал узнавать имена в тексте.'), 'new-lore', t('Создать профиль'), 'data-lore-type="characters"')}</div>
+          <div class="character-grid" data-dnd-zone="characters" data-kb-divider-view="modal">${this.knowledgeDividers.render('characters', 'modal')}</div>
         </section>
         <section class="kb-section ${active === 'locations' ? 'active' : ''}" id="kb-sec-locations">
           <div class="kb-header">
             <h1>Мир и Локации</h1>
             <div class="kb-header-actions">
               <button class="pill-btn" data-action="dump-kb-locations" title="Экспорт локаций"><i class="bx bx-download"></i> Дамп локаций</button>
+              ${this.knowledgeDividers.addButton('locations')}
               <button class="pill-btn ai-btn" data-action="new-lore" data-lore-type="locations"><i class="bx bx-plus"></i> Добавить место</button>
                 ${this.kbCloseButton()}
             </div>
           </div>
-          <div class="locations-grid" data-dnd-zone="locations">${locs.length ? locs.map((item) => this.locationCard(item, true)).join('') : this.emptyStateMarkup('bx-map-alt', t('Локаций пока нет.'), t('Добавьте первое место мира или сцены.'), 'new-lore', t('Добавить место'), 'data-lore-type="locations"')}</div>
+          <div class="locations-grid" data-dnd-zone="locations" data-kb-divider-view="modal">${this.knowledgeDividers.render('locations', 'modal')}</div>
         </section>
         <section class="kb-section ${active === 'timeline' ? 'active' : ''}" id="kb-sec-timeline">
           <div class="kb-header">
@@ -17573,11 +17572,12 @@ class NocturneWriter {
             <div class="kb-header-actions">
               <button class="pill-btn cleaner-btn" data-action="clean-all-notes" title="«Чистильщик™»"><i class="reaper-icon"></i>«Чистильщик™»</button>
               <button class="pill-btn" data-action="dump-kb-notes" title="Экспорт записей"><i class="bx bx-download"></i> Дамп записей</button>
+              ${this.knowledgeDividers.addButton('notes')}
               <button class="pill-btn ai-btn" data-action="new-lore" data-lore-type="notes"><i class="bx bx-plus"></i> Новая запись</button>
                 ${this.kbCloseButton()}
             </div>
           </div>
-          <div class="character-grid" data-dnd-zone="notes">${notes.length ? notes.map((item) => this.noteCard(item, true)).join('') : this.emptyStateMarkup('bx-note', t('Записей пока нет.'), t('Добавьте первую свободную запись или заметку к миру.'), 'new-lore', t('Создать запись'), 'data-lore-type="notes"')}</div>
+          <div class="character-grid" data-dnd-zone="notes" data-kb-divider-view="modal">${this.knowledgeDividers.render('notes', 'modal')}</div>
         </section>
         ${activeSubtimeline ? this.subtimelinePanel(activeSubtimeline) : ''}
         `}
@@ -17648,7 +17648,7 @@ class NocturneWriter {
     if (timelineZone) timelineZone.classList.add('timeline-connecting');
     requestAnimationFrame(() => {
       if (generation !== this.kbEntranceGeneration || !root.isConnected) return;
-      const cards = [...root.querySelectorAll('.char-card:not(.hidden), .loc-card:not(.hidden), .timeline-item:not(.hidden), .empty-card:not(.hidden)')];
+      const cards = [...root.querySelectorAll('.char-card:not(.hidden), .loc-card:not(.hidden), .timeline-item:not(.hidden), .empty-card:not(.hidden), .kb-text-divider:not(.hidden)')];
       const animations = cards.map((card, index) => this.playKbCardEntrance(card, single ? 0 : index * (timelineZone ? 140 : 105)));
       if (timelineZone) Promise.all(animations).then(() => {
         if (generation === this.kbEntranceGeneration && timelineZone.isConnected) this.animateTimelineConnectors(timelineZone);
@@ -18086,8 +18086,9 @@ class NocturneWriter {
     const q = (this.state.kbSearch || '').toLowerCase().trim();
     const isSearching = q.length > 0;
     for (const grid of document.querySelectorAll('[data-dnd-zone]')) {
-      if (grid.dataset.dndZone === 'workspaces') continue;
+      if (grid.dataset.dndZone === 'workspaces' || grid.dataset.kbDividerView === 'mobile') continue;
       const changed = [];
+      const matchedCards = new Set();
       for (const el of grid.querySelectorAll('.char-card, .loc-card, .timeline-item, .note-card')) {
         const item = this.loreItemForElement(el);
         if (!item) continue;
@@ -18095,8 +18096,19 @@ class NocturneWriter {
         const titles = (item.chapterIds || []).map(id => this.state.docs.find(doc => doc.id === id)?.title || '');
         const text = `${names.join(' ')} ${item.date || ''} ${item.body || item.role || ''} ${titles.join(' ')}`;
         const hidden = isSearching && !text.toLowerCase().includes(q);
+        if (!hidden) matchedCards.add(el);
         if (el.classList.contains('hidden') !== hidden) changed.push([el, hidden]);
         el.toggleAttribute('draggable', !isSearching && !window.Sortable);
+      }
+      if (grid.dataset.kbDividerView) {
+        const rows = this.knowledgeDividers.domRows(grid.dataset.dndZone, grid);
+        this.knowledgeDividers.updateMoveButtons(rows, isSearching);
+        const visible = isSearching ? visibleKnowledgeRows(rows, row => row.divider ? row.divider.text.toLowerCase().includes(q) : matchedCards.has(row.element)) : null;
+        for (const row of rows) {
+          if (!row.divider) continue;
+          const hidden = !!visible && !visible.has(row);
+          if (row.element.classList.contains('hidden') !== hidden) changed.push([row.element, hidden]);
+        }
       }
       if (changed.length) {
         const update = () => changed.forEach(([el, hidden]) => el.classList.toggle('hidden', hidden));
@@ -18681,13 +18693,13 @@ class NocturneWriter {
           if (dumpType === 'full-kb') {
             this.exportKbData({ type: 'nocturnmemory', lore: this.state.lore }, 'world_kb.nocturnmemory');
           } else if (dumpType === 'kb-characters') {
-            this.exportKbData({ type: 'nocturnecharacters', characters: this.state.lore.characters }, 'characters.nocturnecharacters');
+            this.exportKbData({ type: 'nocturnecharacters', characters: this.state.lore.characters, dividers: this.knowledgeDividers.all.filter(item => item.tab === 'characters') }, 'characters.nocturnecharacters');
           } else if (dumpType === 'kb-locations') {
-            this.exportKbData({ type: 'nocturneplaces', locations: this.state.lore.locations }, 'places.nocturneplaces');
+            this.exportKbData({ type: 'nocturneplaces', locations: this.state.lore.locations, dividers: this.knowledgeDividers.all.filter(item => item.tab === 'locations') }, 'places.nocturneplaces');
           } else if (dumpType === 'kb-timeline') {
             this.exportKbData({ type: 'nocturnetimelines', timeline: this.state.lore.timeline }, 'timeline.nocturnetimelines');
           } else if (dumpType === 'kb-notes') {
-            this.exportKbData({ type: 'nocturnenotes', notes: this.state.lore.notes }, 'notes.nocturnenotes');
+            this.exportKbData({ type: 'nocturnenotes', notes: this.state.lore.notes, dividers: this.knowledgeDividers.all.filter(item => item.tab === 'notes') }, 'notes.nocturnenotes');
           } else if (dumpType === 'single-entity') {
             const type = options.type;
             const item = options.item;
@@ -18987,6 +18999,7 @@ class NocturneWriter {
       const format = formats[data.type];
       if (!format || data[format[1]] === undefined) return null;
       lore = { [format[0]]: format[2] ? [data[format[1]]] : data[format[1]] };
+      if (!format[2] && knowledgeDividerTabs.has(format[0]) && data.dividers !== undefined) lore.dividers = data.dividers;
     }
     if (!lore) return null;
     this.validateProjectDump({ format: 'nocturnedump', payload: { lore } });
@@ -19005,6 +19018,8 @@ class NocturneWriter {
     const prepared = Object.entries(handlers).map(([key, [normalize]]) => [key, (lore[key] || []).map(normalize)]);
     const result = {};
     for (const [key, items] of prepared) { items.forEach(handlers[key][1]); result[key] = items.length; }
+    const dividers = normalizeKnowledgeDividers(lore.dividers).filter(item => data.type === 'nocturnmemory' || item.tab === formats[data.type][0]);
+    if (dividers.length) this.state.lore.dividers = [...new Map([...this.knowledgeDividers.all, ...dividers].map(item => [item.id, item])).values()];
     return result;
   }
 
@@ -19071,8 +19086,8 @@ class NocturneWriter {
       if (target.left < bounds.left || target.right > bounds.right) tabs.scrollTo({ left: tabs.scrollLeft + target.left - bounds.left - (tabs.clientWidth - target.width) / 2, behavior: this.shouldReduceSurfaceMotion() ? 'instant' : 'smooth' });
     });
     document.querySelectorAll('.mobile-tab-surface.active [data-dnd-zone], .mobile-panel [data-dnd-zone]').forEach((zone) => {
-      if (zone.__sortable) return;
-      this.setupKbSortable(zone);
+      if (!zone.__sortable) this.setupKbSortable(zone);
+      zone.__sortable?.option?.('disabled', zone.hasAttribute('data-kb-filtered'));
     });
   }
 
@@ -19088,7 +19103,7 @@ class NocturneWriter {
       zone.addEventListener('pointerdown', (e) => {
         const card = e.target.closest('.char-card, .loc-card, .timeline-item, .note-card');
         if (!card) return;
-        zone.querySelectorAll('.char-card, .loc-card, .timeline-item, .note-card').forEach((child) => {
+        zone.querySelectorAll('.char-card, .loc-card, .timeline-item, .note-card, .kb-text-divider').forEach((child) => {
           if (child._activeNocturneAnim || child.__kbEntranceAnimation) this.cancelElementAnimations(child);
         });
       }, { capture: true, passive: true });
@@ -19098,6 +19113,7 @@ class NocturneWriter {
     const zoneType = zone.dataset.dndZone;
     const isTimelineZone = ['timeline', 'subtimeline'].includes(zoneType);
     const mobile = this.isMobileLayout?.();
+    const dividerGrid = !!zone.dataset.kbDividerView;
     const sortable = new window.Sortable(zone, {
       animation: mobile ? KNOWLEDGE_CARD_MOTION.touchShuffle : KNOWLEDGE_CARD_MOTION.shuffle,
       easing: KNOWLEDGE_CARD_MOTION.easing,
@@ -19115,7 +19131,7 @@ class NocturneWriter {
       scrollSensitivity: mobile ? 42 : 36,
       scrollSpeed: mobile ? 9 : 10,
       handle: undefined,
-      draggable: '.char-card, .loc-card, .timeline-item, .note-card:not(.note-card-completed)',
+      draggable: '.char-card, .loc-card, .timeline-item, .note-card:not(.note-card-completed)' + (dividerGrid ? ', .kb-text-divider, .mobile-lore-card:not(.note-card-completed)' : ''),
       filter: '.empty-card, .mobile-empty-card, .doc-folder-empty, .workspace-empty, .workspace-single-empty, button, input, textarea, select, a, [data-action], .lore-card-actions, .mobile-lore-actions, .note-card-completed',
       preventOnFilter: false,
       onMove: (evt) => {
@@ -19133,7 +19149,7 @@ class NocturneWriter {
         window.getSelection()?.removeAllRanges();
 
         // Cancel active animations on all cards in container to prevent mid-flight glitches
-        event.from.querySelectorAll('.char-card, .loc-card, .timeline-item, .note-card').forEach((child) => {
+        event.from.querySelectorAll('.char-card, .loc-card, .timeline-item, .note-card, .kb-text-divider').forEach((child) => {
           if (child._activeNocturneAnim || child.__kbEntranceAnimation) this.cancelElementAnimations(child);
         });
 
@@ -19147,16 +19163,17 @@ class NocturneWriter {
           y: (event.originalEvent?.clientY || rect.top + rect.height / 2) - rect.top,
         };
 
-        this.kbDragState = {
+        const divider = !!event.item.dataset.kbDividerId;
+        this.kbDragState = divider ? null : {
           id: event.item.dataset.loreId,
           type: zoneType,
         };
-        if (zoneType !== 'workspaces') this.knowledgeWorkspace.beginExternal({ type: zoneType, id: event.item.dataset.loreId, worldId: this.state.activeLoreId || 'world', ...(zoneType === 'subtimeline' ? { parentId: zone.dataset.parentId } : {}) }, event);
+        if (!divider && zoneType !== 'workspaces') this.knowledgeWorkspace.beginExternal({ type: zoneType, id: event.item.dataset.loreId, worldId: this.state.activeLoreId || 'world', ...(zoneType === 'subtimeline' ? { parentId: zone.dataset.parentId } : {}) }, event);
         event.from.classList.add('is-dragging');
         this.updateTimelineConnectors(event.from);
       },
       onEnd: async (event) => {
-        if (zoneType !== 'workspaces' && this.knowledgeWorkspace.finishExternal(event)) {
+        if (!event.item.dataset.kbDividerId && zoneType !== 'workspaces' && this.knowledgeWorkspace.finishExternal(event)) {
           document.body.classList.remove('sortable-active');
           event.from.classList.remove('is-dragging'); event.to.classList.remove('is-dragging');
           this.kbSuppressClickUntil = Date.now() + 360; this.kbDragState = null; return;
@@ -19245,15 +19262,28 @@ class NocturneWriter {
       finally { this.knowledgeWorkspace.refreshManagers(); }
       return;
     }
-    const order = [...zone.querySelectorAll('[data-lore-id]')].map((el) => el.dataset.loreId);
     const list = type === 'subtimeline' ? this.timelineEvent(zone.dataset.parentId)?.subEvents : this.state.lore[type];
     if (!list) return;
+    const world = this.state.lore;
+    const rows = zone.dataset.kbDividerView ? this.knowledgeDividers.domRows(type, zone) : null;
+    const order = rows ? rows.filter(row => row.card).map(row => row.card.id) : [...zone.querySelectorAll('[data-lore-id]')].map(el => el.dataset.loreId);
+    const positions = new Map(order.map((id, index) => [id, index]));
+    const hasDividers = rows?.some(row => row.divider);
+    const before = hasDividers ? { dividers: world.dividers, order: list.map(item => [item, item.order]) } : null;
+    if (hasDividers) world.dividers = placeKnowledgeDividers(rows, world.dividers);
     list.forEach((item) => {
-      const index = order.indexOf(item.id);
-      if (index >= 0) item.order = index;
+      if (positions.has(item.id)) item.order = positions.get(item.id);
     });
     list.sort((a, b) => a.order - b.order);
-    await this.saveLore();
+    const saved = await this.saveLore();
+    if (hasDividers && this.state.lore === world) {
+      if (!saved) {
+        world.dividers = before.dividers;
+        before.order.forEach(([item, order]) => { item.order = order; });
+        list.sort((a, b) => a.order - b.order);
+      }
+      this.knowledgeDividers.refresh(type, saved ? zone : null);
+    }
   }
 
   async mobileReorderLore(button) {
@@ -20363,6 +20393,7 @@ class NocturneWriter {
     local.characters = (local.characters || []).map((item, index) => this.normalizeCharacter(item, index));
     local.locations = (local.locations || []).map((item, index) => this.normalizeLocation(item, index));
     local.timeline = (local.timeline || []).map((item, index) => this.normalizeTimelineEvent(item, index));
+    if (Object.hasOwn(local, 'dividers')) local.dividers = normalizeKnowledgeDividers(local.dividers);
     
     let sortedNotes = (local.notes || []).map((item, index) => this.normalizeNote(item, index));
     sortedNotes.sort((a, b) => {
@@ -20443,7 +20474,8 @@ class NocturneWriter {
 
     // Phase 2: After the smooth outline & checkmark transition completes (300ms delay), trigger re-sorting via FLIP
     setTimeout(async () => {
-      gridsToAnimate.forEach(grid => {
+      if (this.knowledgeDividers.all.some(item => item.tab === 'notes')) this.knowledgeDividers.refresh('notes');
+      else gridsToAnimate.forEach(grid => {
         // Mutate existing DOM inside the existing animateLayoutTransition helper
         this.animateLayoutTransition(grid, () => {
           // Sort DOM nodes inside the grid
@@ -24554,6 +24586,10 @@ ${raw}`;
       if (encrypted(item, label)) return;
       strings(item, ['title'], label);
       for (const key of ['characters', 'locations', 'timeline', 'notes', 'rules']) records(item[key], `${label}.${key}`, entity, { rules: key === 'rules' });
+      records(item.dividers, `${label}.dividers`, (divider, section) => {
+        strings(divider, ['text', 'tab', 'style', 'align', 'beforeId', 'afterId'], section);
+        if (!normalizeKnowledgeDividers([divider]).length) fail(section);
+      });
     };
     const pmNode = (node, label, depth = 0) => {
       if (depth > 100 || !isPlainObject(node) || typeof node.type !== 'string') fail(label);
@@ -24803,6 +24839,7 @@ ${raw}`;
         locations: (payload.lore?.locations || []).map((item, index) => this.normalizeLocation(item, index)),
         timeline: (payload.lore?.timeline || []).map((item, index) => this.normalizeTimelineEvent(item, index)),
         notes: (payload.lore?.notes || []).map((item, index) => this.normalizeNote(item, index)),
+        dividers: normalizeKnowledgeDividers(payload.lore?.dividers),
       };
       this.state.globalNotes = String(payload.globalNotes || '');
       this.state.globalBookmarks = structuredClone(payload.globalBookmarks || []);
@@ -24896,7 +24933,7 @@ ${raw}`;
       next.order = this.state.docs.length + index;
       return this.sanitizeDoc(next);
     });
-    for (const world of worlds) for (const collection of ['characters', 'locations', 'timeline', 'notes', 'rules']) {
+    for (const world of worlds) for (const collection of ['characters', 'locations', 'timeline', 'notes', 'rules', 'dividers']) {
       const existing = new Set(currentWorlds.flatMap(item => (item[collection] || []).map(entity => entity.id)));
       for (const item of world[collection] || []) this.remapId(item.id, idMap, collection, existing, report);
     }
@@ -24908,7 +24945,12 @@ ${raw}`;
           : ['documentIds', 'characterIds', 'locationIds', 'chapterIds', 'noteIds'].includes(key) && Array.isArray(child) ? child.map(id => idMap.get(id) || id)
           : key === 'characterRoles' && isPlainObject(child) ? Object.fromEntries(Object.entries(child).map(([id, role]) => [idMap.get(id) || id, role])) : remapReferences(child)]));
     };
-    const importedWorlds = worlds.map(remapReferences);
+    const importedWorlds = worlds.map(world => {
+      const next = remapReferences(world);
+      if (next.dividers) next.dividers = next.dividers.map(divider => ({ ...divider,
+        beforeId: idMap.get(divider.beforeId) || divider.beforeId, afterId: idMap.get(divider.afterId) || divider.afterId }));
+      return next;
+    });
     const bookmarkIds = new Map(), floatingIds = new Map();
     for (const record of [...docs, ...importedWorlds]) this.bookmarks.cloneRecordBookmarks(record, bookmarkIds);
     const notes = (await decode('floatingNotes', payload.floatingNotes)).map(note => {
