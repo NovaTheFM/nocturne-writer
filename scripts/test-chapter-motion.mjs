@@ -117,7 +117,7 @@ try {
     return result;
   });
 
-  await scenario('A real chapter drag lands, then Escape and releasing outside return it with the saved order intact', async (page, ids) => {
+  for (const selected of [true, false]) await scenario(`A ${selected ? 'selected' : 'non-selected'} chapter keeps its destination through every frame of landing`, async (page, ids) => {
     const card = id => page.locator(`#docs-container .doc-item[data-doc-id="${id}"]`);
     const folder = id => page.locator(`.folder-docs[data-folder-id="${id}"]`);
     const begin = async id => {
@@ -134,63 +134,82 @@ try {
       const targetFolder = await card(id).evaluate(node => node.parentElement.dataset.folderId);
       await page.waitForFunction(({ id, targetFolder }) => document.querySelector(`#docs-container [data-doc-id="${id}"]`)?.parentElement.dataset.folderId === targetFolder, { id: ids.first, targetFolder });
     };
+    if (!selected) await card(ids.second).locator('.doc-title').click();
     await page.evaluate(() => {
       const app = window.nocturneApp;
       app.state.settings.windowMaterial = true;
       app.applySettings();
-      const pickup = app.animateSortablePickup.bind(app), land = app.landSortableAtSlot.bind(app);
-      app.animateSortablePickup = item => {
-        pickup(item);
-        const ghost = document.querySelector('body > .sortable-drag.doc-item');
-        window.pickupOpacity = ghost?.__nocturneMotions?.get('sortable-pickup')?.animation.effect.getKeyframes().map(frame => Number(frame.opacity));
+      const land = app.landSidebarChapter.bind(app);
+      const pickup = app.animateSortablePickup.bind(app);
+      app.animateSortablePickup = (item, options) => {
+        pickup(item, options);
+        const ghost = document.querySelector('body > .chapter-drag-card');
+        const frames = ghost?.__nocturneMotions?.get('sortable-pickup')?.animation.effect.getKeyframes();
+        window.pickupChapter = ghost;
+        window.pickupChapterStyle = { solid: !!ghost && getComputedStyle(ghost).opacity === '1',
+          hasLift: frames?.length === 2 && frames[0].boxShadow !== frames[1].boxShadow };
       };
-      app.landSortableAtSlot = (item, source, options) => {
-        const finished = land(item, source, options);
-        item.__nocturneMotions?.get('chapter-landing')?.animation.pause();
+      app.landSidebarChapter = (item, source) => {
+        const release = { left: source.left, top: source.top, width: source.width, height: source.height };
+        const finished = land(item, source);
+        if (window.chapterDrop) {
+          window.chapterDrop.release = release;
+          item.__chapterLanding?.animation.pause();
+        }
         return finished;
       };
     });
     await begin(ids.first);
-    const pickup = await page.evaluate(() => window.pickupOpacity);
-    assert.ok(pickup?.[0] < pickup?.at(-1), JSON.stringify(pickup));
+    const pickup = await page.evaluate(() => window.pickupChapterStyle);
+    assert.deepEqual(pickup, { solid: true, hasLift: true });
     await moveAfter(ids.last);
+    await page.waitForFunction(id => {
+      const slot = document.querySelector(`#docs-container .doc-item[data-doc-id="${id}"]`);
+      return slot?.classList.contains('sortable-ghost') && !slot.__nocturneMotions?.has('sortable-placeholder');
+    }, ids.first);
     await card(ids.first).evaluate(slot => {
       window.chapterDrop = { slot, rect: slot.getBoundingClientRect().toJSON(), opacity: Number(getComputedStyle(slot).opacity) };
     });
     await page.mouse.up();
     await folder(ids.destination).locator(`[data-doc-id="${ids.first}"]`).waitFor();
     const landing = await card(ids.first).evaluate(async node => {
-      const { slot, rect, opacity } = window.chapterDrop;
-      const animation = node.__nocturneMotions?.get('chapter-landing')?.animation;
-      const preview = node.parentElement.querySelector(':scope > .sortable-destination-preview');
-      if (!animation || !preview) return null;
-      const card = preview.querySelector('.doc-item');
-      preview.inert = false;
-      preview.style.pointerEvents = 'auto';
+      const { slot, rect, opacity, release } = window.chapterDrop;
+      const { flight, animation } = node.__chapterLanding || {};
+      if (!animation || !flight) return null;
       const frame = () => new Promise(requestAnimationFrame);
       const samples = [];
-      for (const offset of [0, .12, .36, .7, .94]) {
-        animation.currentTime = animation.effect.getTiming().duration * offset;
-        node.closest('.docs-list-scroll').dispatchEvent(new Event('scroll'));
-        if (offset === .36) window.nocturneApp.renderDocs();
+      const duration = animation.effect.getTiming().duration;
+      const steps = Math.ceil(duration / (1000 / 60));
+      for (let index = 0; index <= steps; index++) {
+        animation.currentTime = Math.min(duration - .05, index * duration / steps);
+        if (index === Math.floor(steps / 3)) window.nocturneApp.renderDocs();
+        if (index === Math.floor(steps / 2)) node.closest('.docs-list-scroll').scrollTop += 14;
         await frame();
-        const pose = preview.getBoundingClientRect();
-        const isPainted = [2, 6, pose.height - 6, pose.height - 2].some(y =>
-          document.elementsFromPoint(pose.left + pose.width / 2, pose.top + y).includes(preview));
-        samples.push({ connected: preview.isConnected, opacity: Number(getComputedStyle(card).opacity), isPainted,
-          distance: Math.hypot(pose.left - rect.left, pose.top - rect.top), moving: node.getBoundingClientRect().top });
+        const pose = slot.getBoundingClientRect(), moving = flight.getBoundingClientRect();
+        samples.push({ connected: slot.isConnected && slot.classList.contains('chapter-drop-slot'),
+          opacity: Number(getComputedStyle(slot).opacity), airborne: flight.isConnected && getComputedStyle(flight).opacity === '1',
+          hover: flight.classList.contains('active'), clip: getComputedStyle(slot).clipPath,
+          distance: Math.hypot(pose.left - moving.left, pose.top - moving.top),
+          slotShift: Math.hypot(pose.left - rect.left, pose.top - rect.top),
+          startError: Math.max(...['left', 'top', 'width', 'height'].map(key => Math.abs(moving[key] - release[key]))) });
       }
-      const result = { sameCard: node === slot && animation.effect.target === slot, opacity, samples };
+      const result = { sameSlot: node === slot, sameFlight: flight === window.pickupChapter && flight === animation.effect.target,
+        opacity, samples };
       animation.finish();
+      window.chapterDrop = null;
       return result;
     });
-    assert.ok(landing?.sameCard && landing.opacity > 0 && landing.opacity < 1, JSON.stringify(landing));
-    assert.ok(landing.samples.every(sample => sample.connected && sample.distance < 1 && Math.abs(sample.opacity - landing.opacity) < .02), JSON.stringify(landing));
-    assert.ok(landing.samples[0].isPainted && landing.samples[1].isPainted, JSON.stringify(landing));
-    assert.ok(Math.abs(landing.samples[0].moving - landing.samples.at(-1).moving) > 4, JSON.stringify(landing));
-    await page.locator('.sortable-destination-preview').waitFor({ state: 'detached' });
+    assert.ok(landing?.sameSlot && landing.sameFlight && landing.opacity > 0 && landing.opacity < 1, JSON.stringify(landing));
+    assert.ok(landing.samples.every(sample => sample.connected && sample.airborne && sample.hover === selected &&
+      sample.clip === 'none' && Math.abs(sample.opacity - landing.opacity) < .02), JSON.stringify(landing));
+    assert.ok(landing.samples[0].startError < 1 && landing.samples[0].slotShift < 1 &&
+      landing.samples[0].distance > 4 && landing.samples.at(-1).distance < 1, JSON.stringify(landing));
+    assert.ok(landing.samples.every((sample, index, samples) => !index || sample.distance <= samples[index - 1].distance + 1), JSON.stringify(landing));
+    await page.locator('.chapter-landing-flight').waitFor({ state: 'detached' });
+    assert.equal(await card(ids.first).evaluate(node => node.classList.contains('chapter-drop-slot')), false);
     assert.equal(await card(ids.first).evaluate(node => Number(getComputedStyle(node).opacity)), 1);
     await page.waitForFunction(async ({ first, destination }) => (await window.nocturneApp.db.get('docs', first))?.folderId === destination, ids);
+    if (!selected) return landing;
     await card(ids.second).locator('.doc-title').click();
     assert.equal(await card(ids.second).getAttribute('aria-current'), 'true');
 
@@ -204,17 +223,17 @@ try {
       await page.locator('body > .sortable-drag.doc-item').waitFor({ state: 'detached' });
       const returned = await card(ids.first).evaluate(node => ({
         folder: node.parentElement.dataset.folderId,
-        running: !!node.__chapterReturn,
+        running: !!node.__chapterLanding,
       }));
       assert.equal(returned.folder, ids.destination);
       assert.equal(returned.running, true);
       if (byEscape) await page.mouse.up();
-      await page.locator('.chapter-return-clone').waitFor({ state: 'detached' });
+      await page.locator('.chapter-landing-flight').waitFor({ state: 'detached' });
       assert.equal(await card(ids.first).evaluate(node => node.style.visibility), '');
       assert.equal(await page.evaluate(async id => (await window.nocturneApp.db.get('docs', id)).folderId, ids.first), ids.destination);
       captures.push(returned);
     }
-    return { captures };
+    return { ...landing, captures };
   });
 
   await scenario('Mobile folder reversal and touch cancellation preserve state and chapter order', async (page, ids) => {

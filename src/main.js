@@ -9466,7 +9466,7 @@ class NocturneWriter {
           </div>
         </div>
         <div data-folder-id="${escapeHtml(folder.id)}" class="folder-docs ${collapsed ? 'collapsed' : ''}" ${collapsed ? 'inert' : ''}>
-        ${docs.length ? docs.map((doc) => {
+        ${docs.map((doc) => {
           const isBook = doc.docType === 'book-chapter';
           const isNew = this.state.newlyCreatedId === doc.id;
           const entranceClass = isNew ? ' new-doc-entrance' : '';
@@ -9489,7 +9489,8 @@ class NocturneWriter {
             </div>
             ` : ''}
           </div>
-        `}).join('') : this.folderEmptyState(folder.id, q)}
+        `}).join('')}
+        ${this.folderEmptyState(folder.id, q)}
         </div>
       `;
     }).join(''), { key: 'documents' });
@@ -9649,7 +9650,7 @@ class NocturneWriter {
     // 1. Record current positions of all animated elements inside container
     const matched = targets || Array.from(container.querySelectorAll('.doc-item, .section-title, .char-card, .loc-card, .timeline-item, .note-card, .kb-text-divider, [data-kb-divider-view="mobile"] > .mobile-lore-card'));
     const rawCandidates = matched.length ? matched : Array.from(container.children);
-    const candidateList = rawCandidates.filter(el => !el.matches('h1, h2, h3, h4, header, .kb-header, .kb-pane-breadcrumb, .pane-back-btn, .sortable-destination-preview, .sortable-destination-card'));
+    const candidateList = rawCandidates.filter(el => !el.matches('h1, h2, h3, h4, header, .kb-header, .kb-pane-breadcrumb, .pane-back-btn, .sortable-destination-preview, .sortable-destination-card, .chapter-drop-slot'));
     const visibility = new Map(candidateList.map(element => [element, element.getClientRects().length ? { rect: element.getBoundingClientRect(), font: getComputedStyle(element).font, color: getComputedStyle(element).color } : null]));
     const animatePresence = () => {
       for (const [element, before] of visibility) {
@@ -10282,7 +10283,6 @@ class NocturneWriter {
     const folderDocsEl = document.querySelector(`.section-title[data-folder-id="${folderId}"] + .folder-docs`);
     if (folderDocsEl && !this.isMobileLayout()) {
       const emptyState = folderDocsEl.querySelector('.doc-folder-empty');
-      if (emptyState) emptyState.remove();
 
       const isBook = doc.docType === 'book-chapter';
       const docHtml = ui`
@@ -10309,7 +10309,7 @@ class NocturneWriter {
       tempDiv.innerHTML = docHtml.trim();
       const cardElement = tempDiv.firstChild;
       if (cardElement) {
-        folderDocsEl.appendChild(cardElement);
+        folderDocsEl.insertBefore(cardElement, emptyState);
         setTimeout(() => {
           cardElement.classList.remove('new-doc-entrance');
           if (this.state.newlyCreatedId === doc.id) {
@@ -11067,6 +11067,7 @@ class NocturneWriter {
 
   animateChapterLanding(item, from, { returning = false } = {}) {
     if (!from || !item.isConnected || this.shouldReduceSurfaceMotion()) return;
+    if (from.flight) return this.landSidebarChapter(item, from);
     const rect = returning ? item.getBoundingClientRect() : from.slot.rect;
     const dx = from.left - rect.left, dy = from.top - rect.top;
     const distance = Math.hypot(dx, dy);
@@ -11103,19 +11104,73 @@ class NocturneWriter {
     return motion.finished;
   }
 
-  updateFolderEmptyPlaceholders() {
-    document.querySelectorAll('.sidebar .folder-docs').forEach((zone) => {
-      const hasDocs = zone.querySelectorAll('.doc-item').length > 0;
-      let emptyPlaceholder = zone.querySelector('.doc-folder-empty');
-      if (!hasDocs && !emptyPlaceholder) {
-        const template = document.createElement('template');
-        template.innerHTML = this.folderEmptyState(zone.dataset.folderId);
-        emptyPlaceholder = template.content.firstElementChild;
-        zone.appendChild(emptyPlaceholder);
-      } else if (hasDocs && emptyPlaceholder) {
-        emptyPlaceholder.remove();
-      }
-    });
+  landSidebarChapter(item, from) {
+    const target = item.getBoundingClientRect();
+    if (!target.width || !target.height || !from.width || !from.height) return;
+    const flight = from.flight;
+    item.__chapterLanding?.cancel();
+    item.__nocturneMotions?.get('chapter-settle')?.animation.cancel();
+    item.classList.add('chapter-drop-slot');
+    const slotOpacity = Number(getComputedStyle(item).opacity);
+    const previewFade = from.slot.opacity === slotOpacity ? null : this.runMotion(item, [
+      { opacity: from.slot.opacity }, { opacity: slotOpacity },
+    ], { channel: 'sortable-placeholder', duration: 150, fill: 'backwards' });
+
+    // Sortable detached its fallback element in this event. Keep that same surface above the sidebar until contact.
+    flight.classList.remove('sortable-drag', 'sortable-fallback-drag', 'sortable-chosen', 'chapter-drag-card');
+    flight.classList.add('chapter-landing-flight');
+    flight.removeAttribute('data-doc-id');
+    flight.removeAttribute('aria-current');
+    flight.setAttribute('aria-hidden', 'true');
+    flight.inert = true;
+    Object.assign(flight.style, from.appearance, { transform: 'none', transformOrigin: 'top left' });
+    let anchored;
+    const anchor = rect => {
+      if (!anchored || rect.left !== anchored.left) flight.style.left = `${rect.left}px`;
+      if (!anchored || rect.top !== anchored.top) flight.style.top = `${rect.top}px`;
+      if (!anchored || rect.width !== anchored.width) flight.style.width = `${rect.width}px`;
+      if (!anchored || rect.height !== anchored.height) flight.style.height = `${rect.height}px`;
+      anchored = rect;
+    };
+    anchor(target);
+    document.body.append(flight);
+    const dx = from.left - target.left, dy = from.top - target.top;
+    const motion = this.runMotion(flight, [
+      { translate: `${dx}px ${dy}px`, scale: `${from.width / target.width} ${from.height / target.height}` },
+      { translate: '0 0', scale: '1' },
+    ], { channel: 'chapter-landing', duration: 255 + Math.min(145, Math.hypot(dx, dy) * .36),
+      easing: 'cubic-bezier(.24, .24, .25, 1)', fill: 'both', startFromCurrent: false });
+    let frame;
+    const finish = landed => {
+      if (item.__chapterLanding !== landing) return;
+      item.__chapterLanding = null;
+      cancelAnimationFrame(frame);
+      previewFade?.animation?.cancel();
+      if (landed) item.classList.add('chapter-landing-settle');
+      item.classList.remove('chapter-drop-slot');
+      flight.remove();
+      motion.animation?.cancel();
+      if (!landed || !item.isConnected) return;
+      const { backgroundColor, borderColor, boxShadow } = getComputedStyle(item);
+      const settle = this.runMotion(item, [from.appearance, { backgroundColor, borderColor, boxShadow }], {
+        channel: 'chapter-settle', duration: 170, easing: 'ease-out', fill: 'backwards',
+      });
+      settle.finished.then(() => {
+        if (!item.__nocturneMotions?.has('chapter-settle')) item.classList.remove('chapter-landing-settle');
+      });
+    };
+    const followSlot = () => {
+      if (!item.isConnected || !flight.isConnected) { finish(false); return; }
+      const rect = item.getBoundingClientRect();
+      if (!rect.width || !rect.height) { finish(false); return; }
+      anchor(rect);
+      flight.classList.toggle('active', item.classList.contains('active'));
+      frame = requestAnimationFrame(followSlot);
+    };
+    const landing = { flight, animation: motion.animation, cancel: () => finish(false) };
+    item.__chapterLanding = landing;
+    frame = requestAnimationFrame(followSlot);
+    return motion.finished.then(finish);
   }
 
   setupMobileDocSortables() {
@@ -11196,11 +11251,13 @@ class NocturneWriter {
     document.body.classList.add('sortable-active');
     from.classList.add('is-dragging');
     window.getSelection()?.removeAllRanges();
+    item.__chapterLanding?.cancel();
+    item.__nocturneMotions?.get('chapter-settle')?.animation.cancel();
     item.__nocturneMotions?.get('chapter-landing')?.animation.cancel();
     Flip.killFlipsOf(item);
     item.classList.remove('new-doc-entrance');
     Sortable.ghost?.classList.remove('new-doc-entrance');
-    this.animateSortablePickup(item);
+    this.animateSortablePickup(item, { sidebarChapter: !mobile });
     if (!mobile) {
       const id = item.dataset.docId;
       const worldId = this.state.docs.find(doc => doc.id === id)?.loreId || 'world';
@@ -11209,18 +11266,25 @@ class NocturneWriter {
     }
   }
 
-  animateSortablePickup(item, { solid = false } = {}) {
+  animateSortablePickup(item, { solid = false, sidebarChapter = false } = {}) {
     this.sortableRelease = null;
     item.__sortableLanding?.();
     const preview = Sortable.ghost;
-    if (!preview?.isConnected || this.shouldReduceSurfaceMotion()) return;
+    if (!preview?.isConnected) return;
+    if (sidebarChapter) {
+      preview.classList.remove('chapter-drop-slot', 'chapter-landing-settle');
+      preview.classList.add('chapter-drag-card');
+    }
+    if (this.shouldReduceSurfaceMotion()) return;
     const opacity = Number(getComputedStyle(preview).opacity);
-    const frames = solid ? [{ scale: .98 }, { scale: 1 }] : [{ opacity: opacity * .18 }, { opacity }];
+    const frames = sidebarChapter
+      ? [{ boxShadow: '0 3px 10px rgba(0,0,0,.16)' }, { boxShadow: getComputedStyle(preview).boxShadow }]
+      : solid ? [{ scale: .98 }, { scale: 1 }] : [{ opacity: opacity * .18 }, { opacity }];
     this.runMotion(preview, frames, {
       channel: 'sortable-pickup', duration: 185, fill: 'backwards',
     });
     this.runMotion(item, [{ opacity: 1 }, { opacity: Number(getComputedStyle(item).opacity) }], {
-      channel: 'sortable-placeholder', duration: 195, fill: 'backwards', startFromCurrent: false,
+      channel: 'sortable-placeholder', duration: sidebarChapter ? 155 : 195, fill: 'backwards', startFromCurrent: false,
     });
   }
 
@@ -11234,6 +11298,7 @@ class NocturneWriter {
       const { backgroundColor, borderColor, boxShadow } = floating;
       this.sortableRelease = {
         item, left, top, width, height, opacity: Number(floating.opacity),
+        flight: preview.classList.contains('chapter-drag-card') ? preview : null,
         appearance: { backgroundColor, borderColor, boxShadow },
         slot: {
           parent: item.parentElement, rect: item.getBoundingClientRect(), width: item.offsetWidth, height: item.offsetHeight,
@@ -11370,13 +11435,6 @@ class NocturneWriter {
     } else {
       const saving = changed && this.persistDocsDomOrder([event.from, event.to]);
       const landing = this.animateChapterLanding(drag.item, release);
-      if (!drag.mobile && event.from !== event.to) {
-        Promise.resolve(landing).then(() => {
-          if (this.chapterDrag) { this.chapterDrag.refresh = true; return; }
-          const scroll = drag.from.closest('.docs-list-scroll');
-          this.animateLayoutTransition(scroll, () => this.updateFolderEmptyPlaceholders(), { duration: .33 });
-        });
-      }
       if (saving) {
         try { await saving; if (drag.mobile) { await landing; this.renderDocs(); } }
         catch (error) { this.toast(msg`Не удалось сохранить порядок глав: ${error.message}`); }
@@ -13805,6 +13863,8 @@ class NocturneWriter {
     }
     if (element.__surfaceAction) element.classList.add('surface-busy');
     if (element.__sortableLanding) element.classList.add('sortable-card-landing');
+    if (element.__chapterLanding) element.classList.add('chapter-drop-slot');
+    if (element.__nocturneMotions?.has('chapter-settle')) element.classList.add('chapter-landing-settle');
     if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
       if (element !== focus && element.value !== next.value) element.value = next.value;
       if (element instanceof HTMLInputElement) element.checked = next.checked;
