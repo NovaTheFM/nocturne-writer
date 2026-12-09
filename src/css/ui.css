@@ -1161,8 +1161,9 @@ body.material .floating-menu-portal .popover-surface {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transform: scale(.985);
-  transition: opacity 170ms ease, transform 170ms ease, background 170ms ease, border-color 170ms ease;
+  transform: scale(.992);
+  transition: opacity 220ms var(--surface-exit-easing), transform 240ms var(--surface-exit-easing),
+              background-color 200ms var(--surface-enter-easing), border-color 200ms var(--surface-enter-easing), visibility 0s linear 240ms;
 }
 .pane-drop-overlay > div {
   display: inline-flex;
@@ -1185,6 +1186,8 @@ body.material .floating-menu-portal .popover-surface {
   opacity: 1;
   visibility: visible;
   transform: scale(1);
+  transition: opacity 245ms var(--surface-enter-easing), transform 270ms var(--surface-enter-easing),
+              background-color 200ms var(--surface-enter-easing), border-color 200ms var(--surface-enter-easing), visibility 0s;
 }
 .doc-pane-drop-active .workspace-stage[data-mode="split"] .workspace-pane.drop-hover .pane-drop-overlay {
   background: rgba(var(--accent-rgb, 139, 92, 246),.16);
@@ -2341,15 +2344,15 @@ body.ctrl-pressed .entity-family-link:hover {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transform: translateY(-8px);
-  transition: opacity 180ms ease, transform 180ms ease, visibility 0s linear 180ms;
+  transform: translateY(-6px);
+  transition: opacity 210ms var(--surface-exit-easing), transform 220ms var(--surface-exit-easing), visibility 0s linear 220ms;
 }
 .doc-search-panel.active {
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
   transform: translateY(0);
-  transition-delay: 0s;
+  transition: opacity 255ms var(--surface-enter-easing), transform 280ms var(--surface-enter-easing), visibility 0s;
 }
 .doc-search-panel-row {
   display: grid;
@@ -6317,6 +6320,14 @@ body.theme-paper .mini-text-btn:hover {
   align-items: center;
   gap: 6px;
   min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  text-align: start;
   cursor: pointer;
   user-select: none;
 }
@@ -6341,20 +6352,14 @@ body.theme-paper .mini-text-btn:hover {
 .section-title:hover .folder-actions {
   opacity: 1;
 }
-.folder-chevron {
-  transition: transform 0.2s ease;
-}
 .folder-docs {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  transition: max-height 0.3s ease, opacity 0.3s ease;
   overflow: visible;
-  max-height: 2000px;
   opacity: 1;
 }
 .folder-docs.collapsed {
-  max-height: 0;
   opacity: 0;
   overflow: hidden;
   pointer-events: none;

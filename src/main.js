@@ -76,6 +76,7 @@ if (typeof window !== 'undefined') {
 const LIVE_PREFIX = 'nocturne-live-v3-';
 const STORAGE_WARNINGS = [];
 const REVIEW_MODES = new Set(['write', 'editor', 'finalization']);
+const CHAPTER_LAYOUT_ROWS = '.section-title, .mobile-folder-head, .doc-item, .doc-folder-empty, .mobile-empty-card';
 
 function noteDocumentContent(note) {
   return structuredClone({
@@ -290,7 +291,7 @@ class NocturneWriter {
     this.assistantPanelMessage = '';
     this.splitMenuOpen = false;
     this.docPaneDropState = null;
-    this.docDragSnapshot = null;
+    this.chapterDrag = null;
     this.activeFloatingMenuKey = '';
     this.floatingMenuCloseTimers = new Map();
     this.searchSession = null;
@@ -2661,10 +2662,10 @@ class NocturneWriter {
             return ui`
               <section class="mobile-folder" data-folder-id="${escapeHtml(folder.id)}">
                 <div class="mobile-folder-toolbar"><button class="mobile-folder-head" data-action="toggle-folder" data-folder="${escapeHtml(folder.id)}" aria-expanded="${!collapsed}">
-                  <span><i class="bx bx-chevron-${collapsed ? 'right' : 'down'}"></i>${escapeHtml(this.folderDisplayTitle(folder))}</span>
+                  <span><i class="bx bx-chevron-down folder-chevron" aria-hidden="true"></i>${escapeHtml(this.folderDisplayTitle(folder))}</span>
                   <small>${docs.length}</small>
                 </button><button class="mini-icon-btn mobile-folder-menu" data-action="mobile-folder-menu" data-folder-id="${escapeHtml(folder.id)}" aria-label="Действия папки ${escapeHtml(this.folderDisplayTitle(folder))}" aria-haspopup="menu" aria-expanded="false"><i class="bx bx-dots-horizontal-rounded"></i></button></div>
-                <div class="mobile-folder-docs ${collapsed ? 'collapsed' : ''}">
+                <div class="mobile-folder-docs ${collapsed ? 'collapsed' : ''}" ${collapsed ? 'inert' : ''}>
                   ${docs.length ? docs.map((doc) => this.mobileDocCard(doc)).join('') : `<div class="mobile-empty-card"><i class="bx ${q ? 'bx-search' : 'bx-file-blank'}" aria-hidden="true"></i><span>${q ? t('Совпадений нет') : t('Документов пока нет')}</span>${q ? '' : ui`<button class="mini-text-btn" data-action="new-doc" data-folder-id="${escapeHtml(folder.id)}">Создать</button>`}</div>`}
                 </div>
               </section>`;
@@ -2678,7 +2679,7 @@ class NocturneWriter {
     const updated = doc.updatedAt ? new Date(doc.updatedAt).toLocaleDateString(getLocaleName()) : '';
     const isBook = doc.docType === 'book-chapter';
     return ui`
-      <article class="doc-item mobile-doc-card ${isBook ? 'book-chapter-card' : ''} ${doc.id === this.state.activeDocId ? 'active' : ''}" data-doc-id="${escapeHtml(doc.id)}">
+      <article class="doc-item mobile-doc-card ${isBook ? 'book-chapter-card' : ''} ${doc.id === this.state.activeDocId ? 'active' : ''}" data-doc-id="${escapeHtml(doc.id)}" ${doc.id === this.state.activeDocId ? 'aria-current="true"' : ''}>
         <div>
           ${isBook ? `
           <div class="book-chapter-header">
@@ -3769,7 +3770,7 @@ class NocturneWriter {
       <div class="entity-hover-card" id="entity-hover-card" aria-hidden="true"></div>
       <div class="entity-hover-card entity-preview-card" id="entity-preview-card" aria-hidden="true"></div>
       <div class="app-context-menu popover-surface" id="app-context-menu" aria-hidden="true"></div>
-      <div class="doc-search-panel popover-surface" id="doc-search-panel" aria-hidden="true"></div>
+      <div class="doc-search-panel popover-surface" id="doc-search-panel" aria-hidden="true" inert></div>
       <div class="search-navigator" id="search-navigator" aria-hidden="true"></div>
       <div class="review-navigator" id="review-navigator" aria-hidden="true"></div>
       <div class="settings-help-tooltip" id="settings-help-tooltip" aria-hidden="true"></div>
@@ -3892,6 +3893,13 @@ class NocturneWriter {
   }
 
   renderMobileShell() {
+    if (this.chapterDrag?.mobile) {
+      const inOverlay = this.chapterDrag.from.closest('#mobile-panel');
+      const staysInList = this.isMobileLayout()
+        && (inOverlay ? this.state.mobile.panel === 'docs' : this.state.mobile.activeTab === 'docs' && !this.state.mobile.panel);
+      if (staysInList) { this.chapterDrag.refresh = true; return; }
+      this.cancelChapterDrag();
+    }
     this.bookmarks.refresh();
     this.updateRuntimeClasses();
     if (this.isMobileLayout() && this.macroRecordingState && (this.state.mobile.panel !== 'settings' || this.state.mobile.settingsTab !== 'macros')) {
@@ -4186,6 +4194,9 @@ class NocturneWriter {
     document.addEventListener('mouseout', (event) => this.handleFloatingNoteMenuMouseOut(event));
     document.addEventListener('pointermove', (event) => this.handleDocPaneDragMove(event), true);
     document.addEventListener('pointerup', (event) => this.handleDocPaneDragEnd(event), true);
+    for (const type of ['pointerup', 'pointercancel', 'mouseup', 'touchend', 'touchcancel']) {
+      document.addEventListener(type, (event) => this.captureChapterRelease(event), true);
+    }
     document.addEventListener('mouseover', (event) => this.handleSettingsTooltipEnter(event));
     document.addEventListener('mouseout', (event) => this.handleSettingsTooltipLeave(event));
     document.addEventListener('focusin', (event) => this.handleSettingsTooltipEnter(event));
@@ -5619,7 +5630,7 @@ class NocturneWriter {
   handleDocPointerUpCapture(event) {
     const candidate = this.docClickCandidate;
     this.docClickCandidate = null;
-    if (!candidate || Date.now() < this.kbSuppressClickUntil) return;
+    if (!candidate || this.chapterDrag) return;
     if (event.target.closest?.('.doc-context-menu, .doc-menu-btn, button')) return;
     const dx = Math.abs(event.clientX - candidate.x);
     const dy = Math.abs(event.clientY - candidate.y);
@@ -6783,6 +6794,10 @@ class NocturneWriter {
 
   handleKeydown(event) {
     if (this.interfaceLanguage.busy || document.getElementById('language-onboarding')) return;
+    if (event.key === 'Escape' && this.cancelChapterDrag()) {
+      event.preventDefault();
+      return;
+    }
     const noteReader = event.target.closest?.('.note-read-mode') || document.querySelector('#kb-modal.active .note-read-mode, #mobile-tab-surface.active .note-read-mode, #mobile-overlay.active .note-read-mode, .workspace-pane.active-pane .note-read-mode');
     if ((event.ctrlKey || event.metaKey) && !event.altKey && event.code === 'KeyF' && noteReader) {
       event.preventDefault(); this.toggleNoteReadSearch(noteReader); return;
@@ -9306,10 +9321,12 @@ class NocturneWriter {
 
   updateActiveDocHighlight() {
     const activeDocId = this.state.activeDocId;
-    const docItems = document.querySelectorAll('#docs-container .doc-item');
+    const docItems = document.querySelectorAll('#docs-container .doc-item[data-doc-id], .mobile-folder-docs .mobile-doc-card[data-doc-id]');
     docItems.forEach((el) => {
       const isCardActive = el.dataset.docId === activeDocId;
       el.classList.toggle('active', isCardActive);
+      if (isCardActive) el.setAttribute('aria-current', 'true');
+      else el.removeAttribute('aria-current');
     });
   }
 
@@ -9317,8 +9334,10 @@ class NocturneWriter {
     const q = (query || '').toLowerCase().trim();
     const container = document.getElementById('docs-container');
     if (!container) return;
+    if (this.chapterDrag) { this.chapterDrag.refresh = true; return; }
     if (animate && this.isSurfaceVisible(container)) {
-      this.animateLayoutTransition(container.querySelector('.docs-list-scroll') || container, () => this.applyDocSearch(query, false));
+      const list = container.querySelector('.docs-list-scroll') || container;
+      this.animateLayoutTransition(list, () => this.applyDocSearch(query, false), { targets: [...list.querySelectorAll(CHAPTER_LAYOUT_ROWS)] });
       return;
     }
 
@@ -9357,25 +9376,12 @@ class NocturneWriter {
 
       totalVisibleDocs += visibleCount;
 
-      if (q) {
-        const hasMatches = visibleCount > 0;
-        if (folderTitle) folderTitle.classList.toggle('hidden', !hasMatches);
-        folderDocs.classList.toggle('hidden', !hasMatches);
-        if (hasMatches) {
-          folderDocs.classList.remove('collapsed');
-        }
-      } else {
-        const isCollapsed = folderId ? this.state.collapsedFolders.includes(folderId) : false;
-        if (folderTitle) {
-          folderTitle.classList.remove('hidden');
-          const chevron = folderTitle.querySelector('.folder-chevron');
-          if (chevron) {
-            chevron.className = `bx bx-chevron-${isCollapsed ? 'right' : 'down'} folder-chevron`;
-          }
-        }
-        folderDocs.classList.remove('hidden');
-        folderDocs.classList.toggle('collapsed', isCollapsed);
-      }
+      const hidden = !!q && !visibleCount;
+      folderTitle?.classList.toggle('hidden', hidden);
+      folderDocs.classList.toggle('hidden', hidden);
+      this.setChapterFolderCollapsed(folderDocs, folderTitle?.querySelector('.section-title-left'),
+        !q && this.state.collapsedFolders.includes(folderId), { animate: false });
+      this.configureChapterSortable(folderDocs);
     });
 
     if (q && totalVisibleDocs === 0) {
@@ -9391,6 +9397,7 @@ class NocturneWriter {
   }
 
   renderDocs() {
+    if (this.chapterDrag) { this.chapterDrag.refresh = true; return; }
     this.cleanupSortableDragState();
     const container = document.getElementById('docs-container');
     if (!container) return;
@@ -9424,29 +9431,29 @@ class NocturneWriter {
     const q = this.state.docSearch.toLowerCase().trim();
 
     this.updateSurfaceHTML(scrollEl, this.state.folders.map((folder) => {
-      const collapsed = this.state.collapsedFolders.includes(folder.id);
+      const collapsed = !q && this.state.collapsedFolders.includes(folder.id);
       let docs = this.state.docs
         .filter((doc) => doc.folderId === folder.id)
         .sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || a.order - b.order);
       return ui`
         <div class="section-title" data-folder-id="${folder.id}">
-          <div class="section-title-left" data-action="toggle-folder" data-folder="${folder.id}">
-            <i class="bx bx-chevron-${collapsed ? 'right' : 'down'} folder-chevron"></i>
+          <button type="button" class="section-title-left" data-action="toggle-folder" data-folder="${folder.id}" aria-expanded="${!collapsed}">
+            <i class="bx bx-chevron-down folder-chevron" aria-hidden="true"></i>
             <span>${escapeHtml(this.folderDisplayTitle(folder))}</span>
-          </div>
+          </button>
           <div class="folder-actions">
             <button class="btn-icon" data-action="new-doc" data-folder-id="${escapeHtml(folder.id)}" title="Новый документ"><i class="bx bx-plus"></i></button>
             <button class="btn-icon" data-action="rename-folder" data-folder-id="${escapeHtml(folder.id)}" title="Переименовать папку"><i class="bx bx-edit-alt"></i></button>
             <button class="btn-icon" data-action="delete-folder" data-folder-id="${escapeHtml(folder.id)}" title="Удалить папку"><i class="bx bx-trash"></i></button>
           </div>
         </div>
-        <div data-folder-id="${escapeHtml(folder.id)}" class="folder-docs ${collapsed ? 'collapsed' : ''}">
+        <div data-folder-id="${escapeHtml(folder.id)}" class="folder-docs ${collapsed ? 'collapsed' : ''}" ${collapsed ? 'inert' : ''}>
         ${docs.length ? docs.map((doc) => {
           const isBook = doc.docType === 'book-chapter';
           const isNew = this.state.newlyCreatedId === doc.id;
           const entranceClass = isNew ? ' new-doc-entrance' : '';
           return ui`
-          <div class="doc-item ${isBook ? 'book-chapter-card' : ''} ${doc.id === this.state.activeDocId ? 'active' : ''} ${doc.pinned ? 'pinned' : ''}${entranceClass}" data-doc-id="${doc.id}">
+          <div class="doc-item ${isBook ? 'book-chapter-card' : ''} ${doc.id === this.state.activeDocId ? 'active' : ''} ${doc.pinned ? 'pinned' : ''}${entranceClass}" data-doc-id="${doc.id}" ${doc.id === this.state.activeDocId ? 'aria-current="true"' : ''}>
             ${isBook ? `
             <div class="book-chapter-header">
               <span class="book-work-info"><i class="bx bx-library"></i> <span>${escapeHtml(doc.workTitle || t('Книга'))}${doc.volume ? ` · ${escapeHtml(doc.volume)}` : ''}</span></span>
@@ -9604,63 +9611,15 @@ class NocturneWriter {
     return { x: 0, y: 0 };
   }
 
-  cancelElementAnimations(el, { smooth = false } = {}) {
+  cancelElementAnimations(el) {
     if (!el) return;
-    const vis = this.getVisualTranslate(el);
-    const hasActiveMotion = !!(el._activeNocturneAnim || (typeof el.getAnimations === 'function' && el.getAnimations().length > 0) || Math.abs(vis.x) > 0.5 || Math.abs(vis.y) > 0.5);
-
-    if (el._activeFlightClone) {
-      try {
-        el._activeFlightClone.remove();
-      } catch (err) {}
-      el._activeFlightClone = null;
-      el.style.visibility = '';
-    }
-    if (el._activeNocturneAnim) {
-      try {
-        el._activeNocturneAnim.cancel();
-      } catch (err) {}
-      el._activeNocturneAnim = null;
-    }
-    if (typeof el.getAnimations === 'function') {
-      try {
-        el.getAnimations().forEach((anim) => anim.cancel());
-      } catch (err) {}
-    }
-    if (typeof Flip !== 'undefined') {
-      try { Flip.killFlipsOf(el); } catch (err) {}
-    }
+    const animation = el._activeNocturneAnim;
+    el._activeNocturneAnim = null;
+    animation?.cancel();
+    el.__kbEntranceAnimation?.cancel();
+    if (typeof Flip !== 'undefined' && el._isFlippingGrid) Flip.killFlipsOf(el);
     el.classList.remove('new-card-entrance', 'new-doc-entrance', 'kb-enter-card', 'is-flipping');
     el._isFlippingGrid = false;
-
-    if (smooth && !this.shouldReduceSurfaceMotion() && hasActiveMotion && (Math.abs(vis.x) > 0.5 || Math.abs(vis.y) > 0.5)) {
-      const cancelAnim = el.animate([
-        { transform: `translate3d(${vis.x}px, ${vis.y}px, 0)` },
-        { transform: 'translate3d(0px, 0px, 0)' }
-      ], {
-        duration: 220,
-        easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
-        fill: 'none'
-      });
-      el._activeNocturneAnim = cancelAnim;
-      cancelAnim.onfinish = () => {
-        if (el._activeNocturneAnim === cancelAnim) {
-          el._activeNocturneAnim = null;
-          el.style.transition = '';
-          el.style.transform = '';
-          el.style.zIndex = '';
-          el.style.boxShadow = '';
-          el.style.transformOrigin = '';
-        }
-      };
-      return;
-    }
-
-    el.style.transition = '';
-    el.style.transform = '';
-    el.style.zIndex = '';
-    el.style.boxShadow = '';
-    el.style.transformOrigin = '';
   }
 
   animateLayoutTransition(container, mutateDOM, { targets = null, duration = .46 } = {}) {
@@ -9696,9 +9655,15 @@ class NocturneWriter {
       mutateDOM();
       animatePresence();
       const transitions = new Map(flipTargets.map(element => [element, element.style.transition]));
-      flipTargets.forEach(element => { element.style.transition = 'none'; element.classList.add('is-flipping'); });
+      flipTargets.forEach(element => {
+        element.__layoutTransitions = transitions;
+        element.style.transition = 'none';
+        element.classList.add('is-flipping');
+      });
       const restore = () => {
         flipTargets.forEach(el => {
+          if (el.__layoutTransitions !== transitions) return;
+          el.__layoutTransitions = null;
           el.style.transition = transitions.get(el);
           el.classList.remove('is-flipping');
           el._isFlippingGrid = false;
@@ -9712,7 +9677,7 @@ class NocturneWriter {
         absolute: false,
         nested: true,
         onStart: () => {
-          flipTargets.forEach(el => { el._isFlippingGrid = true; });
+          flipTargets.forEach(el => { if (el.__layoutTransitions === transitions) el._isFlippingGrid = true; });
         },
         onComplete: restore,
         onInterrupt: restore,
@@ -10302,7 +10267,7 @@ class NocturneWriter {
 
       const isBook = doc.docType === 'book-chapter';
       const docHtml = ui`
-      <div class="doc-item ${isBook ? 'book-chapter-card' : ''} active new-doc-entrance" data-doc-id="${doc.id}">
+      <div class="doc-item ${isBook ? 'book-chapter-card' : ''} active new-doc-entrance" data-doc-id="${doc.id}" aria-current="true">
         ${isBook ? `
         <div class="book-chapter-header">
           <span class="book-work-info"><i class="bx bx-library"></i> <span>${escapeHtml(doc.workTitle || t('Книга'))}${doc.volume ? ` · ${escapeHtml(doc.volume)}` : ''}</span></span>
@@ -11004,40 +10969,70 @@ class NocturneWriter {
   }
 
   toggleFolder(folderId) {
+    if (this.chapterDrag) this.cancelChapterDrag();
     const idx = this.state.collapsedFolders.indexOf(folderId);
     const collapsed = idx < 0;
     if (idx >= 0) this.state.collapsedFolders.splice(idx, 1);
     else this.state.collapsedFolders.push(folderId);
     safeSetStorageItem(localStorage, 'nocturne-collapsed-folders', JSON.stringify(this.state.collapsedFolders));
     document.querySelectorAll(`.mobile-folder[data-folder-id="${CSS.escape(folderId)}"]`).forEach(folder => {
-      folder.querySelector('.mobile-folder-head')?.setAttribute('aria-expanded', String(!collapsed));
-      const chevron = folder.querySelector('.mobile-folder-head i');
-      if (chevron) chevron.className = `bx bx-chevron-${collapsed ? 'right' : 'down'}`;
-      const docs = folder.querySelector('.mobile-folder-docs');
-      if (docs) this.animateHeightTransition(docs, () => docs.classList.toggle('collapsed', collapsed));
+      this.setChapterFolderCollapsed(folder.querySelector('.mobile-folder-docs'), folder.querySelector('.mobile-folder-head'), collapsed);
     });
 
-    const folderTitle = document.querySelector(`.section-title[data-folder-id="${folderId}"]`);
+    const folderTitle = document.querySelector(`.section-title[data-folder-id="${CSS.escape(folderId)}"]`);
     if (folderTitle) {
-      const chevron = folderTitle.querySelector('.folder-chevron');
-      if (chevron) {
-        chevron.className = `bx bx-chevron-${collapsed ? 'right' : 'down'} folder-chevron`;
-      }
-      const folderDocs = folderTitle.nextElementSibling;
-      if (folderDocs && folderDocs.classList.contains('folder-docs')) {
-        this.animateHeightTransition(folderDocs, () => folderDocs.classList.toggle('collapsed', collapsed));
-      }
+      this.setChapterFolderCollapsed(folderTitle.nextElementSibling, folderTitle.querySelector('.section-title-left'), collapsed);
     } else {
       this.renderDocs();
     }
   }
 
+  setChapterFolderCollapsed(list, heading, collapsed, { animate = true } = {}) {
+    if (!list) return;
+    heading?.setAttribute('aria-expanded', String(!collapsed));
+    if (collapsed && list.contains(document.activeElement)) heading?.focus({ preventScroll: true });
+    list.inert = collapsed;
+    if (list.classList.contains('collapsed') === collapsed) return;
+    this.animateChapterFolder(list, () => list.classList.toggle('collapsed', collapsed), animate);
+    this.configureChapterSortable(list);
+  }
+
+  animateChapterFolder(list, update, animate = true) {
+    const previous = list.__chapterFolderMotion;
+    const animateNow = animate && !this.shouldReduceSurfaceMotion() && this.isSurfaceVisible(list);
+    const style = animateNow && getComputedStyle(list);
+    const from = style && { height: style.height, opacity: style.opacity };
+    previous?.animation?.cancel();
+    const overflow = previous?.overflow ?? list.style.overflow;
+    list.__chapterFolderMotion = null;
+    list.style.overflow = overflow;
+    update();
+    if (!from) return;
+    const end = getComputedStyle(list);
+    const height = end.height, opacity = end.opacity;
+    if (from.height === height && from.opacity === opacity) return;
+    list.style.overflow = 'hidden';
+    const distance = Math.abs(parseFloat(from.height) - parseFloat(height));
+    const motion = this.runMotion(list, [from, { height, opacity }], {
+      channel: 'chapter-folder', duration: 210 + Math.min(155, distance * .45),
+      easing: 'cubic-bezier(.23, .08, .28, 1)', startFromCurrent: false, fill: 'backwards',
+    });
+    motion.overflow = overflow;
+    list.__chapterFolderMotion = motion;
+    motion.finished.then(() => {
+      if (list.__chapterFolderMotion !== motion) return;
+      list.__chapterFolderMotion = null;
+      list.style.overflow = overflow;
+    });
+  }
+
   cleanupSortableDragState() {
+    if (this.chapterDrag) return;
     document.body.classList.remove('sortable-active');
     document.querySelectorAll('.is-dragging').forEach((el) => el.classList.remove('is-dragging'));
-    document.querySelectorAll('.sortable-flight-clone').forEach((clone) => clone.remove());
+    document.querySelectorAll('.sortable-flight-clone:not(.chapter-return-clone)').forEach((clone) => clone.remove());
     document.querySelectorAll('.doc-item, .char-card, .loc-card, .timeline-item, .note-card').forEach((el) => {
-      if (el.style.visibility === 'hidden') el.style.visibility = '';
+      if (el.style.visibility === 'hidden' && !el.__chapterReturn) el.style.visibility = '';
     });
     const selectors = ['.sortable-drag', '.sortable-fallback-drag', '.sortable-ghost', '.sortable-chosen'];
     selectors.forEach((selector) => {
@@ -11051,66 +11046,43 @@ class NocturneWriter {
     });
   }
 
-  animateSortableDrop(item, lastMousePos, clickOffset) {
-    if (!item || !lastMousePos || !clickOffset) return;
-    this.cancelElementAnimations(item);
-    
-    const finalRect = item.getBoundingClientRect();
-    if (finalRect.width === 0 || finalRect.height === 0) return;
+  animateChapterLanding(item, from, { returning = false } = {}) {
+    if (!from || !item.isConnected || this.shouldReduceSurfaceMotion()) return;
+    const rect = item.getBoundingClientRect();
+    const dx = from.left - rect.left, dy = from.top - rect.top;
+    const distance = Math.hypot(dx, dy);
+    if (!rect.width || !rect.height || distance < 2) return;
+    const options = {
+      channel: 'chapter-landing', duration: 245 + Math.min(150, distance * .24),
+      easing: 'cubic-bezier(.23, .08, .24, 1)', fill: 'backwards', startFromCurrent: false,
+    };
+    const frames = [{ translate: `${dx}px ${dy}px` }, { translate: '0 0' }];
+    if (!returning) {
+      this.runMotion(item, frames, options);
+      return;
+    }
 
-    const startX = lastMousePos.x - clickOffset.x;
-    const startY = lastMousePos.y - clickOffset.y;
-    const dx = startX - finalRect.left;
-    const dy = startY - finalRect.top;
-    
-    if (Math.abs(dx) < 2 && Math.abs(dy) < 2) return;
-
-    // Render flight on document.body so it is always on top of editor window and never clipped
     const clone = item.cloneNode(true);
-    clone.classList.add('sortable-flight-clone');
-    clone.classList.remove('sortable-ghost', 'sortable-drag', 'sortable-fallback-drag', 'sortable-chosen', 'is-dragging', 'new-doc-entrance', 'new-card-entrance');
-    clone.style.position = 'fixed';
-    clone.style.left = `${finalRect.left}px`;
-    clone.style.top = `${finalRect.top}px`;
-    clone.style.width = `${finalRect.width}px`;
-    clone.style.height = `${finalRect.height}px`;
-    clone.style.margin = '0';
-    clone.style.boxSizing = 'border-box';
-    clone.style.pointerEvents = 'none';
-    clone.style.zIndex = '9999999';
-    clone.style.transformOrigin = 'center center';
-    
+    clone.classList.add('sortable-flight-clone', 'chapter-return-clone');
+    clone.removeAttribute('data-doc-id');
+    clone.removeAttribute('aria-current');
+    clone.setAttribute('aria-hidden', 'true');
+    clone.inert = true;
+    Object.assign(clone.style, { left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px` });
+    document.body.append(clone);
+    const previous = item.__chapterReturn;
+    const visibility = previous?.visibility ?? item.style.visibility;
+    previous?.animation?.cancel();
     item.style.visibility = 'hidden';
-    document.body.appendChild(clone);
-
-    const anim = clone.animate([
-      { transform: `translate3d(${dx}px, ${dy}px, 0) scale(1.015)`, boxShadow: '0 20px 40px rgba(0,0,0,.6), 0 0 20px var(--accent-glow)' },
-      { transform: 'translate3d(0, 0, 0) scale(1)', boxShadow: 'none' }
-    ], {
-      duration: 420,
-      easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
-      fill: 'none'
+    const motion = this.runMotion(clone, frames, options);
+    motion.visibility = visibility;
+    item.__chapterReturn = motion;
+    motion.finished.then(() => {
+      clone.remove();
+      if (item.__chapterReturn !== motion) return;
+      item.__chapterReturn = null;
+      item.style.visibility = visibility;
     });
-    
-    item._activeFlightClone = clone;
-    item._activeNocturneAnim = anim;
-
-    anim.onfinish = () => {
-      clone.remove();
-      item.style.visibility = '';
-      if (item._activeFlightClone === clone) {
-        item._activeFlightClone = null;
-        item._activeNocturneAnim = null;
-      }
-    };
-    anim.oncancel = () => {
-      clone.remove();
-      item.style.visibility = '';
-      if (item._activeFlightClone === clone) {
-        item._activeFlightClone = null;
-        item._activeNocturneAnim = null;
-      }
-    };
   }
 
   updateFolderEmptyPlaceholders() {
@@ -11136,45 +11108,32 @@ class NocturneWriter {
     });
     const root = document.getElementById(this.state.mobile.panel === 'docs' ? 'mobile-panel' : 'mobile-tab-surface');
     if (!this.isMobileLayout() || !root) return;
-    const searching = !!this.state.mobile.docsSearch?.trim();
     root.querySelectorAll('.mobile-folder-docs').forEach(zone => {
-      if (zone.__sortable) { zone.__sortable.option('disabled', searching); return; }
+      if (zone.__sortable) { this.configureChapterSortable(zone); return; }
       const sortable = new Sortable(zone, {
         group: 'mobile-docs', draggable: '.mobile-doc-card', filter: 'button', preventOnFilter: false,
-        disabled: searching, delay: 320, delayOnTouchOnly: true, touchStartThreshold: 8, fallbackTolerance: 6,
-        animation: this.shouldReduceSurfaceMotion() ? 0 : 250, easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
+        delay: 320, delayOnTouchOnly: true, touchStartThreshold: 8, fallbackTolerance: 6,
+        easing: 'cubic-bezier(.23, .08, .28, 1)', emptyInsertThreshold: 9,
         forceFallback: true, fallbackOnBody: true, ghostClass: 'sortable-ghost', fallbackClass: 'sortable-drag',
-        onStart: () => { this.docClickCandidate = null; document.body.classList.add('sortable-active'); },
-        onEnd: async event => {
-          document.body.classList.remove('sortable-active');
-          this.kbSuppressClickUntil = Date.now() + 360;
-          if (event.from === event.to && event.oldDraggableIndex === event.newDraggableIndex) return;
-          const updates = [];
-          root.querySelectorAll('.mobile-folder-docs').forEach(folderZone => {
-            const folderId = folderZone.closest('.mobile-folder')?.dataset.folderId;
-            [...folderZone.querySelectorAll('.mobile-doc-card')].forEach((card, order) => {
-              const doc = this.state.docs.find(item => item.id === card.dataset.docId);
-              if (!doc || !folderId) return;
-              doc.folderId = folderId; doc.order = order;
-              updates.push(this.db.put('docs', doc));
-            });
-          });
-          try { await Promise.all(updates); this.renderDocs(); }
-          catch (error) { this.toast(msg`Не удалось сохранить порядок глав: ${error.message}`); }
-        },
+        onStart: event => this.beginChapterDrag(event, true),
+        onEnd: event => void this.finishChapterDrag(event),
       });
       zone.__sortable = sortable;
+      this.configureChapterSortable(zone);
       this.mobileDocSortables.push(sortable);
     });
   }
 
   setupDocSortables() {
-    this.docSortables?.forEach((sortable) => sortable.destroy?.());
-    this.docSortables = [];
-    if (!window.Sortable || this.state.docSearch.trim()) return;
+    this.docSortables = (this.docSortables || []).filter(sortable => {
+      if (sortable.el?.isConnected) return true;
+      sortable.destroy();
+      return false;
+    });
+    if (!window.Sortable) return;
     document.querySelectorAll('.folder-docs').forEach((zone) => {
-      const folderId = zone.previousElementSibling?.dataset.folderId;
-      if (!folderId) return;
+      if (!zone.dataset.folderId) return;
+      if (zone.__sortable) { this.configureChapterSortable(zone); return; }
       
       // Prevent browser native drag-and-drop session from interfering with SortableJS
       zone.addEventListener('dragstart', (e) => {
@@ -11184,8 +11143,7 @@ class NocturneWriter {
 
       const sortable = new window.Sortable(zone, {
         group: 'docs',
-        animation: 250,
-        easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
+        easing: 'cubic-bezier(.23, .08, .28, 1)',
         forceFallback: true,
         fallbackOnBody: true,
         fallbackClass: 'sortable-drag',
@@ -11193,106 +11151,116 @@ class NocturneWriter {
         draggable: '.doc-item',
         filter: '.doc-folder-empty, .empty-card, .mobile-empty-card, .workspace-empty, .workspace-single-empty, .doc-menu-btn, .doc-context-menu, button',
         preventOnFilter: false,
-        onStart: (event) => {
-          document.body.classList.add('sortable-active');
-          window.getSelection()?.removeAllRanges();
-          event.from.classList.add('is-dragging');
-          
-          // Cancel active animations on all doc items in container to prevent mid-flight glitches
-          event.from.querySelectorAll('.doc-item').forEach((child) => {
-            this.cancelElementAnimations(child);
-          });
-          
-          // Remove entrance animation classes immediately on drag start to prevent style/ghost glitches
-          event.item.classList.remove('new-card-entrance', 'new-doc-entrance');
-
-          // Store click offset for FLIP animation
-          const rect = event.item.getBoundingClientRect();
-          this.dragClickOffset = {
-            x: (event.originalEvent?.clientX || rect.left + rect.width / 2) - rect.left,
-            y: (event.originalEvent?.clientY || rect.top + rect.height / 2) - rect.top,
-          };
-
-          this.captureDocDragSnapshot(event);
-          this.knowledgeWorkspace.beginExternal({ type: 'docs', id: event.item.dataset.docId, worldId: this.state.docs.find(doc => doc.id === event.item.dataset.docId)?.loreId || 'world' }, event);
-          this.beginDocPaneDrag(event.item?.dataset.docId);
-        },
-        onEnd: async (event) => {
-          if (this.knowledgeWorkspace.finishExternal(event)) {
-            document.body.classList.remove('sortable-active');
-            event.from.classList.remove('is-dragging'); event.to.classList.remove('is-dragging');
-            this.kbSuppressClickUntil = Date.now() + 360; this.docDragSnapshot = null; return;
-          }
-          const paneDrop = this.finishDocPaneDrag();
-          document.body.classList.remove('sortable-active');
-          event.from.classList.remove('is-dragging');
-          event.to.classList.remove('is-dragging');
-          this.kbSuppressClickUntil = Date.now() + 260;
-          
-          if (paneDrop) {
-            this.renderDocs();
-            this.kbSuppressClickUntil = Date.now() + 360;
-            return;
-          }
-          if (this.shouldCancelSingleModeDocDrag(event)) {
-            await this.restoreDocDragSnapshot();
-            return;
-          }
-
-          // Update folder empty placeholders without full sidebar re-render
-          this.updateFolderEmptyPlaceholders();
-
-          // Trigger FLIP landing animation
-          if (event.item && this.lastDragMousePos && this.dragClickOffset) {
-            this.animateSortableDrop(event.item, this.lastDragMousePos, this.dragClickOffset);
-          }
-
-          if (event.oldIndex !== event.newIndex || event.from !== event.to) {
-            await this.persistDocsDomOrder();
-          }
-          this.docDragSnapshot = null;
-        },
+        onStart: event => this.beginChapterDrag(event, false),
+        onEnd: event => void this.finishChapterDrag(event),
       });
       zone.__sortable = sortable;
+      this.configureChapterSortable(zone);
       this.docSortables.push(sortable);
     });
   }
 
-  captureDocDragSnapshot(event) {
-    this.docDragSnapshot = {
-      mode: this.state.workspace?.mode || 'single',
-      docCount: this.state.docs.length,
-      docs: this.state.docs.map((doc) => ({ id: doc.id, folderId: doc.folderId, order: doc.order })),
-      docId: event.item?.dataset.docId || null,
-      fromFolderId: event.from?.previousElementSibling?.dataset.folderId || null,
-    };
+  configureChapterSortable(zone) {
+    const sortable = zone.__sortable;
+    if (!sortable) return;
+    const search = zone.matches('.mobile-folder-docs') ? this.state.mobile.docsSearch : this.state.docSearch;
+    sortable.option('disabled', !!search?.trim() || zone.matches('.collapsed, .hidden'));
+    sortable.option('animation', this.shouldReduceSurfaceMotion() ? 0 : 275);
   }
 
-  shouldCancelSingleModeDocDrag(event) {
-    if (this.docDragSnapshot?.mode === 'split' || this.state.workspace?.mode === 'split') return false;
-    const toFolder = event.to?.classList?.contains('folder-docs') ? event.to : null;
-    const fromFolder = event.from?.classList?.contains('folder-docs') ? event.from : null;
-    if (!toFolder || !fromFolder) return true;
-    const pointer = event.originalEvent;
-    const x = pointer?.clientX;
-    const y = pointer?.clientY;
-    if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
-    const dropTarget = document.elementFromPoint(x, y);
-    return !dropTarget?.closest?.('.folder-docs, .doc-item, .docs-container');
+  beginChapterDrag(event, mobile) {
+    const { from, item } = event;
+    this.chapterDrag = { from, item, mobile, anchor: item.nextElementSibling, release: Sortable.ghost?.getBoundingClientRect() };
+    this.docClickCandidate = null;
+    document.body.classList.add('sortable-active');
+    from.classList.add('is-dragging');
+    window.getSelection()?.removeAllRanges();
+    item.__nocturneMotions?.get('chapter-landing')?.animation.cancel();
+    Flip.killFlipsOf(item);
+    item.classList.remove('new-doc-entrance');
+    Sortable.ghost?.classList.remove('new-doc-entrance');
+    if (!mobile) {
+      const id = item.dataset.docId;
+      const worldId = this.state.docs.find(doc => doc.id === id)?.loreId || 'world';
+      this.knowledgeWorkspace.beginExternal({ type: 'docs', id, worldId }, event);
+      this.beginDocPaneDrag(id);
+    }
   }
 
-  async restoreDocDragSnapshot() {
-    const snapshot = this.docDragSnapshot;
-    this.docDragSnapshot = null;
-    if (!snapshot) return;
-    const byId = new Map(snapshot.docs.map((doc) => [doc.id, doc]));
-    const accidental = this.state.docs.filter((doc) => !byId.has(doc.id));
-    await Promise.all(accidental.map((doc) => this.db.delete('docs', doc.id)));
-    this.state.docs = this.state.docs
-      .filter((doc) => byId.has(doc.id))
-      .map((doc) => ({ ...doc, folderId: byId.get(doc.id).folderId, order: byId.get(doc.id).order }));
-    this.renderDocs();
-    this.toast(t('Перетаскивание вне списка отменено.'));
+  captureChapterRelease(event) {
+    if (!this.chapterDrag) return;
+    const preview = Sortable.ghost;
+    if (preview?.isConnected) this.chapterDrag.release = preview.getBoundingClientRect();
+    if (event.type.endsWith('cancel')) this.chapterDrag.cancelled = true;
+  }
+
+  cancelChapterDrag() {
+    if (!this.chapterDrag || !Sortable.active) return false;
+    this.captureChapterRelease(new Event('pointercancel'));
+    Sortable.active.handleEvent(new Event('drop'));
+    return true;
+  }
+
+  async finishChapterDrag(event) {
+    const drag = this.chapterDrag;
+    if (!drag || drag.item !== event.item) return;
+    this.chapterDrag = null;
+    event.from.classList.remove('is-dragging');
+    event.to?.classList.remove('is-dragging');
+    document.body.classList.remove('sortable-active');
+    this.kbSuppressClickUntil = Date.now() + (drag.mobile ? 360 : 260);
+    const cancelled = drag.cancelled || event.originalEvent?.type?.endsWith('cancel');
+    if (!drag.mobile) {
+      if (cancelled) {
+        this.knowledgeWorkspace.external = null;
+        this.knowledgeWorkspace.clearDrop();
+        if (this.docPaneDropState) this.docPaneDropState.dropped = false;
+      } else if (this.knowledgeWorkspace.finishExternal(event)) {
+        if (drag.refresh) this.renderDocs();
+        return;
+      }
+      if (this.finishDocPaneDrag()) {
+        this.restoreChapterPosition(drag);
+        this.knowledgeWorkspace.consumeDragClick();
+        this.renderDocs();
+        return;
+      }
+    }
+    this.knowledgeWorkspace.consumeDragClick();
+
+    const pointer = event.originalEvent?.changedTouches?.[0] || event.originalEvent;
+    const hasPoint = Number.isFinite(pointer?.clientX) && Number.isFinite(pointer?.clientY);
+    const list = drag.from.closest(drag.mobile ? '.mobile-doc-folders' : '#docs-container');
+    const hit = hasPoint && document.elementFromPoint(pointer.clientX, pointer.clientY);
+    const changed = event.from !== event.to || event.oldDraggableIndex !== event.newDraggableIndex;
+    const valid = !cancelled && event.to && !event.to.matches('.collapsed, .hidden') && (!hasPoint || list?.contains(hit));
+    if (!valid) {
+      this.restoreChapterPosition(drag);
+      this.animateChapterLanding(drag.item, drag.release, { returning: true });
+      if (!cancelled && !drag.mobile && changed) this.toast(t('Перетаскивание вне списка отменено.'));
+    } else {
+      const saving = changed && this.persistDocsDomOrder([event.from, event.to]);
+      if (!drag.mobile && event.from !== event.to) {
+        const scroll = drag.from.closest('.docs-list-scroll');
+        const targets = [...(scroll?.querySelectorAll(CHAPTER_LAYOUT_ROWS) || [])].filter(item => item !== drag.item);
+        this.animateLayoutTransition(scroll, () => this.updateFolderEmptyPlaceholders(), { targets, duration: .33 });
+      }
+      this.animateChapterLanding(drag.item, drag.release);
+      if (saving) {
+        try { await saving; if (drag.mobile) this.renderDocs(); }
+        catch (error) { this.toast(msg`Не удалось сохранить порядок глав: ${error.message}`); }
+      }
+    }
+    if (drag.refresh) this.renderDocs();
+  }
+
+  restoreChapterPosition({ from, item, anchor }) {
+    if (!from.isConnected) return;
+    const before = anchor?.parentElement === from ? anchor : null;
+    if (item.parentElement === from && item.nextElementSibling === before) return;
+    const list = from.closest('.docs-list-scroll, .mobile-doc-folders');
+    const targets = [...(list?.querySelectorAll(CHAPTER_LAYOUT_ROWS) || [])].filter(node => node !== item);
+    this.animateLayoutTransition(list, () => from.insertBefore(item, before), { targets, duration: .33 });
   }
 
   beginDocPaneDrag(docId) {
@@ -11404,20 +11372,23 @@ class NocturneWriter {
     return source ? (targetSnapshot.type ? 'swap' : 'move') : 'replace';
   }
 
-  async persistDocsDomOrder() {
+  persistDocsDomOrder(zones) {
     const updates = [];
-    document.querySelectorAll('.folder-docs').forEach((zone) => {
-      const folderId = zone.previousElementSibling?.dataset.folderId;
-      if (!folderId) return;
-      [...zone.querySelectorAll('.doc-item')].forEach((item, order) => {
+    for (const zone of new Set(zones)) {
+      const folderId = zone.dataset.folderId || zone.closest('.mobile-folder')?.dataset.folderId;
+      if (!folderId) continue;
+      [...zone.querySelectorAll(':scope > .doc-item[data-doc-id]')].forEach((item, order) => {
         const doc = this.state.docs.find((entry) => entry.id === item.dataset.docId);
-        if (!doc) return;
+        if (!doc || doc.folderId === folderId && doc.order === order) return;
         doc.folderId = folderId;
         doc.order = order;
-        updates.push(this.db.put('docs', doc));
+        updates.push({ ...doc });
       });
-    });
-    await Promise.all(updates);
+    }
+    const afterPrevious = this.chapterOrderWrites || Promise.resolve();
+    const save = afterPrevious.catch(() => {}).then(() => Promise.all(updates.map(doc => this.db.put('docs', doc))));
+    this.chapterOrderWrites = save;
+    return save;
   }
 
   selectDoc(id) {
@@ -13469,7 +13440,7 @@ class NocturneWriter {
     if (previous) {
       if (startFromCurrent) {
         const visible = getComputedStyle(element);
-        for (const key of ['opacity', 'transform']) if (key in first) first[key] = visible[key];
+        for (const key of ['opacity', 'transform', 'translate']) if (key in first) first[key] = visible[key];
       }
       previous.animation.cancel();
     }
@@ -13533,12 +13504,17 @@ class NocturneWriter {
 
   animateViewChange(element, update, { direction = 1 } = {}) {
     if (!element) { update(); return; }
-    const outgoing = this.animateSurfaceContent(element, true, null, direction);
+    const ghost = element.__exitGhost;
+    const previous = ghost?.isConnected && ghost.__nocturneMotions?.get('content')?.animation;
+    const keep = previous && !this.shouldReduceSurfaceMotion()
+      && Number(getComputedStyle(ghost).opacity) > Number(getComputedStyle(element).opacity);
+    const outgoing = keep ? previous : this.animateSurfaceContent(element, true, null, direction);
     update();
     if (!this.isSurfaceVisible(element)) return;
     const easing = 'cubic-bezier(.23, .08, .28, 1)';
     const start = { opacity: outgoing ? 0 : .18, transform: `translateX(${direction * 9}px)` };
-    const frames = outgoing ? [start, { ...start, offset: .34, easing }] : [{ ...start, easing }];
+    const hold = keep ? Math.max(0, Math.min(.34, (previous.effect.getTiming().duration - Number(previous.currentTime) - 60) / 360)) : .34;
+    const frames = outgoing && hold ? [start, { ...start, offset: hold, easing }] : [{ ...start, easing }];
     frames.push({ opacity: 1, transform: 'translateX(0)' });
     this.runMotion(element, frames, { channel: 'view', duration: outgoing ? 360 : 320, easing: 'linear', startFromCurrent: false });
   }
@@ -13680,7 +13656,7 @@ class NocturneWriter {
       return;
     }
     if (animate && resize && element.matches('.folder-docs, .mobile-folder-docs') && element.classList.contains('collapsed') !== next.classList.contains('collapsed')) {
-      this.animateHeightTransition(element, () => this.patchSurface(element, next, false)); return;
+      this.animateChapterFolder(element, () => this.patchSurface(element, next, false)); return;
     }
     const focus = document.activeElement;
     if (element.isContentEditable && (element === focus || element.contains(focus))) return;
@@ -13870,7 +13846,10 @@ class NocturneWriter {
     };
     this.renderDocumentSearchPanel();
     this.refreshSearchSession({ scroll: !!seed.query });
-    setTimeout(() => document.getElementById('doc-search-query')?.focus(), 0);
+    const session = this.searchSession;
+    requestAnimationFrame(() => {
+      if (this.searchSession === session) document.querySelector('#doc-search-panel.active #doc-search-query')?.focus();
+    });
   }
 
   renderDocumentSearchPanel() {
@@ -13902,6 +13881,7 @@ class NocturneWriter {
       update();
     }
     panel.classList.add('active');
+    panel.inert = false;
     panel.setAttribute('aria-hidden', 'false');
   }
 
@@ -13919,6 +13899,7 @@ class NocturneWriter {
     const panel = document.getElementById('doc-search-panel');
     panel?.classList.remove('active');
     panel?.setAttribute('aria-hidden', 'true');
+    if (panel) panel.inert = true;
     const nav = document.getElementById('search-navigator');
     nav?.classList.remove('active');
     nav?.setAttribute('aria-hidden', 'true');

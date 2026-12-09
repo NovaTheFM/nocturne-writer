@@ -263,9 +263,15 @@ try {
       await wait(370);
       const right = toast.getBoundingClientRect().right;
       app.toast('Draft saved to the current workspace', 1000);
-      await wait(65);
+      await text.__nocturneMotions.get('toast-message').animation.ready;
+      const deadline = performance.now() + 600;
+      let textOpacity;
+      do {
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        textOpacity = Number(getComputedStyle(text).opacity);
+      } while (textOpacity <= .48 && performance.now() < deadline);
       const mid = toast.getBoundingClientRect().right;
-      const opacity = getComputedStyle(toast).opacity, textOpacity = Number(getComputedStyle(text).opacity);
+      const opacity = getComputedStyle(toast).opacity;
       app.toast('Saved again', 1000);
       await wait(380);
       return { right, mid, opacity, textOpacity, sameText: text === toast.firstElementChild, content: toast.textContent,
