@@ -39,11 +39,10 @@ function localOccurrences(text, matches) {
   });
 }
 
-function contextualChecks(words, text) {
-  text ||= words.join(' ');
+function contextualChecks(requested, text) {
   if (!text.trim()) return [];
-  if (text.length <= 4000) return [{ words, text, segments: [{ start: 0, end: text.length, offset: 0 }] }];
-  if (!words.length) {
+  if (text.length <= 4000) return [{ text, segments: [{ start: 0, end: text.length, offset: 0 }] }];
+  if (!requested.size) {
     const chunks = [];
     for (let start = 0; start < text.length;) {
       let end = Math.min(start + 4000, text.length);
@@ -51,12 +50,12 @@ function contextualChecks(words, text) {
         const space = text.lastIndexOf(' ', end);
         if (space > start) end = space;
       }
-      chunks.push({ words, text: text.slice(start, end), segments: [{ start, end, offset: 0 }] });
+      chunks.push({ text: text.slice(start, end), segments: [{ start, end, offset: 0 }] });
       start = end;
     }
     return chunks;
   }
-  const requested = new Set(words), windows = [];
+  const windows = [];
   for (const match of tokens(text)) {
     if (!requested.has(normalize(match[0]))) continue;
     let start = Math.max(0, match.index - 180), end = Math.min(text.length, match.index + match[0].length + 180);
@@ -75,10 +74,54 @@ function contextualChecks(words, text) {
     if (chunk.text) chunk.text += '\n';
     chunk.segments.push({ ...window, offset: chunk.text.length }); chunk.text += snippet;
   }
-  return chunks.map(chunk => {
-    const present = new Set(tokens(chunk.text).map(match => normalize(match[0])));
-    return { ...chunk, words: words.filter(word => present.has(word)) };
-  });
+  return chunks;
+}
+
+function onlineContexts(words, text, language) {
+  const requested = new Set(words);
+  if (!text || languageCodes[language]) {
+    return contextualChecks(requested, text || words.join(' ')).map(context => ({ ...context, language }));
+  }
+  const contexts = [];
+  let start = 0, previousLanguage;
+  const append = end => {
+    for (const context of contextualChecks(requested, text.slice(start, end))) {
+      for (const segment of context.segments) {
+        segment.start += start;
+        segment.end += start;
+      }
+      contexts.push({ ...context, language: previousLanguage });
+    }
+  };
+  for (const paragraph of text.matchAll(/[^\r\n]+/gu)) {
+    if (!/\p{L}/u.test(paragraph[0])) continue;
+    const inferred = inferLanguage(paragraph[0]);
+    if (previousLanguage && inferred !== previousLanguage) {
+      append(paragraph.index);
+      start = paragraph.index;
+    }
+    previousLanguage = inferred;
+  }
+  append(text.length);
+  return contexts;
+}
+
+async function checkOnlineContexts(contexts, signal, url) {
+  const responses = new Array(contexts.length);
+  let next = 0;
+  const check = async () => {
+    while (next < contexts.length && !signal?.aborted) {
+      const index = next++, context = contexts[index];
+      try {
+        const value = await sharedRequest(context.text, context.language, signal, url);
+        responses[index] = { context, value };
+      } catch (error) {
+        responses[index] = { context, error };
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(contexts.length, 3) }, check));
+  return responses;
 }
 
 function validReplacement(value) {
@@ -193,20 +236,20 @@ export async function getSmartSpellerMatches(words, options = {}) {
   const ignored = new Set(Array.from(options.ignoredWords || [], normalize));
   const normalized = [...new Set(words.map(normalize).filter(word => word && !ignored.has(word)))];
   const text = String(options.contextText || ''), present = new Set(tokens(text).map(match => normalize(match[0])));
-  const checked = normalized.filter(word => !text || present.has(word));
+  const checked = normalized.filter(word => !text || present.has(word)), checkedSet = new Set(checked);
   const localWords = mode === 'api' ? checked.filter(word => ['user', 'override'].includes(lookup[word]?.source)) : checked;
   const result = localMatches(localWords, lookup), remaining = checked.filter(word => !result.has(word));
-  const contexts = mode === 'local' || !remaining.length && (normalized.length || ignored.size) ? [] : contextualChecks(remaining, text);
-  const requests = contexts.map(context => sharedRequest(context.text, lang, options.signal, options.endpoint || endpoint).then(value => ({ context, value }), error => ({ context, error })));
+  const contexts = mode === 'local' || !remaining.length && (normalized.length || ignored.size) ? [] : onlineContexts(remaining, text, lang);
+  const requests = checkOnlineContexts(contexts, options.signal, options.endpoint || endpoint);
   let issues = localOccurrences(text, result), localFailed = false;
   if (text && mode !== 'api' && (checked.length || !normalized.length && !ignored.size)) {
-    try { issues = await localContext(text, { ...options, lang, requestedWords: new Set(checked) }); }
+    try { issues = await localContext(text, { ...options, lang, requestedWords: checkedSet }); }
     catch (error) {
       options.signal?.throwIfAborted(); localFailed = true;
       result.degraded = 'Не удалось загрузить языковой словарь. Авторские и встроенные исправления остаются доступны.';
     }
   }
-  const responses = await Promise.all(requests);
+  const responses = await requests;
   options.signal?.throwIfAborted();
   let incomplete = localFailed;
   for (const { context, value, error } of responses) {
@@ -218,7 +261,7 @@ export async function getSmartSpellerMatches(words, options = {}) {
       const start = segment.start + occurrence.start - segment.offset, end = segment.start + occurrence.end - segment.offset;
       if (tokens(text.slice(start, end)).some(match => ignored.has(normalize(match[0])) || ['user', 'override'].includes(lookup[normalize(match[0])]?.source))) continue;
       const word = normalize(occurrence.rawText);
-      if ((occurrence.issueType === 'misspelling' || !occurrence.issueType) && !checked.includes(word)) continue;
+      if ((occurrence.issueType === 'misspelling' || !occurrence.issueType) && !checkedSet.has(word)) continue;
       const suggestions = [...occurrence.suggestions], preferred = lookup[word]?.correct;
       if (occurrence.issueType === 'misspelling' || !occurrence.issueType) suggestions.sort((a, b) => Number(b === preferred) - Number(a === preferred) || editDistance(word, normalize(a)) - editDistance(word, normalize(b)));
       const existing = issues.find(issue => issue.start === start && issue.end === end);
@@ -251,10 +294,10 @@ export async function getSmartSpellerMatches(words, options = {}) {
   result.issues = issues.sort((a, b) => a.start - b.start || b.end - a.end);
   for (const issue of result.issues) {
     const word = normalize(issue.rawText);
-    if (!checked.includes(word) || !/^\p{L}[\p{L}\p{M}]*(?:[’'\-][\p{L}\p{M}]+)*$/u.test(issue.rawText)) continue;
+    if (!checkedSet.has(word) || !/^\p{L}[\p{L}\p{M}]*(?:[’'\-][\p{L}\p{M}]+)*$/u.test(issue.rawText)) continue;
     if (!result.has(word)) result.set(word, { ...issue, occurrences: [] });
     const entry = result.get(word); entry.occurrences ||= []; entry.occurrences.push(issue);
   }
-  result.checkedWords = new Set(incomplete ? checked.filter(word => result.has(word)) : checked);
+  result.checkedWords = incomplete ? new Set(checked.filter(word => result.has(word))) : checkedSet;
   return result;
 }

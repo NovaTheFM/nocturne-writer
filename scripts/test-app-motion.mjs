@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { chromium } from 'playwright';
 import { mkdir, writeFile } from 'node:fs/promises';
+import { chooseDefaultInterfaceLanguage } from './qa/first-run-language.mjs';
 
 const url = 'http://localhost:5294';
 const server = spawn(process.execPath, ['server.mjs'], { env: { ...process.env, PORT: '5294', SYNC_PORT: '8894' }, stdio: 'ignore', windowsHide: true });
@@ -12,7 +13,11 @@ async function check(name, run, options = {}) {
   const page = await context.newPage(), errors = [];
   page.on('pageerror', error => errors.push(error.message));
   try {
-    await page.goto(url); await page.waitForSelector('.app-shell.ready');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto(url);
+    await chooseDefaultInterfaceLanguage(page);
+    await page.waitForSelector('.app-shell.ready');
+    await page.emulateMedia({ reducedMotion: options.reducedMotion || 'no-preference' });
     const measurements = await run(page); assert.deepEqual(errors, []);
     results.push({ name, passed: true, measurements });
   } catch (error) { results.push({ name, passed: false, error: error.message }); }
@@ -22,12 +27,22 @@ try {
   for (let i = 0; i < 60; i++) { try { if ((await fetch(url)).ok) break; } catch {} await new Promise(resolve => setTimeout(resolve, 100)); }
   await check('settings keep the window and sidebar while the body transitions between sections', async page => {
     await page.evaluate(() => window.nocturneApp.openSettingsTab('visual')); await page.waitForTimeout(450);
-    const result = await page.evaluate(() => {
-      const a = window.nocturneApp, modal = document.querySelector('.settings-modal'), tab = modal.querySelector('[data-settings-tab="editor"]');
+    const result = await page.evaluate(async () => {
+      const modal = document.querySelector('.settings-modal'), tab = modal.querySelector('[data-settings-tab="editor"]');
       tab.focus(); tab.click();
-      return { same: modal === document.querySelector('.settings-modal'), focus: tab === document.activeElement, moving: document.querySelector('.settings-body > .tab-content').getAnimations().length > 0 };
+      const body = modal.querySelector('.settings-body > .tab-content'), oldBody = body.__exitGhost;
+      const moving = body.getAnimations().length > 0;
+      let overlap = 0;
+      const until = performance.now() + 440;
+      while (performance.now() < until) {
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        if (oldBody?.isConnected) overlap = Math.max(overlap, Math.min(Number(getComputedStyle(oldBody).opacity), Number(getComputedStyle(body).opacity)));
+      }
+      return { same: modal === document.querySelector('.settings-modal'), focus: tab === document.activeElement, moving, overlap };
     });
-    assert.equal(result.same, true); assert.equal(result.focus, true); assert.equal(result.moving, true); return result;
+    assert.equal(result.same, true); assert.equal(result.focus, true); assert.equal(result.moving, true);
+    assert.ok(result.overlap < .24, JSON.stringify(result));
+    return result;
   });
   await check('legacy folder and document forms share continuous window sizing', async page => {
     await page.evaluate(() => window.nocturneApp.openFolderForm()); await page.waitForTimeout(450);
@@ -93,10 +108,60 @@ try {
     const result = await page.evaluate(async () => {
       const a = window.nocturneApp; a.openKb('characters'); await new Promise(resolve => setTimeout(resolve, 400)); const calls = [];
       const first = a.transitionKbContent(() => calls.push('previous'));
-      await new Promise(resolve => setTimeout(resolve, 35)); const last = a.transitionKbContent(() => calls.push('latest'));
+      await new Promise(resolve => setTimeout(resolve, 35));
+      const last = a.transitionKbContent(() => calls.push(getComputedStyle(document.querySelector('#kb-modal .kb-main')).opacity));
       await Promise.all([first, last]); return calls;
     });
-    assert.deepEqual(result, ['latest']); return result;
+    assert.deepEqual(result, ['0.15']); return result;
+  });
+  await check('mobile panels close with a continuous fade and reverse from the visible state', async page => {
+    const result = await page.evaluate(async () => {
+      const a = window.nocturneApp, overlay = document.querySelector('#mobile-overlay'), panel = document.querySelector('#mobile-panel');
+      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+      const sample = () => ({ opacity: Number(getComputedStyle(overlay).opacity), top: panel.getBoundingClientRect().top });
+      a.openMobilePanel('settings');
+      await wait(420);
+      const opened = sample();
+      a.closeMobilePanel({ restore: false });
+      await wait(120);
+      const closing = { ...sample(), obscuresInput: !overlay.inert, keepsMode: panel.classList.contains('mobile-panel-fullscreen') };
+      a.openMobilePanel('settings');
+      const reversing = sample();
+      await wait(450);
+      const reopened = sample();
+      a.closeMobilePanel({ restore: false });
+      await wait(380);
+      return { opened, closing, reversing, reopened, hidden: getComputedStyle(overlay).visibility };
+    });
+    assert.equal(result.opened.opacity, 1);
+    assert.ok(result.closing.opacity > 0 && result.closing.opacity < 1, JSON.stringify(result));
+    assert.equal(result.closing.keepsMode, true);
+    assert.equal(result.closing.obscuresInput, false);
+    assert.ok(Math.abs(result.reversing.opacity - result.closing.opacity) < .2, JSON.stringify(result));
+    assert.equal(result.reopened.opacity, 1);
+    assert.equal(result.hidden, 'hidden');
+    return result;
+  }, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await check('desktop side panels slide in place and reverse without moving layout', async page => {
+    const result = await page.evaluate(async () => {
+      const a = window.nocturneApp, panel = document.querySelector('#notes-panel');
+      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+      const sample = () => ({ left: panel.getBoundingClientRect().left, layoutLeft: panel.offsetLeft, visible: getComputedStyle(panel).visibility === 'visible' });
+      const closed = sample();
+      a.togglePanel(panel.id);
+      await wait(155);
+      const opening = sample();
+      a.togglePanel(panel.id);
+      const reversed = sample();
+      await wait(460);
+      const settled = sample();
+      return { closed, opening, reversed, settled };
+    });
+    assert.ok(result.closed.left - result.opening.left > 15, JSON.stringify(result));
+    assert.equal(result.closed.layoutLeft, result.opening.layoutLeft);
+    assert.ok(Math.abs(result.opening.left - result.reversed.left) < 4, JSON.stringify(result));
+    assert.equal(result.settled.visible, false);
+    return result;
   });
   await check('cleaner content replacement cancels old size cleanup and reaches the latest layout', async page => {
     const result = await page.evaluate(async () => {

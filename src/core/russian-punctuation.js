@@ -234,8 +234,15 @@ export function russianContextPunctuation(text, tokens, data) {
           }
           if (!allCaps && word && terminal === ',' && word.raw[0] !== word.raw[0].toLowerCase() && !data.properForms.has(word.word)) {
             if (completeSentence) add(authorEnd - 1, authorEnd, '.', 'dialogue-continuation-period');
-            else if (!clauseConjunctions.has(word.word) && !interrogativeAdverbs.has(word.word) && word.word !== 'как')
-              add(word.start, word.end, word.raw.toLowerCase(), 'dialogue-continuation-case', 'capitalization', 'Продолжение одного предложения после слов автора начинается со строчной буквы.');
+            else {
+              const startsWithConjunction = clauseConjunctions.has(word.word);
+              const dependentTail = startsWithConjunction && /^[^,;:.!?…]+\.(?=[\t ]|$)/u.exec(body.slice(nextStart - origin));
+              const hasDependentPredicate = dependentTail
+                && tokens.slice(tokenIndexAt(nextStart), tokenIndexAt(nextStart + dependentTail[0].length - 1)).some(predicate);
+              if (hasDependentPredicate || !startsWithConjunction && !interrogativeAdverbs.has(word.word) && word.word !== 'как') {
+                add(word.start, word.end, word.raw.toLowerCase(), 'dialogue-continuation-case', 'capitalization', 'Продолжение одного предложения после слов автора начинается со строчной буквы.');
+              }
+            }
           }
           if (continuation[1] === '-') {
             const offset = origin + continuation.index + continuation[0].indexOf('-');

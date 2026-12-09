@@ -53,6 +53,13 @@ try {
       return { family: 'independent-holdout', applied };
     });
     for (const [index, text] of [...CONTEXT_HOLDOUT_CONTROLS, ...CONTEXT_EDGE_CONTROLS].map(validatedContextControl).entries()) await record(`${mode}/holdout-control-${index}`, async () => assert.deepEqual((await run(text, mode)).issues, [], text));
+    await record(mode + '/dialogue-alongside-a-new-sentence', async () => {
+      const continued = '— Я вернусь, — сказала она, — Когда освободится дорога.';
+      assert.ok(anyCorrectionPlan((await run(continued, mode)).issues, continued, ['— Я вернусь, — сказала она, — когда освободится дорога.']));
+      for (const separate of ['— Пора домой, — сказал он. — Пока не стемнело, мы успеем дойти.', '— Пора домой, — сказал он, — Если останемся, будет поздно.']) {
+        assert.ok(!(await run(separate, mode)).issues.some(issue => issue.ruleId === 'dialogue-continuation-case'), separate);
+      }
+    });
     const issues = (await run(USER_PUNCTUATION_TEXT, mode)).issues;
     await writeFile(join(directory, `user-${mode}.json`), JSON.stringify(issues, null, 2));
     for (const [index, correction] of [...USER_REQUIRED_CORRECTIONS, ...USER_EXTRA_CORRECTIONS].entries()) await record(`${mode}/user-${index}`, async () => {

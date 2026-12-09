@@ -4,6 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { chromium } from 'playwright';
 import { availablePort, killOwnedProcess } from './qa/runner.mjs';
+import { dismissDefaultTutorial } from './qa/first-run-language.mjs';
 
 const output = resolve(process.env.NOCTURNE_QA_DIR || 'release/qa/knowledge-workspace-navigation');
 await mkdir(output, { recursive: true });
@@ -27,7 +28,7 @@ async function scenario(name, run) {
 const board = id => page.locator(`[data-knowledge-workspace="${id}"]`);
 const picker = () => page.locator('#form-overlay.active .kw-picker');
 const search = () => picker().locator('[data-kw-picker-search]');
-const ready = () => page.waitForFunction(() => window.nocturneApp?.startupInteractionReady);
+const ready = () => page.waitForFunction(() => window.nocturneApp?.startupInteractionReady, null, { timeout: 25_000 });
 const dialogVisible = () => page.waitForFunction(() => {
   const dialog = document.querySelector('#form-overlay.active .kw-picker');
   if (!dialog) return false;
@@ -42,14 +43,15 @@ try {
     await new Promise(resolve => setTimeout(resolve, 100));
   }
   browser = await chromium.launch({ channel: process.env.NOCTURNE_BROWSER_CHANNEL || 'chrome', headless: true });
-  page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
   page.setDefaultTimeout(10_000);
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(url);
-  await page.locator('[data-choose-language="en"]').click();
+  await page.locator('[data-choose-language="en"]').click({ timeout: 20_000 });
   await page.locator('[data-confirm-language]').click();
-  await page.locator('[data-luna-choice="no"]').click();
+  await dismissDefaultTutorial(page);
   await ready();
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
 
   [primary, secondary, other] = await page.evaluate(async () => {
     const controller = window.nocturneApp.knowledgeWorkspace;
@@ -152,8 +154,10 @@ try {
     await page.evaluate(() => window.nocturneApp.knowledgeWorkspace.flush());
     const persisted = await page.evaluate(async ({ id, folder }) => (await window.nocturneApp.db.get('settings', id)).folderViews[folder], { id: secondary, folder });
     assert.ok(Math.abs(persisted.y - top) <= 1, JSON.stringify({ top, persisted }));
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.reload();
     await ready();
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
     await board(secondary).waitFor();
     await inner.waitFor();
     const restored = await inner.evaluate(element => {

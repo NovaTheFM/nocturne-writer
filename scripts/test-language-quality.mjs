@@ -116,6 +116,25 @@ try {
     for (const file of ['src/core/language-checker.js', 'src/core/smart-speller.js', 'scripts/build-language-lexicon.mjs', 'scripts/language-tools/ExportMorphology.java']) assert.doesNotMatch(await readFile(file, 'utf8'), /language-quality-corpus|language-quality-holdout|smart-dictionary-corpus|smart-dictionary-provider|language-spelling-transfer/u);
     return { corpusSha256: createHash('sha256').update(JSON.stringify(LANGUAGE_QUALITY_CASES)).digest('hex'), holdoutSha256: createHash('sha256').update(JSON.stringify(LANGUAGE_QUALITY_HOLDOUT)).digest('hex') };
   });
+  await record('abbreviations keep their context without suppressing real sentence boundaries', 'regressions', async () => {
+    const clean = [
+      ['ru', 'В 2026 г. вышла новая книга.'],
+      ['ru', 'Мы начали в 10 ч. утра.'],
+      ['ru', 'За основу взяли т. н. открытый список.'],
+      ['ru', 'В Москве на ул. Ленина открыли библиотеку.'],
+      ['uk', 'Вона купила хліб на вул. Шевченка.'],
+      ['en', 'Dr. Smith is here, e.g. on Fridays.'],
+    ];
+    for (const [lang, text] of clean) assert.deepEqual((await engine(text, lang)).issues, [], text);
+    const corrections = [
+      ['Мы встретились на ул. пушкина.', 'Мы встретились на ул. Пушкина.'],
+      ['Ёжик купил хлеб т. е. сходил в магазин.', 'Ёжик купил хлеб, т. е. сходил в магазин.'],
+      ['На столе книги, ручки и т. д. потом он ушёл.', 'На столе книги, ручки и т. д. Потом он ушёл.'],
+      ['Я знаю что делать.', 'Я знаю, что делать.'],
+    ];
+    for (const [text, expected] of corrections) assert.ok(anyCorrectionPlan((await engine(text, 'ru')).issues, text, [expected]), text);
+    return { clean: clean.length, corrections: corrections.length };
+  });
   await record('long manuscript preserves ranges and responds to cancellation', 'stress', async () => {
     const paragraph = 'Она увидела белый дом. Мы вернулись домой.\n', text = paragraph.repeat(6000) + 'Она купил хлеб.\nЯ знаю что он придёт.';
     const before = performance.now(), result = await engine(text, 'ru'), expected = 'Она купила хлеб.\nЯ знаю, что он придёт.';

@@ -90,6 +90,47 @@ test('a cancelled Smart response cannot populate the shared result cache', async
   } finally { globalThis.fetch = fetchBefore; }
 });
 
+test('automatic online checking preserves positions across paragraphs with different languages', async () => {
+  const originalFetch = globalThis.fetch, requests = [];
+  const text = 'Вона купив хліб.\r\n\r\nShe have a book.\nОн купила хлеб.';
+  const corrections = { 'uk-UA': ['купив', 'купила'], 'en-US': ['have', 'has'], 'ru-RU': ['купила', 'купил'] };
+  globalThis.fetch = async (_url, options) => {
+    const body = new URLSearchParams(options.body);
+    const language = body.get('language'), snippet = body.get('text');
+    requests.push(language);
+    const [wrong, correct] = corrections[language], offset = snippet.indexOf(wrong);
+    return { ok: true, json: async () => ({ matches: offset < 0 ? [] : [{ offset, length: wrong.length, replacements: [{ value: correct }], rule: spellingRule }] }) };
+  };
+  try {
+    const words = ['купив', 'have', 'купила'];
+    const result = await getSmartSpellerMatches(words, { mode: 'api', contextText: text });
+    assert.deepEqual(requests, ['uk-UA', 'en-US', 'ru-RU']);
+    assert.deepEqual(result.issues.map(({ start, end, correct }) => [start, text.slice(start, end), correct]),
+      Object.values(corrections).map(([wrong, correct]) => [text.indexOf(wrong), wrong, correct]));
+    requests.length = 0;
+    await getSmartSpellerMatches(words, { mode: 'api', lang: 'en', contextText: text });
+    assert.deepEqual(requests, ['en-US']);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('online checking limits concurrent requests for long manuscripts', async () => {
+  const originalFetch = globalThis.fetch;
+  let pending = 0, peak = 0, count = 0;
+  globalThis.fetch = async () => {
+    count++;
+    peak = Math.max(peak, ++pending);
+    await new Promise(resolve => setTimeout(resolve, 5));
+    pending--;
+    return { ok: true, json: async () => ({ matches: [] }) };
+  };
+  try {
+    const text = Array.from({ length: 9 }, (_, index) => index + ' The cat is asleep. '.repeat(250)).join('\n');
+    await getSmartSpellerMatches([], { mode: 'api', lang: 'en', contextText: text });
+    assert.ok(count > 3);
+    assert.equal(peak, 3);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
 test('online suggestions retain the case and position of each occurrence', async () => {
   const text = 'The adress is wrong. ADRESS is wrong.';
   await withSpellerResponse([

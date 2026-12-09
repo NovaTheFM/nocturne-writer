@@ -17,6 +17,39 @@ const pluralDeterminers = { ru: new Set(['эти', 'те', 'мои', 'твои',
 const nominative = { ru: 'Nom', uk: 'v_naz', en: '' };
 const dativeAdjectives = new Set(['подобный', 'равный', 'присущий', 'свойственный', 'благодарный', 'верный', 'послушный', 'доступный', 'чуждый']);
 const instrumentalObjectVerbs = new Set(['напитать', 'наполнить', 'покрыть', 'заполнить', 'насытить', 'пропитать', 'смазать', 'посыпать', 'оросить']);
+const speechVerbs = {
+  ru: new Set(['знать', 'думать', 'сказать', 'говорить', 'понять', 'увидеть', 'заметить', 'понимать', 'надеяться']),
+  uk: new Set(['знати', 'думати', 'сказати', 'говорити', 'зрозуміти', 'побачити', 'помітити', 'розуміти', 'сподіватися']),
+};
+const addressAbbreviations = {
+  ru: new Set(['ул', 'пл', 'просп', 'пер', 'наб', 'бул']),
+  uk: new Set(['вул', 'пл', 'просп', 'пров', 'наб', 'бул']),
+};
+const abbreviationPairs = {
+  ru: new Set(['т е', 'т н', 'т к', 'т д', 'т п']),
+  uk: new Set(['т зв', 'т ін']),
+  en: new Set(['e g', 'i e']),
+};
+const sentenceEndingPairs = new Set(['т д', 'т п', 'т ін']);
+const numericAbbreviations = {
+  ru: new Set(['г', 'ч', 'мин', 'сек', 'млн', 'тыс']),
+  uk: new Set(['р', 'год', 'хв', 'сек', 'млн', 'тис']),
+};
+const englishTitles = new Set(['mr', 'mrs', 'ms', 'dr', 'prof']);
+const periodGap = /^\.[\t \u00a0\u202f]*$/u;
+
+function followsAbbreviation(text, tokens, index, language) {
+  const token = tokens[index], previous = tokens[index - 1];
+  if (!previous || !periodGap.test(text.slice(previous.end, token.start))) return false;
+  const pairs = abbreviationPairs[language], leadingPair = tokens[index - 2];
+  if (text[token.end] === '.' && pairs.has(previous.word + ' ' + token.word)) return true;
+  if (leadingPair && periodGap.test(text.slice(leadingPair.end, previous.start))) {
+    const pair = leadingPair.word + ' ' + previous.word;
+    if (pairs.has(pair) && !sentenceEndingPairs.has(pair)) return true;
+  }
+  if (language === 'en') return englishTitles.has(previous.word);
+  return numericAbbreviations[language].has(previous.word) && /\d[\t \u00a0\u202f]*$/u.test(text.slice(Math.max(0, previous.start - 16), previous.start));
+}
 
 function features(tag, language) {
   if (language === 'en') return { pos: /^NN/u.test(tag) ? 'noun' : /^VB/u.test(tag) ? 'verb' : /^JJ/u.test(tag) ? 'adjective' : '', number: ['NNS', 'NNPS'].includes(tag) ? 'p' : /^NN/u.test(tag) || tag === 'VBZ' ? 's' : '', tense: ['VBD', 'VBN'].includes(tag) ? 'past' : 'present', person: tag === 'VBZ' ? '3' : '', case: '', gender: '' };
@@ -261,7 +294,7 @@ export async function checkLanguageText(text, options = {}) {
 
   for (let index = 0; index < tokens.length; index++) {
     const token = tokens[index], previous = tokens[index - 1], next = tokens[index + 1];
-    if (ignored.has(token.word) || opaque.some(([a, b]) => token.start >= a && token.end <= b)) continue;
+    if (ignored.has(token.word) || overlaps(opaque, token.start, token.end)) continue;
     if (typeof lookup[token.lookupKey]?.correct === 'string' && normalize(lookup[token.lookupKey].correct) !== token.word) {
       const entry = lookup[token.lookupKey];
       add(token.start, token.end, [['user', 'override'].includes(entry.source) ? entry.correct : preserveCase(token.raw, entry.correct)], 'spelling', 'author-typo-dictionary');
@@ -271,8 +304,17 @@ export async function checkLanguageText(text, options = {}) {
     // Keep the previous word's final code unit so the regex's ^ cannot match at the slice boundary.
     const before = text.slice(previous ? previous.end - 1 : 0, token.start);
     const dialogueAttribution = contextualPunctuation?.authorStarts.has(token.start) || language !== 'en' && /[.!?…][»”]?\s+[—–]\s*$/u.test(before) && token.analyses.some(item => item.pos === 'verb') && subjectPronouns[language][next?.word];
-    if (!dialogueAttribution && token.analyses.length && (options.sentenceStart !== false || previous || before.trim()) && token.raw[0] === token.raw[0].toLowerCase() && /(?:^|[.!?…]\s+|\n)\s*(?:[—–«“]\s*)?$/u.test(before)) replaceToken(token, [token.raw[0].toUpperCase() + token.raw.slice(1)], 'capitalization', 'sentence-capitalization');
+    const afterAddress = previous && addressAbbreviations[language]?.has(previous.word) && periodGap.test(text.slice(previous.end, token.start));
     const proper = data.properForms.get(token.word);
+    if (token.raw[0] === token.raw[0].toLowerCase()) {
+      const capitalized = token.raw[0].toUpperCase() + token.raw.slice(1);
+      if (afterAddress && (proper || token.analyses.some(item => /:(?:Name|Patr|Fam):|:prop:/u.test(item.tag)))) {
+        replaceToken(token, [proper || capitalized], 'capitalization', 'address-name-capitalization');
+      } else if (!afterAddress && !dialogueAttribution && token.analyses.length && (options.sentenceStart !== false || previous || before.trim())
+        && /(?:^|[.!?…]\s+|\n)\s*(?:[—–«“]\s*)?$/u.test(before) && !followsAbbreviation(text, tokens, index, language)) {
+        replaceToken(token, [capitalized], 'capitalization', 'sentence-capitalization');
+      }
+    }
     if (language === 'ru' && token.raw[0] === token.raw[0].toLowerCase()) {
       const personalName = token.analyses.some(item => /:(?:Name|Patr|Fam):/u.test(item.tag));
       const ordinaryReading = token.analyses.some(item => !/:(?:Name|Patr|Fam):/u.test(item.tag));
@@ -289,13 +331,15 @@ export async function checkLanguageText(text, options = {}) {
     const ordinaryNoun = language === 'uk' && token.analyses.some(item => item.pos === 'noun' && !item.tag.includes(':prop:')) || language === 'en' && token.analyses.some(item => ['NN', 'NNS'].includes(item.tag));
     if (proper && locationContext && !ordinaryNoun && token.raw[0] === token.raw[0].toLowerCase()) replaceToken(token, [proper], 'capitalization', 'dictionary-proper-name-capitalization');
 
-    const speech = language === 'ru' ? new Set(['знать', 'думать', 'сказать', 'говорить', 'понять', 'увидеть', 'заметить', 'понимать', 'надеяться']) : new Set(['знати', 'думати', 'сказати', 'говорити', 'зрозуміти', 'побачити', 'помітити', 'розуміти', 'сподіватися']);
     if (language !== 'en' && previous && spaceGap(previous, token)) {
       const relative = language === 'ru' ? /^котор(?:ый|ая|ое|ые|ую|ого|ой|ых|ому|ым|ыми|ом)$/u : /^як(?:ий|а|е|і|у|ого|ої|их|ому|им|ими)$/u;
-      const complement = token.word === (language === 'ru' ? 'что' : 'що') && previous.analyses.some(item => speech.has(normalize(item.lemma))) && !['угодно', 'попало', 'завгодно'].includes(next?.word);
+      const complement = token.word === (language === 'ru' ? 'что' : 'що') && previous.analyses.some(item => speechVerbs[language].has(normalize(item.lemma))) && !['угодно', 'попало', 'завгодно'].includes(next?.word);
       if (complement || relative.test(token.word) && previous.analyses.some(item => item.pos === 'noun')) add(previous.end, previous.end, [','], 'punctuation', complement ? 'complement-clause-comma' : 'relative-clause-comma');
       const causal = token.word === (language === 'ru' ? 'потому' : 'тому') && next?.word === (language === 'ru' ? 'что' : 'що');
       if (causal) add(previous.end, previous.end, [','], 'punctuation', 'causal-clause-comma');
+      if (language === 'ru' && token.raw === 'т' && next?.raw === 'е' && text[next.end] === '.' && periodGap.test(text.slice(token.end, next.start))) {
+        add(previous.end, previous.end, [','], 'punctuation', 'explanatory-abbreviation-comma');
+      }
     }
     if (language === 'en' && ['however', 'moreover', 'nevertheless', 'therefore'].includes(token.word) && /(?:^|[.!?]\s+)$/u.test(before) && next && spaceGap(token, next) && !(token.word === 'however' && next.analyses.some(item => item.pos === 'adjective'))) add(token.end, token.end, [','], 'punctuation', 'introductory-adverb-comma');
 
@@ -350,7 +394,7 @@ export async function checkLanguageText(text, options = {}) {
         && tokens[governor].analyses.some(item => item.pos === 'adjective' && item.case !== 'Nom'
           && token.analyses.some(noun => noun.pos === 'noun' && noun.case === item.case && noun.number === item.number && (noun.number === 'p' || noun.gender === item.gender)))) governor--;
       const inPrepositionalPhrase = governor >= 0 && spaceGap(tokens[governor], tokens[governor + 1]) && tokens[governor].analyses.some(item => item.tag === 'PREP');
-      const nounSubjects = adjectiveModifier || genitiveDependent || inPrepositionalPhrase || ['коли', 'якщо', 'щоб', 'когда', 'если', 'чтобы'].includes(token.word) ? [] : token.analyses.filter(item => item.pos === 'noun' && !item.tag.includes('&pron') && (language === 'en' ? startsClause : item.case === nominative[language]));
+      const nounSubjects = afterAddress || adjectiveModifier || genitiveDependent || inPrepositionalPhrase || ['коли', 'якщо', 'щоб', 'когда', 'если', 'чтобы'].includes(token.word) ? [] : token.analyses.filter(item => item.pos === 'noun' && !item.tag.includes('&pron') && (language === 'en' ? startsClause : item.case === nominative[language]));
       const subject = pronoun ? { number: pronoun[0], person: pronoun[1], gender: pronoun[2] || '' } : nounSubjects.length ? { number: nounSubjects[0].number, person: '3', gender: nounSubjects[0].gender } : null;
       const verb = language === 'en' && next.analyses.some(item => item.tag === 'MD') ? null : next.analyses.find(item => item.pos === 'verb' && item.tense !== 'infinitive' && (language !== 'en' || !['VBN', 'VBG'].includes(item.tag)));
       if (subject && verb) {

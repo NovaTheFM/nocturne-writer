@@ -49,7 +49,7 @@ export class CommandPalette {
   close({ restoreFocus = true } = {}) {
     this.opened = false;
     const overlay = document.getElementById('command-palette-overlay');
-    this.app.closeOverlay(overlay, { clear: true, duration: 220 });
+    this.app.closeOverlay(overlay, { clear: true, duration: 260 });
     document.body.classList.remove('command-palette-open');
     if (restoreFocus) this.lastFocus?.focus?.();
   }

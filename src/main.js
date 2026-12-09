@@ -3920,11 +3920,14 @@ class NocturneWriter {
     }
     const overlay = document.getElementById('mobile-overlay');
     if (overlay) {
-      const panelMode = this.mobilePanelMode();
-      overlay.classList.toggle('active', !!this.state.mobile.panel);
+      const open = !!this.state.mobile.panel;
+      const panelMode = open ? this.mobilePanelMode() : overlay.__panelMode || this.mobilePanelMode();
+      overlay.__panelMode = panelMode;
+      overlay.classList.toggle('active', open);
       overlay.classList.remove('mobile-overlay-screen', 'mobile-overlay-sheet', 'mobile-overlay-fullscreen');
       overlay.classList.add(`mobile-overlay-${panelMode}`);
-      overlay.setAttribute('aria-hidden', this.state.mobile.panel ? 'false' : 'true');
+      overlay.setAttribute('aria-hidden', String(!open));
+      overlay.inert = !open;
       const panel = document.getElementById('mobile-panel');
       if (panel) {
         panel.classList.remove('mobile-panel-screen', 'mobile-panel-sheet', 'mobile-panel-fullscreen');
@@ -5276,7 +5279,7 @@ class NocturneWriter {
         portal.__motionMarkup = null;
         portal.style.pointerEvents = '';
         delete portal.dataset.docId;
-      }, this.shouldReduceSurfaceMotion() ? 0 : 180);
+      }, this.shouldReduceSurfaceMotion() ? 0 : 210);
       return;
     }
     portal.classList.remove('open');
@@ -12133,7 +12136,7 @@ class NocturneWriter {
     const tokenLookup = this.getEffectiveTypoLookup();
     const phraseRules = this.state.settings.strictSpellcheck ? this.getEffectiveTypoPhraseRules() : [];
     if (this.state.settings.smartDictionary) this.syncSmartSpellerContext(tokenLookup, protectedLexicon);
-    const signature = JSON.stringify([tokenLookup, phraseRules, [...protectedLexicon], this.state.settings.smartDictionary, this.spellerGeneration, this.spellerResultRevision, [...(this.spellerCache || new Map())], [...(this.ignoredTypoIssues || new Set())]]);
+    const signature = JSON.stringify([tokenLookup, phraseRules, [...protectedLexicon], this.state.settings.smartDictionary, this.spellerGeneration, this.spellerResultRevision, [...(this.ignoredTypoIssues || new Set())]]);
     this.typoBlockCache ||= new WeakMap();
     const typoRanges = [];
     const smartRanges = [];
@@ -12156,6 +12159,7 @@ class NocturneWriter {
       const { textNodes, fullText } = this.textNodesForHighlightBlock(block);
       if (!fullText.trim()) return;
       const occupied = [];
+      const ranges = new Map();
       const fragmentBase = Number(block.dataset.fragmentStart || 0);
       const editable = block.closest('.page-content');
       const paneId = editable?.dataset.paneId || block.closest('.workspace-pane')?.dataset.paneId || 'primary';
@@ -12179,7 +12183,7 @@ class NocturneWriter {
               const startOffset = fragmentBase + start;
               const endOffset = fragmentBase + end;
               const key = `${blockId}:${startOffset}:${endOffset}`;
-              this._typoHighlightRangesMap.set(key, { range, blockId, startOffset, endOffset, type: 'exact' });
+              ranges.set(key, { range, blockId, startOffset, endOffset, type: 'exact' });
               typoRanges.push(range);
               this.registerTypoMatch({ docId, paneId, blockId, start: startOffset, end: endOffset, rawText: phraseMatch[2], rule, source: 'exact' });
               occupied.push([start, end]);
@@ -12208,7 +12212,7 @@ class NocturneWriter {
             const startOffset = fragmentBase + start;
             const endOffset = fragmentBase + end;
             const key = `${blockId}:${startOffset}:${endOffset}`;
-            this._typoHighlightRangesMap.set(key, { range, blockId, startOffset, endOffset, type: 'exact' });
+            ranges.set(key, { range, blockId, startOffset, endOffset, type: 'exact' });
             typoRanges.push(range);
             this.registerTypoMatch({ docId, paneId, blockId, start: startOffset, end: endOffset, rawText: rawWord, rule: typo, source: 'exact' });
             occupied.push([start, end]);
@@ -12217,9 +12221,10 @@ class NocturneWriter {
         match = tokenRegex.exec(fullText);
       }
       if (this.state.settings.smartDictionary) {
-        this.collectSmartTypoMatches({ block, textNodes, fullText, occupied, protectedLexicon, tokenLookup: this.state.settings.strictSpellcheck ? tokenLookup : {}, active, docId, paneId, fragmentBase, smartRanges });
+        this.collectSmartTypoMatches({ block, textNodes, fullText, occupied, protectedLexicon, active, docId, paneId, fragmentBase, smartRanges, ranges });
       }
-      this.typoBlockCache.set(block, { signature, markup, wasActive: isActive, typoRanges: typoRanges.slice(previousTypos), smartRanges: smartRanges.slice(previousSmart), matches: this.typoMatchIndex.slice(previousMatches), ranges: [...this._typoHighlightRangesMap].filter(([, item]) => item.range.startContainer.isConnected && block.contains(item.range.startContainer)) });
+      for (const [key, range] of ranges) this._typoHighlightRangesMap.set(key, range);
+      this.typoBlockCache.set(block, { signature, markup, wasActive: isActive, typoRanges: typoRanges.slice(previousTypos), smartRanges: smartRanges.slice(previousSmart), matches: this.typoMatchIndex.slice(previousMatches), ranges: [...ranges] });
     });
 
     if (typoRanges.length) {
@@ -12246,7 +12251,7 @@ class NocturneWriter {
     this.spellerPending = new Set();
     this.spellerContext = null;
     this.spellerDocuments = [];
-    this.spellerIssues = [];
+    this.spellerIssuesByBlock = new Map();
     this.spellerContextChecked = false;
     this.spellerResultRevision = 0;
   }
@@ -12314,10 +12319,24 @@ class NocturneWriter {
           this.updateTypoHighlights();
           return;
         }
-        this.spellerIssues = (matches.issues || []).flatMap(issue => {
-          const block = context.blocks.find(block => issue.start >= block.start && issue.end <= block.end);
-          return block ? [{ ...issue, docId: block.docId, paneId: block.paneId, blockId: block.blockId, start: issue.start - block.start, end: issue.end - block.start }] : [];
-        });
+        const resolveIssue = issue => {
+          let low = 0, high = context.blocks.length;
+          while (low < high) {
+            const middle = (low + high) >>> 1;
+            if (context.blocks[middle].start <= issue.start) low = middle + 1;
+            else high = middle;
+          }
+          const block = context.blocks[low - 1];
+          if (!block || issue.end > block.end) return null;
+          return { ...issue, docId: block.docId, paneId: block.paneId, blockId: block.blockId, start: issue.start - block.start, end: issue.end - block.start };
+        };
+        this.spellerIssuesByBlock = new Map();
+        for (const occurrence of matches.issues || []) {
+          const issue = resolveIssue(occurrence);
+          if (!issue) continue;
+          if (!this.spellerIssuesByBlock.has(issue.blockId)) this.spellerIssuesByBlock.set(issue.blockId, []);
+          this.spellerIssuesByBlock.get(issue.blockId).push(issue);
+        }
         this.spellerContextChecked = true;
         this.spellerResultRevision++;
         if (matches.degraded) this.toast(matches.degraded);
@@ -12331,10 +12350,7 @@ class NocturneWriter {
                 suggestions: matchData.suggestions || [matchData.correct],
                 preserveCase: matchData.preserveCase,
                 label: matchData.label || t('Smart-словарь: опечатка'),
-                occurrences: matchData.occurrences?.flatMap(occurrence => {
-                  const block = context.blocks.find(block => occurrence.start >= block.start && occurrence.end <= block.end);
-                  return block ? [{ ...occurrence, docId: block.docId, paneId: block.paneId, blockId: block.blockId, start: occurrence.start - block.start, end: occurrence.end - block.start }] : [];
-                }),
+                occurrences: matchData.occurrences?.map(resolveIssue).filter(Boolean),
               });
             } else {
               this.spellerCache.set(w, null);
@@ -12386,7 +12402,7 @@ class NocturneWriter {
     return item;
   }
 
-  collectSmartTypoMatches({ block, textNodes, fullText, occupied, protectedLexicon, active, docId, paneId, fragmentBase = 0, smartRanges }) {
+  collectSmartTypoMatches({ block, textNodes, fullText, occupied, protectedLexicon, active, docId, paneId, fragmentBase = 0, smartRanges, ranges }) {
     this.spellerQueue ||= new Set();
     this.spellerPending ||= new Set();
     const blockId = block.dataset.sourceBlockId || block.dataset.blockId;
@@ -12399,8 +12415,8 @@ class NocturneWriter {
       }
       this.scheduleSpellerCheck();
     }
-    for (const issue of this.spellerIssues || []) {
-      if (issue.docId !== docId || issue.paneId !== paneId || issue.blockId !== blockId) continue;
+    for (const issue of this.spellerIssuesByBlock?.get(blockId) || []) {
+      if (issue.docId !== docId || issue.paneId !== paneId) continue;
       if (this.ignoredTypoIssues?.has(this.smartTypoIssueKey({ ...issue, ruleId: issue.ruleId || `smart-${issue.start}-${issue.end}` }))) continue;
       const start = issue.start - fragmentBase, end = issue.end - fragmentBase;
       if (start < 0 || end > fullText.length || fullText.slice(start, end) !== issue.rawText
@@ -12416,7 +12432,7 @@ class NocturneWriter {
       const range = this.rangeFromBlockOffsets(textNodes, displayStart, displayEnd);
       if (!range) continue;
       const key = `${blockId}:${issue.start}:${issue.end}`;
-      this._typoHighlightRangesMap?.set(key, { range, blockId, startOffset: issue.start, endOffset: issue.end, type: 'smart' });
+      ranges.set(key, { range, blockId, startOffset: issue.start, endOffset: issue.end, type: 'smart' });
       smartRanges.push(range);
       occupied.push([start, end]);
       this.registerTypoMatch({ docId, paneId, blockId, start: issue.start, end: issue.end, rawText: issue.rawText,
@@ -13523,9 +13539,14 @@ class NocturneWriter {
 
   animateViewChange(element, update, { direction = 1 } = {}) {
     if (!element) { update(); return; }
-    if (this.isSurfaceVisible(element)) this.animateSurfaceContent(element, true);
+    const outgoing = this.animateSurfaceContent(element, true, null, direction);
     update();
-    if (this.isSurfaceVisible(element)) this.runMotion(element, [{ opacity: .35, transform: `translateX(${direction * 8}px)` }, { opacity: 1, transform: 'translateX(0)' }], { channel: 'view', duration: 240 });
+    if (!this.isSurfaceVisible(element)) return;
+    const easing = 'cubic-bezier(.23, .08, .28, 1)';
+    const start = { opacity: outgoing ? 0 : .18, transform: `translateX(${direction * 9}px)` };
+    const frames = outgoing ? [start, { ...start, offset: .34, easing }] : [{ ...start, easing }];
+    frames.push({ opacity: 1, transform: 'translateX(0)' });
+    this.runMotion(element, frames, { channel: 'view', duration: outgoing ? 360 : 320, easing: 'linear', startFromCurrent: false });
   }
 
   isSurfaceVisible(element) {
@@ -13590,10 +13611,11 @@ class NocturneWriter {
     return { rect, font: style.font, color: style.color, opacity: style.opacity, clip: [top - rect.top, rect.right - right, rect.bottom - bottom, left - rect.left] };
   }
 
-  animateSurfaceContent(element, exiting = false, snapshot = null) {
+  animateSurfaceContent(element, exiting = false, snapshot = null, direction = 0) {
+    if (this.shouldReduceSurfaceMotion()) return;
     if (exiting && !snapshot) snapshot = this.captureSurfaceExit(element);
     if (exiting && !snapshot) return;
-    if ((!snapshot && !this.isSurfaceVisible(element)) || this.shouldReduceSurfaceMotion()) return;
+    if (!snapshot && !this.isSurfaceVisible(element)) return;
     const opacity = snapshot?.opacity || getComputedStyle(element).opacity;
     let target = element;
     if (exiting) {
@@ -13616,10 +13638,11 @@ class NocturneWriter {
       document.body.append(target);
     }
     const animation = this.runMotion(target, exiting
-      ? [{ opacity, transform: 'translateY(0)' }, { opacity: 0, transform: 'translateY(-4px)' }]
+      ? [{ opacity, transform: 'translate(0, 0)' }, { opacity: 0, transform: direction ? `translateX(${-direction * 7}px)` : 'translateY(-4px)' }]
       : [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'translateY(0)' }],
-    { duration: exiting ? 140 : 260 });
+    exiting && direction ? { duration: 210, easing: 'cubic-bezier(.34, 0, .54, 1)' } : { duration: exiting ? 140 : 260 });
     if (exiting) animation.finished.then(() => { target.remove(); if (element.__exitGhost === target) element.__exitGhost = null; });
+    return animation;
   }
 
   patchSurface(element, next, resize = true, animate = true) {
@@ -13664,36 +13687,58 @@ class NocturneWriter {
       if (element !== focus && element.value !== next.value) element.value = next.value;
       if (element instanceof HTMLInputElement) element.checked = next.checked;
     }
-    const oldNodes = [...element.childNodes], nextNodes = [...next.childNodes], used = new Set();
-    const nextKeys = new Set(nextNodes.map(node => this.surfaceNodeKey(node)));
+    const oldNodes = [...element.childNodes], nextNodes = [...next.childNodes];
+    const oldKeys = oldNodes.map(node => this.surfaceNodeKey(node));
+    const nextKeys = nextNodes.map(node => this.surfaceNodeKey(node));
+    const structural = oldNodes.length !== nextNodes.length || oldKeys.some((key, index) => key !== nextKeys[index]);
+    let retained = oldNodes, removed = [];
+    if (structural) {
+      const byKey = new Map();
+      oldNodes.forEach((node, index) => {
+        const key = oldKeys[index];
+        if (!byKey.has(key)) byKey.set(key, { nodes: [], index: 0 });
+        byKey.get(key).nodes.push(node);
+      });
+      const remaining = new Set(oldNodes);
+      retained = nextKeys.map(key => {
+        const group = byKey.get(key);
+        if (!group || group.index === group.nodes.length) return null;
+        const node = group.nodes[group.index++];
+        remaining.delete(node);
+        return node;
+      });
+      removed = [...remaining];
+    }
     const exits = new Map();
-    if (animate) for (const node of oldNodes) {
-      if (node.nodeType === Node.ELEMENT_NODE && !nextKeys.has(this.surfaceNodeKey(node))) exits.set(node, this.captureSurfaceExit(node));
+    if (animate && removed.length && !this.shouldReduceSurfaceMotion()) for (const node of removed) {
+      if (node.nodeType === Node.ELEMENT_NODE && node.matches('.utility-row, .utility-list, .utility-empty, .form-actions, .modal-head-row, .dump-summary-grid, .sync-device-card, .sync-start, .sync-pairing, .sync-connection-form, .sync-options-content, .sync-find-computer, .sync-feedback, .conflict-versions, .mobile-kb-content, .bookmark-manager-row, .formatting-item, .dictionary-card, .macro-item, .floating-manager-card, .floating-manager-grid, .kb-text-divider')) {
+        const snapshot = this.captureSurfaceExit(node);
+        if (snapshot) exits.set(node, snapshot);
+      }
     }
     const update = () => {
+      let reference = element.firstChild;
       for (let index = 0; index < nextNodes.length; index++) {
-        const target = nextNodes[index], key = this.surfaceNodeKey(target);
-        const current = oldNodes.find(node => !used.has(node) && this.surfaceNodeKey(node) === key);
+        const target = nextNodes[index], current = retained[index];
         if (current) {
-          used.add(current);
-          if (element.childNodes[index] !== current) element.insertBefore(current, element.childNodes[index] || null);
+          if (reference !== current) element.insertBefore(current, reference);
+          reference = current.nextSibling;
           if (current.nodeType === Node.ELEMENT_NODE) this.patchSurface(current, target, true, animate);
           else if (current.nodeValue !== target.nodeValue) { current.nodeValue = target.nodeValue; textChanged = true; }
         } else {
           const added = target.cloneNode(true);
-          element.insertBefore(added, element.childNodes[index] || null);
+          element.insertBefore(added, reference);
           if (animate && added.nodeType === Node.ELEMENT_NODE && !added.classList.contains('new-card-entrance') && !(this.kbRendering && added.closest('#kb-modal'))) {
             if (added.matches('.kb-text-divider')) this.playKbCardEntrance(added);
             else this.animateSurfaceContent(added);
           }
         }
       }
-      for (const node of oldNodes) if (!used.has(node)) {
-        if (animate && exits.get(node) && node.matches('.utility-row, .utility-list, .utility-empty, .form-actions, .modal-head-row, .dump-summary-grid, .sync-device-card, .sync-start, .sync-pairing, .sync-connection-form, .sync-options-content, .sync-find-computer, .sync-feedback, .conflict-versions, .mobile-kb-content, .bookmark-manager-row, .formatting-item, .dictionary-card, .macro-item, .floating-manager-card, .floating-manager-grid, .kb-text-divider')) this.animateSurfaceContent(node, true, exits.get(node));
+      for (const node of removed) {
+        if (exits.has(node)) this.animateSurfaceContent(node, true, exits.get(node));
         node.remove();
       }
     };
-    const structural = oldNodes.length !== nextNodes.length || oldNodes.some((node, index) => this.surfaceNodeKey(node) !== this.surfaceNodeKey(nextNodes[index] || next));
     if (animate && structural && element.matches('.sync-mobile-content')) this.animateHeightTransition(element, update);
     else if (animate && structural && !(this.kbRendering && element.closest('#kb-modal')) && element.matches('.utility-list, .sync-device-list, .docs-list-scroll, .folder-docs, .mobile-folder-docs, .command-group, .command-palette-results, .character-grid, .locations-grid, .timeline-container, .mobile-lore-grid, .mobile-kb-list[data-kb-divider-view], .bookmark-manager-list, .mobile-bookmarks-list, .pane-bookmarks-list, .formatting-list, .dictionary-list, .macros-list, .floating-manager-grid')) this.animateLayoutTransition(element, update);
     else update();
@@ -19642,10 +19687,14 @@ class NocturneWriter {
       return;
     }
     const generation = this.kbMotionGeneration = (this.kbMotionGeneration || 0) + 1;
-    const fade = this.runMotion(main, [{ opacity: getComputedStyle(main).opacity }, { opacity: .15 }], { channel: 'view', duration: 120 });
-    if (!await fade.finished || generation !== this.kbMotionGeneration || !main.isConnected || !main.closest('.kb-modal.active')) return;
-    renderFn();
-    this.runMotion(main, [{ opacity: .15 }, { opacity: 1 }], { channel: 'view', duration: 240 });
+    const fade = this.runMotion(main, [{ opacity: getComputedStyle(main).opacity }, { opacity: .15 }], { channel: 'view', duration: 120, fill: 'forwards' });
+    try {
+      if (!await fade.finished || generation !== this.kbMotionGeneration || !main.isConnected || !main.closest('.kb-modal.active')) return;
+      renderFn();
+      this.runMotion(main, [{ opacity: .15 }, { opacity: 1 }], { channel: 'view', duration: 240, startFromCurrent: false });
+    } finally {
+      fade.animation?.cancel();
+    }
   }
 
   renderLoreEntityFields(type, item, iconOptions) {
@@ -21784,8 +21833,8 @@ class NocturneWriter {
       const opacity = current?.opacity, transform = current?.transform;
       const visible = menu && this.isSurfaceVisible(menu);
       const offset = current?.getPropertyValue('--menu-offset-y').trim() || '-6px';
-      const duration = parseFloat(current?.getPropertyValue('--menu-exit-duration')) || 150;
-      const easing = current?.getPropertyValue('--menu-exit-easing').trim() || 'cubic-bezier(.4,0,1,1)';
+      const duration = parseFloat(current?.getPropertyValue('--menu-exit-duration')) || 180;
+      const easing = current?.getPropertyValue('--menu-exit-easing').trim() || 'cubic-bezier(.34,0,.54,1)';
       const generation = select.__selectGeneration = (select.__selectGeneration || 0) + 1;
       select.classList.remove('open');
       select.querySelector('[data-setting-select-toggle], [data-form-select-toggle]')?.setAttribute('aria-expanded', 'false');
@@ -21829,8 +21878,8 @@ class NocturneWriter {
       const style = getComputedStyle(menu);
       const offset = style.getPropertyValue('--menu-offset-y').trim() || '-6px';
       this.runMotion(menu, [start || { opacity: 0, transform: `translateY(${offset}) scale(.98)` }, { opacity: 1, transform: 'translateY(0) scale(1)' }], {
-        channel: 'select-presence', duration: parseFloat(style.getPropertyValue('--menu-enter-duration')) || 240,
-        easing: style.getPropertyValue('--menu-enter-easing').trim() || 'cubic-bezier(.22,1,.36,1)', startFromCurrent: false,
+        channel: 'select-presence', duration: parseFloat(style.getPropertyValue('--menu-enter-duration')) || 275,
+        easing: style.getPropertyValue('--menu-enter-easing').trim() || 'cubic-bezier(.23,.08,.28,1)', startFromCurrent: false,
       });
     }
     if (!this.selectPositionBound) {

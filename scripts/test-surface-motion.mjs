@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { chromium } from 'playwright';
 import { mkdir, writeFile } from 'node:fs/promises';
+import { chooseDefaultInterfaceLanguage } from './qa/first-run-language.mjs';
 
 const url = 'http://localhost:5292';
 const server = spawn(process.execPath, ['server.mjs'], { env: { ...process.env, PORT: '5292', SYNC_PORT: '8892' }, stdio: 'ignore', windowsHide: true });
@@ -12,7 +13,11 @@ async function check(name, run, options = {}) {
   const page = await context.newPage(), errors = [];
   page.on('pageerror', error => errors.push(error.message));
   try {
-    await page.goto(url); await page.waitForSelector('.app-shell.ready');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto(url);
+    await chooseDefaultInterfaceLanguage(page);
+    await page.waitForSelector('.app-shell.ready');
+    await page.emulateMedia({ reducedMotion: options.reducedMotion || 'no-preference' });
     const measurements = await run(page); assert.deepEqual(errors, []);
     results.push({ name, passed: true, measurements });
   } catch (error) { results.push({ name, passed: false, error: error.message }); }

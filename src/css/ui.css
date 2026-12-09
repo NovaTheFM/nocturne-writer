@@ -376,7 +376,7 @@ body.material .floating-menu-portal .popover-surface {
   position: relative;
   z-index: 50;
   flex-shrink: 0;
-  transition: width 220ms ease, transform 260ms ease;
+  transition: width 240ms var(--surface-enter-easing), transform 320ms var(--surface-enter-easing);
 }
 .compact .sidebar { width: 224px; }
 .sidebar-header, .toolbar, .panel-header {
@@ -2989,20 +2989,28 @@ body.ctrl-pressed .entity-family-link:hover {
 
 .side-panel {
   position: absolute;
-  right: -390px;
+  right: 0;
   top: var(--side-panel-top, 64px);
   width: 370px;
   height: calc(100% - var(--side-panel-top, 64px));
   background: var(--bg-glass);
   backdrop-filter: blur(24px);
   border-left: 1px solid var(--border-light);
-  transition: right 420ms cubic-bezier(.16, 1, .3, 1);
+  transform: translateX(calc(100% + 24px));
+  visibility: hidden;
+  pointer-events: none;
+  transition: transform 400ms var(--surface-exit-easing), visibility 0s linear 400ms;
   z-index: 100;
   display: flex;
   flex-direction: column;
   box-shadow: -20px 0 50px rgba(0,0,0,.6);
 }
-.side-panel.open { right: 0; }
+.side-panel.open {
+  transform: translateX(0);
+  visibility: visible;
+  pointer-events: auto;
+  transition: transform 440ms var(--surface-enter-easing), visibility 0s;
+}
 .panel-header {
   flex: 0 0 64px;
   padding: 0 24px;
@@ -3785,13 +3793,15 @@ body.resizing-floating-note {
   display: flex;
   justify-content: center;
   align-items: center;
+  transition: opacity 290ms var(--surface-exit-easing);
 }
 .modal-overlay.active, .kb-modal.active { opacity: 1; pointer-events: all; }
+.modal-overlay.active { transition: opacity 340ms var(--surface-enter-easing); }
 .settings-modal, .form-modal {
   background: var(--bg-deep);
   border: 1px solid var(--border);
   box-shadow: 0 40px 100px rgba(0,0,0,.9);
-  transition: transform 330ms cubic-bezier(.16, 1, .3, 1), opacity 330ms ease;
+  transition: transform 300ms var(--surface-exit-easing), opacity 290ms var(--surface-exit-easing);
 }
 .material .settings-modal,
 .material .form-modal {
@@ -3805,10 +3815,12 @@ body.resizing-floating-note {
   display: flex;
   overflow: hidden;
   border-radius: var(--radius-lg);
-  transform: scale(.96) translateY(18px);
-  transition: 360ms cubic-bezier(.16, 1, .3, 1);
+  transform: translateY(12px) scale(.985);
 }
-.modal-overlay.active .settings-modal, .modal-overlay.active .form-modal { transform: scale(1) translateY(0); }
+.modal-overlay.active :is(.settings-modal, .form-modal) {
+  transform: translateY(0) scale(1);
+  transition: transform 370ms var(--surface-enter-easing), opacity 340ms var(--surface-enter-easing);
+}
 .settings-sidebar {
   width: 265px;
   flex-shrink: 0;
@@ -5726,7 +5738,7 @@ body.mobile-shell-active .sortable-fallback-drag.timeline-item {
   width: min(560px, calc(100vw - 32px));
   border-radius: var(--radius-lg);
   padding: 24px;
-  transform: scale(.96) translateY(18px);
+  transform: translateY(12px) scale(.985);
 }
 .form-modal h2 { margin: 0 0 18px; font-size: 20px; }
 #lore-form {
@@ -6194,7 +6206,7 @@ body.theme-paper .mini-text-btn:hover {
   .sidebar.open { transform: translateX(0); }
   .toolbar { padding: 0 12px; }
   .pill-btn span { display: none; }
-  .side-panel { width: 100%; right: -100%; }
+  .side-panel { width: 100%; }
   .settings-modal { width: 100vw; height: 100vh; border-radius: 0; }
   .settings-sidebar { width: 210px; }
   .kb-sidebar { width: 190px; }
@@ -6596,11 +6608,11 @@ main.kb-main > .kb-close-btn {
     border-top: 1px solid var(--border);
     border-radius: 14px 14px 0 0;
     transform: translateY(100%);
-    transition: transform 240ms cubic-bezier(.16,1,.3,1);
+    transition: transform 320ms var(--surface-exit-easing), visibility 0s linear 320ms;
   }
   .side-panel.open {
-    right: 0;
     transform: translateY(0);
+    transition: transform 360ms var(--surface-enter-easing), visibility 0s;
   }
   .settings-modal {
     width: 100vw;
@@ -7201,33 +7213,31 @@ main.kb-main > .kb-close-btn {
     align-items: flex-end;
     justify-content: stretch;
     padding: 0;
+    display: flex;
+    opacity: 0;
+    visibility: hidden;
     pointer-events: none;
-    background: rgba(0,0,0,0);
-    transition: background 180ms ease;
+    background: rgba(0,0,0,.54);
+    backdrop-filter: blur(8px);
+    transition: opacity 290ms var(--surface-exit-easing), visibility 0s linear 320ms;
   }
 
   .mobile-overlay.active {
-    display: flex;
+    opacity: 1;
+    visibility: visible;
     pointer-events: auto;
-    background: rgba(0,0,0,.54);
-    backdrop-filter: blur(8px);
+    transition: opacity 330ms var(--surface-enter-easing), visibility 0s;
   }
 
   .mobile-overlay-screen {
     top: calc(58px + var(--app-safe-top));
     bottom: calc(86px + var(--app-safe-bottom));
     align-items: stretch;
-    background:
-      radial-gradient(circle at 28% 4%, rgba(var(--accent-rgb, 139, 92, 246),.18), transparent 34%),
-      rgba(0,0,0,.62);
   }
 
   .mobile-overlay-fullscreen {
     inset: 0;
     align-items: stretch;
-    background:
-      radial-gradient(circle at 22% 0%, rgba(var(--accent-rgb, 139, 92, 246),.18), transparent 36%),
-      linear-gradient(180deg, rgba(7,7,10,.94), rgba(5,5,8,.98));
   }
 
   .mobile-overlay-sheet {
@@ -7250,15 +7260,14 @@ main.kb-main > .kb-close-btn {
     box-shadow: 0 -24px 70px rgba(0,0,0,.58), 0 0 36px rgba(var(--accent-rgb, 139, 92, 246),.12);
     transform: translateY(100%);
     opacity: .96;
-    transition: transform 240ms cubic-bezier(.16,1,.3,1), opacity 180ms ease;
+    transition: transform 320ms var(--surface-exit-easing), opacity 290ms var(--surface-exit-easing);
   }
 
   .mobile-panel-screen {
     height: 100%;
     max-height: 100%;
     border-radius: 22px;
-    transform: translateX(18px);
-    animation: slide-up 240ms cubic-bezier(.16,1,.3,1) both;
+    transform: translateX(12px);
   }
 
   .mobile-panel-fullscreen {
@@ -7266,7 +7275,7 @@ main.kb-main > .kb-close-btn {
     max-height: 100dvh;
     border: 0;
     border-radius: 0;
-    transform: translateY(16px) scale(.985);
+    transform: translateY(12px) scale(.99);
     background:
       radial-gradient(circle at 50% -10%, rgba(var(--accent-rgb, 139, 92, 246),.16), transparent 38%),
       linear-gradient(180deg, rgba(15,15,22,.98), rgba(7,7,10,.99));
@@ -7284,6 +7293,7 @@ main.kb-main > .kb-close-btn {
   .mobile-overlay.active .mobile-panel {
     transform: translate3d(0, 0, 0);
     opacity: 1;
+    transition: transform 360ms var(--surface-enter-easing), opacity 330ms var(--surface-enter-easing);
   }
 
   .mobile-panel-header {
@@ -7884,7 +7894,7 @@ main.kb-main > .kb-close-btn {
     background:
       radial-gradient(circle at 32% 0%, rgba(var(--accent-rgb, 139, 92, 246),.18), transparent 34%),
       linear-gradient(180deg, rgba(18,18,26,.98), rgba(8,8,12,.99));
-    animation: scale-pop 220ms cubic-bezier(.16, 1, .3, 1) both;
+    animation: none;
   }
 
   .command-palette-mobile-head {
@@ -7947,7 +7957,7 @@ main.kb-main > .kb-close-btn {
   body.reduce-mobile-animations.mobile-shell-active .kb-text-divider-heading[data-divider-lines]::before,
   body.reduce-mobile-animations.mobile-shell-active .kb-text-divider-heading[data-divider-lines]::after {
     animation-duration: 1ms !important;
-    transition-duration: 1ms !important;
+    transition: none !important;
     scroll-behavior: auto !important;
   }
 
