@@ -1,7 +1,9 @@
 import { visualFrames } from '../core/visual-frames.js';
-import { createInkParticleWave, inkParticleTargets, inkParticleVariation, paintInkParticle } from './ink-particles.js';
+import { createInkParticleWave, inkParticleTargets, inkParticleVariation, paintInkParticleWave } from './ink-particles.js';
 
-const assemblyDuration = 220;
+const writingInkHighlight = 'nocturne-writing-particles';
+const assemblyDuration = 156;
+const revealStart = 26;
 const shatterDuration = 320;
 const spacing = 18;
 const density = 2;
@@ -10,44 +12,12 @@ const segmenter = typeof Intl.Segmenter === 'function' && new Intl.Segmenter(und
 const glyphs = new Map();
 const active = new Set();
 const shatters = new Set();
-const inkGroups = new Map();
 let pending = [];
-let staged = [];
 let mask, sketch, frame, seed = 0;
-let inkSheet, nextInkGroup = 0;
-
-function inkHighlight(color) {
-  if (inkGroups.has(color)) return inkGroups.get(color).highlight;
-  if (!inkSheet) {
-    const style = document.createElement('style');
-    document.head.append(style);
-    inkSheet = style.sheet;
-    if (!inkSheet) { style.remove(); return null; }
-  }
-  if (inkGroups.size >= glyphLimit) {
-    const previous = [...inkGroups].find(([, group]) => !group.highlight.size);
-    if (!previous) return null;
-    const [previousColor, { name }] = previous;
-    const index = [...inkSheet.cssRules].findIndex(rule => rule.selectorText === `::highlight(${name})`);
-    if (index >= 0) inkSheet.deleteRule(index);
-    CSS.highlights.delete(name);
-    inkGroups.delete(previousColor);
-  }
-  const name = `nocturne-writing-ink-${++nextInkGroup}`;
-  const highlight = new Highlight();
-  highlight.priority = 10;
-  inkSheet.insertRule(`::highlight(${name}) { color: color-mix(in srgb, ${color} var(--writing-ink-opacity, 76%), transparent); }`);
-  CSS.highlights.set(name, highlight);
-  inkGroups.set(color, { name, highlight });
-  return highlight;
-}
 
 export function writingInkNodes() {
-  let nodes;
-  for (const { highlight } of inkGroups.values()) {
-    for (const range of highlight) (nodes ??= new Set()).add(range.startContainer);
-  }
-  return nodes;
+  const ranges = CSS.highlights.get(writingInkHighlight);
+  return ranges?.size ? new Set([...ranges].map(range => range.startContainer)) : null;
 }
 
 function sampleGlyph(character, font, rect) {
@@ -154,64 +124,45 @@ function prepareAssembly(letter, rect) {
   const { font, accent, ink } = glyphStyle(letter.node);
   const glyph = sampleGlyph(letter.character, font, rect);
   if (!glyph) return null;
-  if (!glyph.stencil) {
-    const stencil = document.createElement('canvas');
-    stencil.width = glyph.width * density;
-    stencil.height = glyph.height * density;
-    const context = stencil.getContext('2d');
-    if (!context) return null;
-    context.scale(density, density);
-    context.font = font;
-    context.fillText(letter.character, spacing, glyph.baseline);
-    glyph.stencil = stencil;
-  }
   const overlay = createOverlay(glyph);
   if (!overlay) return null;
-  const wave = createInkParticleWave(glyph.points, 0, letter.seed).map(dot => ({
-    ...dot, drift: dot.drift * .44, lift: dot.lift * .47, curve: dot.curve * .52,
-  }));
+  overlay.context.font = font;
+  const wave = createInkParticleWave(glyph.points, 0, letter.seed);
+  const first = Math.min(...wave.map(dot => dot.start));
+  for (const dot of wave) {
+    dot.start = (dot.start - first) * .52 - .12;
+    dot.span *= .73;
+    dot.drift *= .44;
+    dot.lift *= .47;
+    dot.curve *= .52;
+  }
   return Object.assign(letter, overlay, { glyph, wave, accent, ink });
 }
 
-function paintAssembly({ context, glyph, wave, ink, accent }, progress) {
-  const time = progress * 2.38;
+function paintAssembly({ context, glyph, wave, ink, accent, character }, elapsed) {
+  const reveal = Math.max(0, (elapsed - revealStart) / (assemblyDuration - revealStart));
+  const solid = reveal * (3 - 2 * Math.sqrt(reveal));
   context.clearRect(0, 0, glyph.width, glyph.height);
-  context.fillStyle = ink;
-  let deposited = false;
-  for (const dot of wave) {
-    const contact = Math.max(0, Math.min(1, (time - dot.start - dot.span * .82) / .33));
-    dot.settled = contact * contact * (3 - 2 * contact);
-    if (!dot.settled) continue;
-    deposited = true;
-    context.globalAlpha = dot.settled * .89;
-    context.beginPath();
-    context.arc(dot.x, dot.y, .7 + 2.45 * dot.settled, 0, Math.PI * 2);
-    context.fill();
-  }
-  // Only the contacted parts of the glyph gain ink as the particles settle.
-  if (deposited) {
-    context.globalAlpha = 1;
-    context.globalCompositeOperation = 'destination-in';
-    context.drawImage(glyph.stencil, 0, 0, glyph.width, glyph.height);
-    context.globalCompositeOperation = 'source-over';
-  }
   context.fillStyle = accent;
-  for (const dot of wave) paintInkParticle(context, dot, time, 1 - dot.settled);
+  paintInkParticleWave(context, wave, elapsed * 2.38 / assemblyDuration, 1 - solid);
+  if (solid > 0) {
+    context.globalAlpha = solid;
+    context.fillStyle = ink;
+    context.fillText(character, spacing, glyph.baseline);
+  }
 }
 
 function paint(time) {
   frame = null;
-  const ready = staged;
-  // Let the native letter paint before sampling its contour for the effect.
-  staged = pending;
+  const ready = pending;
   pending = [];
   const draws = [];
   const pages = new Map();
   const expired = [];
   for (const letter of [...active, ...ready]) {
     const { node, character, start, end, shell, context } = letter;
-    const progress = Math.max(0, (time - letter.startTime) / assemblyDuration);
-    if (progress >= 1 || !shell.contains(node) || node.data.slice(start, end) !== character || context?.isContextLost?.()) {
+    const elapsed = Math.max(0, time - letter.startTime);
+    if (elapsed >= assemblyDuration || !shell.contains(node) || node.data.slice(start, end) !== character || context?.isContextLost?.()) {
       expired.push(letter);
       continue;
     }
@@ -226,37 +177,35 @@ function paint(time) {
       continue;
     }
     const effect = context ? letter : prepareAssembly(letter, rect);
-    if (effect) draws.push({ letter: effect, rect, page, progress });
+    if (effect) draws.push({ letter: effect, rect, page, elapsed });
     else expired.push(letter);
   }
   expired.forEach(release);
-  for (const { letter, rect, page, progress } of draws) {
+  for (const { letter, rect, page, elapsed } of draws) {
     place(letter, rect, page);
     if (!active.has(letter)) {
       if (active.size >= glyphLimit) release(active.values().next().value);
       letter.shell.append(letter.canvas);
       active.add(letter);
     }
-    paintAssembly(letter, progress);
+    paintAssembly(letter, elapsed);
   }
   paintShatters(time);
-  if (staged.length || active.size || shatters.size) frame = visualFrames.request(paint);
+  if (active.size || shatters.size) frame = visualFrames.request(paint);
 }
 
 export function clearWritingParticles() {
   visualFrames.cancel(frame);
   frame = null;
   pending.forEach(release);
-  staged.forEach(release);
   pending.length = 0;
-  staged.length = 0;
   active.forEach(release);
   shatters.forEach(removeShatter);
 }
 
 export function playWritingParticles(editable, text, onFinish) {
   if (!text || text.length > 96 || !text.trim() || !segmenter || !window.CSS?.highlights
-    || !window.Highlight || !window.StaticRange || !CSS.supports('color', 'color-mix(in srgb, currentColor 76%, transparent)')) return false;
+    || !window.Highlight || !window.StaticRange) return false;
   const selection = document.getSelection();
   const node = selection?.anchorNode;
   if (!selection?.isCollapsed || node?.nodeType !== Node.TEXT_NODE || !editable.contains(node) || !node.parentElement.isContentEditable) return false;
@@ -265,21 +214,23 @@ export function playWritingParticles(editable, text, onFinish) {
   if (start < 0 || node.data.slice(start, end) !== text) return false;
   const shell = editable.closest('.visual-page-shell, .page');
   if (!shell) return false;
-  const highlight = inkHighlight(getComputedStyle(node.parentElement).color);
-  if (!highlight) return false;
+  const registered = CSS.highlights.get(writingInkHighlight);
+  const highlight = registered ?? new Highlight();
+  highlight.priority = 10;
   const now = performance.now();
-  let added = false;
+  let added = 0;
   for (const { segment: character, index } of [...segmenter.segment(text)].slice(-6)) {
     if (!character.trim()) continue;
     const from = start + index;
     const to = from + character.length;
-    if ([...active, ...pending, ...staged].some(letter => letter.node === node && letter.start === from && letter.end === to)) continue;
+    if ([...active, ...pending].some(letter => letter.node === node && letter.start === from && letter.end === to)) continue;
     const rasterRange = new StaticRange({ startContainer: node, startOffset: from, endContainer: node, endOffset: to });
     highlight.add(rasterRange);
-    pending.push({ node, start: from, end: to, character, shell, startTime: now, seed: ++seed, highlight, rasterRange, onFinish });
-    added = true;
+    pending.push({ node, start: from, end: to, character, shell, startTime: now + added * 6, seed: ++seed, highlight, rasterRange, onFinish });
+    added++;
   }
   if (!added) return false;
+  if (!registered) CSS.highlights.set(writingInkHighlight, highlight);
   if (pending.length > glyphLimit) pending.splice(0, pending.length - glyphLimit).forEach(release);
   frame ??= visualFrames.request(paint);
   return true;

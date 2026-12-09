@@ -6363,9 +6363,14 @@ body.theme-paper .mini-text-btn:hover {
   contain: strict;
 }
 
+::highlight(nocturne-writing-particles) {
+  color: transparent;
+  text-shadow: none;
+}
+
 @media print, (forced-colors: active), (prefers-reduced-motion: reduce) {
   .writing-particle-letter { display: none; }
-  .page-content { --writing-ink-opacity: 100%; }
+  ::highlight(nocturne-writing-particles) { color: inherit; }
 }
 
 .anim-letter {
