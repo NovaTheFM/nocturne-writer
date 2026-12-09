@@ -138,7 +138,7 @@ try {
   const normal = await page.evaluate(() => window.particleEvidence);
   assert.ok(normal.concurrent >= 2 && normal.inkGlyphs >= 2 && normal.painted && normal.solidInk, JSON.stringify(normal));
   assert.ok(normal.firstParticlesMs !== null && normal.firstInkMs !== null && normal.firstParticlesMs < normal.firstInkMs
-    && normal.firstInkMs < 140, JSON.stringify(normal));
+    && normal.firstInkMs >= 166 && normal.firstInkMs < 320, JSON.stringify(normal));
   assert.equal(await manuscript.locator('p').last().textContent(), 'Nocturne');
   assert.equal(await page.locator('.writing-particle-letter').count(), 0);
   results.push({ name: 'Particles draw first and give way to visible ink during fast typing', status: 'PASS', firstTypedFrame, normal });

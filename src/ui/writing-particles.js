@@ -2,8 +2,7 @@ import { visualFrames } from '../core/visual-frames.js';
 import { createInkParticleWave, inkParticleTargets, inkParticleVariation, paintInkParticleWave } from './ink-particles.js';
 
 const writingInkHighlight = 'nocturne-writing-particles';
-const assemblyDuration = 156;
-const revealStart = 26;
+const assemblyDuration = 320;
 const shatterDuration = 320;
 const spacing = 18;
 const density = 2;
@@ -127,24 +126,19 @@ function prepareAssembly(letter, rect) {
   const overlay = createOverlay(glyph);
   if (!overlay) return null;
   overlay.context.font = font;
-  const wave = createInkParticleWave(glyph.points, 0, letter.seed);
-  const first = Math.min(...wave.map(dot => dot.start));
-  for (const dot of wave) {
-    dot.start = (dot.start - first) * .52 - .12;
-    dot.span *= .73;
-    dot.drift *= .44;
-    dot.lift *= .47;
-    dot.curve *= .52;
-  }
+  const wave = createInkParticleWave(glyph.points, 0, letter.seed).map(dot => ({
+    ...dot, drift: dot.drift * .44, lift: dot.lift * .47, curve: dot.curve * .52,
+  }));
   return Object.assign(letter, overlay, { glyph, wave, accent, ink });
 }
 
 function paintAssembly({ context, glyph, wave, ink, accent, character }, elapsed) {
-  const reveal = Math.max(0, (elapsed - revealStart) / (assemblyDuration - revealStart));
-  const solid = reveal * (3 - 2 * Math.sqrt(reveal));
+  const progress = elapsed / assemblyDuration;
+  const reveal = Math.max(0, (progress - .52) / .48);
+  const solid = reveal * reveal * (3 - 2 * reveal);
   context.clearRect(0, 0, glyph.width, glyph.height);
   context.fillStyle = accent;
-  paintInkParticleWave(context, wave, elapsed * 2.38 / assemblyDuration, 1 - solid);
+  paintInkParticleWave(context, wave, progress * 2.38, 1 - solid);
   if (solid > 0) {
     context.globalAlpha = solid;
     context.fillStyle = ink;
@@ -226,7 +220,7 @@ export function playWritingParticles(editable, text, onFinish) {
     if ([...active, ...pending].some(letter => letter.node === node && letter.start === from && letter.end === to)) continue;
     const rasterRange = new StaticRange({ startContainer: node, startOffset: from, endContainer: node, endOffset: to });
     highlight.add(rasterRange);
-    pending.push({ node, start: from, end: to, character, shell, startTime: now + added * 6, seed: ++seed, highlight, rasterRange, onFinish });
+    pending.push({ node, start: from, end: to, character, shell, startTime: now + added * 22, seed: ++seed, highlight, rasterRange, onFinish });
     added++;
   }
   if (!added) return false;
