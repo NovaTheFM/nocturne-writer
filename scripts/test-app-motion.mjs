@@ -186,6 +186,99 @@ try {
     });
     assert.ok(result.start > result.end + 20); assert.ok(result.frames.some(value => value > result.end + 2 && value < result.start - 2), JSON.stringify(result)); assert.equal(result.mode, 'split'); assert.equal(result.secondary, true); return result;
   });
+  await check('rapid chapter switches preserve page geometry and continue from the visible opacity', async page => {
+    const result = await page.evaluate(async () => {
+      const app = window.nocturneApp, folder = app.defaultFolderId();
+      const docs = [];
+      for (const title of ['Morning chapter', 'Afternoon chapter', 'Evening chapter']) {
+        docs.push(await app.createDoc(folder, title, '', { open: false }));
+      }
+      const pane = document.querySelector('.workspace-pane[data-pane-id="primary"]');
+      const body = () => pane.querySelector('.workspace-pane-body');
+      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+      app.selectDoc(docs[0].id);
+      await wait(360);
+      const start = body().getBoundingClientRect().top;
+      app.selectDoc(docs[1].id);
+      await wait(75);
+      const opacity = Number(getComputedStyle(body()).opacity);
+      app.selectDoc(docs[2].id);
+      const transition = body().__nocturneMotions.get('pane-content').animation;
+      const continued = Number(transition.effect.getKeyframes()[0].opacity);
+      const top = body().getBoundingClientRect().top;
+      const text = body().querySelector('.page-content').textContent;
+      const ghosts = document.querySelectorAll('.surface-exit-ghost.workspace-pane').length;
+      await transition.finished;
+      return { start, top, opacity, continued, text, ghosts, settled: Number(getComputedStyle(body()).opacity) };
+    });
+    assert.equal(result.top, result.start);
+    assert.ok(result.opacity > .56 && result.opacity < 1, JSON.stringify(result));
+    assert.ok(Math.abs(result.continued - result.opacity) < .08, JSON.stringify(result));
+    assert.match(result.text, /Evening chapter/u);
+    assert.equal(result.ghosts, 0);
+    assert.equal(result.settled, 1);
+    return result;
+  });
+  await check('floating notes fold and reopen from their current visible geometry', async page => {
+    const result = await page.evaluate(async () => {
+      const app = window.nocturneApp, wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+      const note = await app.createFloatingNote({ scope: 'global', title: 'Motion notes', body: 'Leave the lamp on.' });
+      const find = () => document.querySelector(`.floating-note[data-note-id="${note.id}"]`);
+      const element = find();
+      await wait(380);
+      const height = () => parseFloat(getComputedStyle(element).height);
+      const expanded = height();
+      app.toggleFloatingNoteMinimized(note.id);
+      await wait(115);
+      const collapsing = height(), inert = element.querySelector('.floating-note-body').inert;
+      app.toggleFloatingNoteMinimized(note.id);
+      const reversing = height();
+      await wait(380);
+      const restored = height();
+      await app.closeFloatingNote(note.id);
+      const ghost = document.querySelector('.surface-exit-ghost[data-floating-exit]');
+      await wait(65);
+      const fading = Number(getComputedStyle(ghost).opacity);
+      app.updateFloatingNote(note.id, { hidden: false }, { save: false });
+      const reopened = find();
+      const fromExit = Number(reopened.__nocturneMotions.get('content').animation.effect.getKeyframes()[0].opacity);
+      await wait(355);
+      return { expanded, collapsing, reversing, restored, inert, fading, fromExit, ghostGone: !ghost.isConnected,
+        text: reopened.querySelector('.floating-note-body').textContent, noteOpen: !note.minimized };
+    });
+    assert.ok(result.collapsing < result.expanded - 10 && result.collapsing > 44, JSON.stringify(result));
+    assert.ok(Math.abs(result.reversing - result.collapsing) < 3, JSON.stringify(result));
+    assert.equal(result.restored, result.expanded);
+    assert.equal(result.inert, true);
+    assert.ok(result.fading > 0 && result.fading < 1 && Math.abs(result.fading - result.fromExit) < .1, JSON.stringify(result));
+    assert.ok(result.ghostGone && result.noteOpen);
+    assert.equal(result.text, 'Leave the lamp on.');
+    return result;
+  });
+  await check('replacing a toast animates its text while its shell remains anchored', async page => {
+    const result = await page.evaluate(async () => {
+      const app = window.nocturneApp, toast = document.getElementById('toast'), text = toast.firstElementChild;
+      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+      app.toast('Saved', 1000);
+      await wait(370);
+      const right = toast.getBoundingClientRect().right;
+      app.toast('Draft saved to the current workspace', 1000);
+      await wait(65);
+      const mid = toast.getBoundingClientRect().right;
+      const opacity = getComputedStyle(toast).opacity, textOpacity = Number(getComputedStyle(text).opacity);
+      app.toast('Saved again', 1000);
+      await wait(380);
+      return { right, mid, opacity, textOpacity, sameText: text === toast.firstElementChild, content: toast.textContent,
+        ghosts: document.querySelectorAll('.surface-exit-ghost.toast').length, width: toast.style.width };
+    });
+    assert.equal(result.mid, result.right);
+    assert.equal(result.opacity, '1');
+    assert.ok(result.textOpacity > .48 && result.textOpacity < 1, JSON.stringify(result));
+    assert.ok(result.sameText && result.ghosts === 0);
+    assert.equal(result.content, 'Saved again');
+    assert.equal(result.width, '');
+    return result;
+  });
   await check('chapter menu can reopen after finishing its exit and cancel a pending exit', async page => {
     await page.evaluate(async () => { const a = window.nocturneApp; await a.createDoc(a.defaultFolderId(), 'Menu reopening chapter', ''); });
     const result = await page.evaluate(async () => {

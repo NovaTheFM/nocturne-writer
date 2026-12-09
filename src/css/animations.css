@@ -29,11 +29,6 @@
   50% { opacity: 1; transform: translateY(-1px); }
 }
 
-@keyframes pane-content-refresh {
-  from { opacity: .85; }
-  to { opacity: 1; }
-}
-
 @keyframes popover-rise {
   from { transform: translateY(6px) scale(.985); }
   to { transform: translateY(0) scale(1); }
@@ -80,15 +75,6 @@
 }
 
 @keyframes suggestion-in { from { opacity: 0; filter: blur(5px); } to { opacity: 1; filter: blur(0); } }
-
-@keyframes floating-note-in {
-  from { opacity: 0; transform: translateY(8px) scale(.97); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
-}
-
-@keyframes floating-note-out {
-  to { opacity: 0; transform: translateY(6px) scale(.97); }
-}
 
 @keyframes note-pin-pulse {
   50% { color: white; transform: scale(1.08); }

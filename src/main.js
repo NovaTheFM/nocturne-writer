@@ -1374,7 +1374,6 @@ class NocturneWriter {
     this.updateReviewHighlights();
     this.setSaveStatus('saved', noteDoc.id);
     this.renderSaveIndicator();
-    this.animatePaneContentRefresh([paneId]);
     this.toast(t('Запись открыта для редактирования.'));
   }
 
@@ -1400,7 +1399,6 @@ class NocturneWriter {
           entityType: 'notes',
           entityId: noteId,
         });
-        this.animatePaneContentRefresh(['secondary']);
       } else {
         this.closeSecondaryPane();
       }
@@ -1684,7 +1682,6 @@ class NocturneWriter {
     this.persistWorkspaceState();
     this.renderWorkspace();
     this.renderFloatingNotes();
-    this.animatePaneContentRefresh(['primary', 'secondary']);
     this.toast(t('Области успешно поменялись местами.'));
   }
 
@@ -1949,28 +1946,13 @@ class NocturneWriter {
     ['primary', 'secondary'].forEach((paneId) => {
       const paneEl = stage.querySelector(`[data-pane-id="${paneId}"]`);
       if (!paneEl) return;
-      const pane = this.getPane(paneId);
       const isVisible = ws.mode === 'split' || paneId === 'primary';
       if (!isVisible) {
         this.hideWorkspacePane(paneEl, paneId);
         return;
       }
       clearTimeout(paneEl.__paneCloseTimer); paneEl.__paneCloseTimer = null; paneEl.inert = false;
-      if (pane?.type === 'knowledge-workspace' && paneEl.querySelector(`[data-knowledge-workspace="${CSS.escape(pane.boardId || '')}"]`)) return;
-      const paneConfigStr = `${ws.mode}:${ws.focusedPaneId}:${JSON.stringify(pane)}`;
-      const isDocumentOrKb = pane?.type === 'document' || pane?.type === 'kb-tab';
-      if (isDocumentOrKb && paneEl.__paneConfig === paneConfigStr) {
-        return;
-      }
-      this.nocturneEditor?.destroy(paneId);
-      if (pane?.type === 'knowledge-workspace') { paneEl.__nocturneMotions?.get('view')?.animation?.cancel(); paneEl.__exitGhost?.remove(); }
-      this.updateSurfaceHTML(paneEl, this.renderPane(paneId), { preserve: false, animate: pane?.type !== 'knowledge-workspace', key: `${pane?.type}:${pane?.docId}:${pane?.entityId}:${pane?.kbTab}:${pane?.readMode}` });
-      paneEl.__paneConfig = paneConfigStr;
-      if (pane?.type === 'document') {
-        this.renderEditor(paneId);
-      } else {
-        this.renderBookmarksMenu(paneId);
-      }
+      this.renderWorkspacePaneContent(paneEl, paneId);
     });
     this.updateWorkspaceFocusClasses();
     this.disableBrowserSpellcheck();
@@ -1987,7 +1969,6 @@ class NocturneWriter {
     const stage = document.getElementById('workspace-stage');
     const paneEl = stage?.querySelector(`[data-pane-id="${paneId}"]`);
     if (!paneEl) return;
-    const pane = this.getPane(paneId);
     const ws = this.state.workspace;
     const isVisible = ws?.mode === 'split' || paneId === 'primary';
     if (!isVisible) {
@@ -1995,22 +1976,9 @@ class NocturneWriter {
       return;
     }
     clearTimeout(paneEl.__paneCloseTimer); paneEl.__paneCloseTimer = null; paneEl.inert = false;
-    if (pane?.type === 'knowledge-workspace' && paneEl.querySelector(`[data-knowledge-workspace="${CSS.escape(pane.boardId || '')}"]`)) { this.knowledgeWorkspace?.mountAll(); return; }
-    const docForPane = pane?.docId ? this.resolveDocument(pane.docId, pane.loreId) : null;
-    const rev = docForPane ? this.ensureDocRenderRevision(docForPane) : 0;
-    const paneConfigStr = `${ws.mode}:${ws.focusedPaneId}:${JSON.stringify(pane)}:rev-${rev}`;
-    const isDocumentOrKb = pane?.type === 'document' || pane?.type === 'kb-tab';
-    if (isDocumentOrKb && paneEl.__paneConfig === paneConfigStr) {
+    if (!this.renderWorkspacePaneContent(paneEl, paneId, { refreshRevision: true })) {
+      if (this.getPane(paneId)?.type === 'knowledge-workspace') this.knowledgeWorkspace?.mountAll();
       return;
-    }
-    this.nocturneEditor?.destroy(paneId);
-    if (pane?.type === 'knowledge-workspace') { paneEl.__nocturneMotions?.get('view')?.animation?.cancel(); paneEl.__exitGhost?.remove(); }
-    this.updateSurfaceHTML(paneEl, this.renderPane(paneId), { preserve: false, animate: pane?.type !== 'knowledge-workspace', key: `${pane?.type}:${pane?.docId}:${pane?.entityId}:${pane?.kbTab}:${pane?.readMode}` });
-    paneEl.__paneConfig = paneConfigStr;
-    if (pane?.type === 'document') {
-      this.renderEditor(paneId);
-    } else {
-      this.renderBookmarksMenu(paneId);
     }
     this.updateWorkspaceFocusClasses();
     this.disableBrowserSpellcheck();
@@ -2023,6 +1991,41 @@ class NocturneWriter {
     this.syncTranslatorPage();
   }
 
+  renderWorkspacePaneContent(element, paneId, { refreshRevision = false } = {}) {
+    const pane = this.getPane(paneId), ws = this.state.workspace;
+    if (pane?.type === 'knowledge-workspace' && element.querySelector(`[data-knowledge-workspace="${CSS.escape(pane.boardId || '')}"]`)) return false;
+    const doc = pane?.docId ? this.resolveDocument(pane.docId, pane.loreId) : null;
+    const config = `${ws.mode}:${ws.focusedPaneId}:${JSON.stringify(pane)}`;
+    const revision = this.ensureDocRenderRevision(doc);
+    if ((pane?.type === 'document' || pane?.type === 'kb-tab') && element.__paneConfig === config
+      && (!refreshRevision || element.__paneRevision === revision)) return false;
+
+    const key = JSON.stringify([pane?.type, pane?.docId, pane?.loreId, pane?.entityId, pane?.kbTab, pane?.subtimelineParentId, pane?.readMode]);
+    const oldBody = element.querySelector(':scope > .workspace-pane-body');
+    const switching = element.__motionView != null && element.__motionView !== key;
+    const animate = switching && oldBody && pane?.type !== 'knowledge-workspace' && !oldBody.querySelector(':scope > .knowledge-workspace')
+      && !this.shouldReduceSurfaceMotion() && this.isSurfaceVisible(element);
+    const continued = animate && oldBody.__nocturneMotions?.has('pane-content');
+    const opacity = continued ? Number(getComputedStyle(oldBody).opacity) : .56;
+
+    this.nocturneEditor?.destroy(paneId);
+    this.updateSurfaceHTML(element, this.renderPane(paneId), { preserve: false, animate: false, key });
+    element.__paneConfig = config;
+    element.__paneRevision = revision;
+    if (pane?.type === 'document') this.renderEditor(paneId);
+    else this.renderBookmarksMenu(paneId);
+    if (animate) {
+      const easing = 'cubic-bezier(.23, .08, .28, 1)';
+      this.runMotion(element.querySelector(':scope > .workspace-pane-body'), [{ opacity }, { opacity: 1 }], {
+        channel: 'pane-content', duration: 310, easing,
+      });
+      if (!continued) this.runMotion(element.querySelector('.workspace-pane-header strong'), [
+        { opacity: .52, transform: 'translateY(4px)' }, { opacity: 1, transform: 'translateY(0)' },
+      ], { channel: 'pane-title', duration: 300, easing });
+    }
+    return true;
+  }
+
   hideWorkspacePane(element, paneId) {
     element.inert = true;
     if (!element.firstElementChild || element.__paneCloseTimer) return;
@@ -2031,7 +2034,7 @@ class NocturneWriter {
       if (this.state.workspace.mode === 'split') return;
       this.nocturneEditor?.destroy(paneId); element.replaceChildren();
       this.knowledgeWorkspace?.mountAll();
-      element.__paneConfig = null; element.__motionMarkup = null;
+      element.__paneConfig = null; element.__motionMarkup = null; element.__motionView = undefined;
     };
     if (this.shouldReduceSurfaceMotion()) finish();
     else element.__paneCloseTimer = setTimeout(finish, 280);
@@ -3770,7 +3773,7 @@ class NocturneWriter {
       <div class="search-navigator" id="search-navigator" aria-hidden="true"></div>
       <div class="review-navigator" id="review-navigator" aria-hidden="true"></div>
       <div class="settings-help-tooltip" id="settings-help-tooltip" aria-hidden="true"></div>
-      <div class="toast" id="toast"></div>
+      <div class="toast" id="toast"><span class="toast-message"></span></div>
       <canvas id="anim-canvas" style="position:fixed; top:0; left:0; pointer-events:none; z-index:9998;"></canvas>
       <div id="docs-dnd-overlay" aria-hidden="true"><i class="bx bx-cloud-download"></i>Перетащите файлы для импорта</div>
     `;
@@ -4850,15 +4853,19 @@ class NocturneWriter {
       if (id) {
         const note = this.state.floatingNotes.find((item) => item.id === id);
         const wasVisible = note ? this.floatingNoteVisible(note) : false;
+        const fromManager = !!event.target.closest('.floating-notes-modal-panel');
         if (note) {
           note.hidden = false;
           note.forceVisible = true;
-          note.minimized = false;
-          note.updatedAt = Date.now();
-          this.saveFloatingNoteNow(id);
+          if (wasVisible && note.minimized) this.toggleFloatingNoteMinimized(id);
+          else {
+            note.minimized = false;
+            note.updatedAt = Date.now();
+            this.saveFloatingNoteNow(id);
+          }
         }
         this.bringFloatingNoteToFront(id, { render: !wasVisible });
-        if (event.target.closest('.floating-notes-modal-panel')) {
+        if (fromManager) {
           this.state.floatingNotesManagerOpen = false;
           this.renderFloatingNotesModal();
         }
@@ -11381,7 +11388,6 @@ class NocturneWriter {
     const sourcePaneId = this.paneIdForOpenDoc(docId);
     const source = sourcePaneId ? this.getPane(sourcePaneId) : null;
     if (!target || sourcePaneId === targetPaneId) return null;
-    const changedPaneIds = [sourcePaneId, targetPaneId].filter(Boolean);
     const targetSnapshot = this.clonePaneDescriptor(target);
     if (source) {
       const sourceSnapshot = this.clonePaneDescriptor(source);
@@ -11395,20 +11401,7 @@ class NocturneWriter {
     this.persistWorkspaceState();
     this.renderWorkspace();
     this.renderFloatingNotes();
-    this.animatePaneContentRefresh(changedPaneIds.length ? changedPaneIds : [targetPaneId]);
     return source ? (targetSnapshot.type ? 'swap' : 'move') : 'replace';
-  }
-
-  animatePaneContentRefresh(paneIds = []) {
-    const panes = paneIds
-      .map((paneId) => document.querySelector(`.workspace-pane[data-pane-id="${paneId}"] .workspace-pane-body`))
-      .filter(Boolean);
-    panes.forEach((pane) => {
-      pane.classList.remove('pane-content-refreshing');
-      void pane.offsetWidth;
-      pane.classList.add('pane-content-refreshing');
-      window.setTimeout(() => pane.classList.remove('pane-content-refreshing'), 220);
-    });
   }
 
   async persistDocsDomOrder() {
@@ -13441,8 +13434,9 @@ class NocturneWriter {
       element.__heightTransitionCleanup = null;
       element.__surfaceSizeTransition = null;
     };
+    const endProperty = Math.abs(startHeight - targetHeight) >= 1 ? 'height' : 'width';
     const onEnd = event => {
-      if (event.target === element && event.propertyName === 'height') cleanup();
+      if (event.target === element && event.propertyName === endProperty) cleanup();
     };
     element.__heightTransitionCleanup = cleanup;
     element.offsetHeight;
@@ -13617,6 +13611,14 @@ class NocturneWriter {
     if (exiting && !snapshot) return;
     if (!snapshot && !this.isSurfaceVisible(element)) return;
     const opacity = snapshot?.opacity || getComputedStyle(element).opacity;
+    const noteId = element.matches('.floating-note[data-note-id]') ? element.dataset.noteId : '';
+    const noteExit = noteId ? document.querySelector(`.surface-exit-ghost[data-floating-exit="${CSS.escape(noteId)}"]`) : null;
+    let noteStart;
+    if (!exiting && noteExit) {
+      const style = getComputedStyle(noteExit);
+      noteStart = { opacity: style.opacity, transform: style.transform };
+    }
+    noteExit?.remove();
     let target = element;
     if (exiting) {
       element.__exitGhost?.remove();
@@ -13630,17 +13632,28 @@ class NocturneWriter {
       target.inert = true; target.setAttribute('aria-hidden', 'true');
       target.classList.add('surface-exit-ghost');
       target.classList.remove('hidden');
-      const owner = element.closest('.modal-overlay, .kb-modal, .mobile-overlay, .mobile-tab-surface, .command-palette-overlay, .review-navigator, .floating-notes-modal, .entity-hover-card, .doc-search-panel, .app-context-menu');
+      const owner = element.closest('.modal-overlay, .kb-modal, .mobile-overlay, .mobile-tab-surface, .command-palette-overlay, .review-navigator, .floating-notes-modal, .floating-notes-layer, .entity-hover-card, .doc-search-panel, .app-context-menu');
       const style = getComputedStyle(element);
       Object.assign(target.style, { left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px`, margin: '0', font: snapshot?.font || style.font, color: snapshot?.color || style.color, zIndex: String((parseInt(owner ? getComputedStyle(owner).zIndex : '100', 10) || 100) + 1), maxHeight: `${rect.height}px` });
       if (snapshot?.clip) target.style.clipPath = `inset(${snapshot.clip.map(value => `${Math.max(0, value)}px`).join(' ')})`;
       element.__exitGhost = target;
       document.body.append(target);
+      if (noteId) {
+        target.dataset.floatingExit = noteId;
+        target.querySelector('.floating-note-body').scrollTop = element.querySelector('.floating-note-body').scrollTop;
+      }
     }
-    const animation = this.runMotion(target, exiting
+    let frames = exiting
       ? [{ opacity, transform: 'translate(0, 0)' }, { opacity: 0, transform: direction ? `translateX(${-direction * 7}px)` : 'translateY(-4px)' }]
-      : [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'translateY(0)' }],
-    exiting && direction ? { duration: 210, easing: 'cubic-bezier(.34, 0, .54, 1)' } : { duration: exiting ? 140 : 260 });
+      : [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'translateY(0)' }];
+    let options = exiting && direction ? { duration: 210, easing: 'cubic-bezier(.34, 0, .54, 1)' } : { duration: exiting ? 140 : 260 };
+    if (noteId) {
+      frames = exiting
+        ? [{ opacity, transform: 'translateY(0) scale(1)' }, { opacity: 0, transform: 'translateY(5px) scale(.99)' }]
+        : [noteStart || { opacity: 0, transform: 'translateY(7px) scale(.99)' }, { opacity: 1, transform: 'translateY(0) scale(1)' }];
+      options = { duration: exiting ? 230 : 310, easing: exiting ? 'cubic-bezier(.34, 0, .54, 1)' : 'cubic-bezier(.23, .08, .28, 1)' };
+    }
+    const animation = this.runMotion(target, frames, options);
     if (exiting) animation.finished.then(() => { target.remove(); if (element.__exitGhost === target) element.__exitGhost = null; });
     return animation;
   }
@@ -13711,7 +13724,7 @@ class NocturneWriter {
     }
     const exits = new Map();
     if (animate && removed.length && !this.shouldReduceSurfaceMotion()) for (const node of removed) {
-      if (node.nodeType === Node.ELEMENT_NODE && node.matches('.utility-row, .utility-list, .utility-empty, .form-actions, .modal-head-row, .dump-summary-grid, .sync-device-card, .sync-start, .sync-pairing, .sync-connection-form, .sync-options-content, .sync-find-computer, .sync-feedback, .conflict-versions, .mobile-kb-content, .bookmark-manager-row, .formatting-item, .dictionary-card, .macro-item, .floating-manager-card, .floating-manager-grid, .kb-text-divider')) {
+      if (node.nodeType === Node.ELEMENT_NODE && node.matches('.utility-row, .utility-list, .utility-empty, .form-actions, .modal-head-row, .dump-summary-grid, .sync-device-card, .sync-start, .sync-pairing, .sync-connection-form, .sync-options-content, .sync-find-computer, .sync-feedback, .conflict-versions, .mobile-kb-content, .bookmark-manager-row, .formatting-item, .dictionary-card, .macro-item, .floating-manager-card, .floating-manager-grid, .floating-note, .kb-text-divider')) {
         const snapshot = this.captureSurfaceExit(node);
         if (snapshot) exits.set(node, snapshot);
       }
@@ -15092,20 +15105,20 @@ class NocturneWriter {
     const title = escapeHtml(note.title || t('Новая заметка'));
     const max = this.clampFloatingNoteRect(note);
     const classes = ['floating-note', note.minimized ? 'minimized' : '', note.pinned ? 'pinned' : '', note.temporary ? 'temporary' : ''].filter(Boolean).join(' ');
-    return ui`<article class="${classes}" data-note-id="${note.id}" style="left:${max.x}px;top:${max.y}px;width:${max.width}px;height:${note.minimized ? '42' : max.height}px;z-index:${note.zIndex + (note.pinned ? 500 : 0)}">
+    return ui`<article class="${classes}" data-note-id="${note.id}" style="left:${max.x}px;top:${max.y}px;width:${max.width}px;height:${note.minimized ? 44 : max.height}px;z-index:${note.zIndex + (note.pinned ? 500 : 0)}">
       <header class="floating-note-header">
         <span class="floating-note-drag-handle" aria-hidden="true"><i class="bx bx-grid-vertical"></i></span>
         <div class="floating-note-title" tabindex="0" data-floating-title data-placeholder="Новая заметка">${title}</div>
         <div class="floating-note-actions">
           <button type="button" data-action="toggle-floating-note-pin" data-floating-pin title="Закрепить"><i class="bx ${note.pinned ? 'bxs-pin' : 'bx-pin'}"></i></button>
           <button type="button" data-action="rename-floating-note" title="Переименовать"><i class="bx bx-pencil"></i></button>
-          <button type="button" data-action="toggle-floating-note-minimized" data-floating-minimize title="Свернуть"><i class="bx ${note.minimized ? 'bx-chevron-up' : 'bx-chevron-down'}"></i></button>
+          <button type="button" data-action="toggle-floating-note-minimized" data-floating-minimize aria-expanded="${!note.minimized}" title="${note.minimized ? t('Развернуть') : t('Свернуть')}"><i class="bx ${note.minimized ? 'bx-chevron-up' : 'bx-chevron-down'}"></i></button>
           <button type="button" data-action="close-floating-note" title="Закрыть окно"><i class="bx bx-x"></i></button>
           <button type="button" data-action="delete-floating-note" title="Удалить"><i class="bx bx-trash"></i></button>
         </div>
       </header>
       <div class="floating-note-meta">${escapeHtml(this.floatingNoteScopeLabel(note))}</div>
-      <div class="floating-note-body" contenteditable="true" spellcheck="false" data-floating-field="body" data-placeholder="Запишите мысль...">${body}</div>
+      <div class="floating-note-body" ${note.minimized ? 'inert' : ''} contenteditable="true" spellcheck="false" data-floating-field="body" data-placeholder="Запишите мысль...">${body}</div>
       <div class="floating-note-resizer"></div>
     </article>`;
   }
@@ -15176,15 +15189,11 @@ class NocturneWriter {
   }
 
   async deleteFloatingNote(id) {
-    const element = document.querySelector(`.floating-note[data-note-id="${id}"]`);
     const note = this.state.floatingNotes.find((item) => item.id === id);
-    element?.classList.add('closing');
     if (note && !note.temporary) { await this.trash.store('floatingNotes', note); await this.db.delete('floatingNotes', id); }
     this.state.floatingNotes = this.state.floatingNotes.filter((note) => note.id !== id);
-    setTimeout(() => {
-      this.renderFloatingNotes();
-      this.renderFloatingNotesModal();
-    }, element ? 150 : 0);
+    this.renderFloatingNotes();
+    this.renderFloatingNotesModal();
   }
 
   bringFloatingNoteToFront(id, options = {}) {
@@ -15311,85 +15320,31 @@ class NocturneWriter {
   toggleFloatingNoteMinimized(id) {
     const note = this.state.floatingNotes.find((item) => item.id === id);
     const el = document.querySelector(`.floating-note[data-note-id="${id}"]`);
-    if (!note || !el || el.classList.contains('animating-minimize')) return;
+    if (!note || !el) return;
     const body = el.querySelector('.floating-note-body');
-    const meta = el.querySelector('.floating-note-meta');
-    const buttonIcon = el.querySelector('[data-floating-minimize] i');
-    const wasMinimized = !!note.minimized;
-    const collapsedHeight = el.querySelector('.floating-note-header')?.getBoundingClientRect().height || 42;
-    const expandedHeight = Math.max(160, Number(note.height) || 260);
-    el.classList.add('animating-minimize');
-    el.style.overflow = 'hidden';
-    el.style.transition = 'height 240ms cubic-bezier(.16, 1, .3, 1)';
-    [body, meta].forEach((part) => {
-      if (!part) return;
-      part.style.transition = 'opacity 170ms ease, transform 170ms ease';
+    const button = el.querySelector('[data-floating-minimize]');
+    const icon = button.querySelector('i');
+    const from = getComputedStyle(el).height;
+    const expandedHeight = this.clampFloatingNoteRect(note).height, collapsedHeight = 44;
+    note.minimized = !note.minimized;
+    note.updatedAt = Date.now();
+    const height = note.minimized ? collapsedHeight : expandedHeight;
+    if (note.minimized && body.contains(document.activeElement)) button.focus({ preventScroll: true });
+    body.inert = note.minimized;
+    button.setAttribute('aria-expanded', String(!note.minimized));
+    button.title = note.minimized ? t('Развернуть') : t('Свернуть');
+    icon.classList.toggle('bx-chevron-up', note.minimized);
+    icon.classList.toggle('bx-chevron-down', !note.minimized);
+    el.classList.toggle('minimized', note.minimized);
+    el.style.height = `${height}px`;
+    const distance = Math.min(1, Math.abs(parseFloat(from) - height) / (expandedHeight - collapsedHeight));
+    this.runMotion(el, [{ height: from }, { height: el.style.height }], {
+      channel: 'floating-note-size', duration: 160 + Math.round(170 * distance),
+      easing: 'cubic-bezier(.23, .08, .28, 1)', startFromCurrent: false, fill: 'backwards',
     });
-
-    const cleanup = () => {
-      el.classList.toggle('minimized', note.minimized);
-      el.classList.remove('animating-minimize');
-      el.style.transition = '';
-      el.style.overflow = '';
-      [body, meta].forEach((part) => {
-        if (!part) return;
-        part.style.transition = '';
-        part.style.opacity = '';
-        part.style.transform = '';
-      });
-      buttonIcon?.classList.toggle('bx-chevron-up', note.minimized);
-      buttonIcon?.classList.toggle('bx-chevron-down', !note.minimized);
-      this.saveFloatingNoteNow(id);
-      this.renderFloatingNotesManager();
-      if (this.state.floatingNotesManagerOpen) this.renderFloatingNotesModal();
-    };
-
-    const finish = () => {
-      el.removeEventListener('transitionend', onEnd);
-      note.updatedAt = Date.now();
-      cleanup();
-    };
-    const onEnd = (event) => {
-      if (event.target === el && event.propertyName === 'height') finish();
-    };
-    el.addEventListener('transitionend', onEnd);
-
-    if (!wasMinimized) {
-      const from = el.getBoundingClientRect().height;
-      note.minimized = true;
-      el.style.height = `${from}px`;
-      el.offsetHeight;
-      [body, meta].forEach((part) => {
-        if (!part) return;
-        part.style.opacity = '0';
-        part.style.transform = 'translateY(-6px)';
-      });
-      el.style.height = `${collapsedHeight}px`;
-      setTimeout(() => {
-        if (el.classList.contains('animating-minimize')) finish();
-      }, 310);
-    } else {
-      note.minimized = false;
-      el.classList.remove('minimized');
-      el.style.height = `${collapsedHeight}px`;
-      [body, meta].forEach((part) => {
-        if (!part) return;
-        part.style.opacity = '0';
-        part.style.transform = 'translateY(-6px)';
-      });
-      el.offsetHeight;
-      el.style.height = `${expandedHeight}px`;
-      requestAnimationFrame(() => {
-        [body, meta].forEach((part) => {
-          if (!part) return;
-          part.style.opacity = '1';
-          part.style.transform = 'translateY(0)';
-        });
-      });
-      setTimeout(() => {
-        if (el.classList.contains('animating-minimize')) finish();
-      }, 330);
-    }
+    this.saveFloatingNoteNow(id);
+    this.renderFloatingNotesManager();
+    if (this.state.floatingNotesManagerOpen) this.renderFloatingNotesModal();
   }
 
   startFloatingNoteDrag(event, noteEl) {
@@ -15457,6 +15412,7 @@ class NocturneWriter {
     const startX = event.clientX;
     const startY = event.clientY;
     const move = (moveEvent) => {
+      noteEl.__nocturneMotions?.get('floating-note-size')?.animation.cancel();
       const next = this.clampFloatingNoteRect({
         ...note,
         width: rect.width + moveEvent.clientX - startX,
@@ -27039,10 +26995,16 @@ async httpGetJson(url, timeoutMs = 650) {
   toast(message, duration = 2200) {
     const toast = document.getElementById('toast');
     if (!toast) return;
-    const replacing = toast.classList.contains('active') && toast.textContent !== message;
-    const update = () => { toast.textContent = message; };
-    if (replacing) this.animateHeightTransition(toast, () => this.animateViewChange(toast, update), { width: true });
-    else update();
+    const text = toast.querySelector('.toast-message');
+    if (text.textContent !== message) {
+      const update = () => { text.textContent = message; };
+      if (toast.classList.contains('active')) {
+        this.animateHeightTransition(toast, update, { width: true, duration: 300, easing: 'cubic-bezier(.23, .08, .28, 1)' });
+        this.runMotion(text, [
+          { opacity: .48, transform: 'translateY(3px)' }, { opacity: 1, transform: 'translateY(0)' },
+        ], { channel: 'toast-message', duration: 290, easing: 'cubic-bezier(.23, .08, .28, 1)' });
+      } else update();
+    }
     toast.classList.add('active');
     clearTimeout(this.toastTimer);
     this.toastTimer = setTimeout(() => toast.classList.remove('active'), duration);
