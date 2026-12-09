@@ -186,7 +186,7 @@ try {
     });
     assert.ok(result.start > result.end + 20); assert.ok(result.frames.some(value => value > result.end + 2 && value < result.start - 2), JSON.stringify(result)); assert.equal(result.mode, 'split'); assert.equal(result.secondary, true); return result;
   });
-  await check('rapid chapter switches preserve page geometry and continue from the visible opacity', async page => {
+  await check('rapid chapter switches preserve the geometry and opacity of the paper from the first frame', async page => {
     const result = await page.evaluate(async () => {
       const app = window.nocturneApp, folder = app.defaultFolderId();
       const docs = [];
@@ -195,28 +195,36 @@ try {
       }
       const pane = document.querySelector('.workspace-pane[data-pane-id="primary"]');
       const body = () => pane.querySelector('.workspace-pane-body');
-      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
-      app.selectDoc(docs[0].id);
-      await wait(360);
-      const start = body().getBoundingClientRect().top;
-      app.selectDoc(docs[1].id);
-      await wait(75);
-      const opacity = Number(getComputedStyle(body()).opacity);
-      app.selectDoc(docs[2].id);
-      const transition = body().__nocturneMotions.get('pane-content').animation;
-      const continued = Number(transition.effect.getKeyframes()[0].opacity);
-      const top = body().getBoundingClientRect().top;
-      const text = body().querySelector('.page-content').textContent;
+      const frames = [];
+      for (const autoPaginate of [true, false]) {
+        app.state.settings.autoPaginate = autoPaginate;
+        app.applySettings();
+        const capture = () => {
+          const paper = body().querySelector(autoPaginate ? '.page-sheet-bg' : '.visual-page-shell');
+          const style = paper && getComputedStyle(paper);
+          return { top: paper?.getBoundingClientRect().top, width: paper?.getBoundingClientRect().width,
+            opacity: Number(style?.opacity) * Number(getComputedStyle(body()).opacity),
+            color: style?.backgroundColor, autoPaginate };
+        };
+        for (const doc of docs) {
+          app.selectDoc(doc.id);
+          frames.push(capture());
+          for (let frame = 0; frame < 3; frame++) {
+            await new Promise(requestAnimationFrame);
+            frames.push(capture());
+          }
+        }
+      }
       const ghosts = document.querySelectorAll('.surface-exit-ghost.workspace-pane').length;
-      await transition.finished;
-      return { start, top, opacity, continued, text, ghosts, settled: Number(getComputedStyle(body()).opacity) };
+      return { frames, text: body().querySelector('.page-content').textContent, ghosts };
     });
-    assert.equal(result.top, result.start);
-    assert.ok(result.opacity > .56 && result.opacity < 1, JSON.stringify(result));
-    assert.ok(Math.abs(result.continued - result.opacity) < .08, JSON.stringify(result));
+    for (const autoPaginate of [true, false]) {
+      const frames = result.frames.filter(frame => frame.autoPaginate === autoPaginate);
+      assert.ok(frames[0].width > 0 && frames[0].color !== 'rgba(0, 0, 0, 0)', JSON.stringify(frames));
+      for (const frame of frames) assert.deepEqual(frame, { ...frames[0], opacity: 1 });
+    }
     assert.match(result.text, /Evening chapter/u);
     assert.equal(result.ghosts, 0);
-    assert.equal(result.settled, 1);
     return result;
   });
   await check('floating notes fold and reopen from their current visible geometry', async page => {

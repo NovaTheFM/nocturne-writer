@@ -621,7 +621,11 @@ export class KnowledgeWorkspaceController {
   captureExternalOverlay() {
     if (!this.external) return;
     const overlay = document.querySelector('.sortable-fallback-drag, body > .sortable-drag');
-    if (overlay) { this.external.overlay = overlay; this.external.visualRect = overlay.getBoundingClientRect(); }
+    if (overlay) {
+      this.external.overlay = overlay;
+      this.external.visualRect = overlay.getBoundingClientRect();
+      this.external.opacity = Number(getComputedStyle(overlay).opacity);
+    }
   }
   previewExternal(view, point) {
     const target = point && view.dropTarget(point), rects = target && view.layout({ preview: null }), size = this.external && this.entities.cardSize(this.external.ref);
@@ -657,10 +661,10 @@ export class KnowledgeWorkspaceController {
       if (!source) { source = document.createElement('div'); source.className = 'kw-node kw-reference'; source.style.width = `${dimensions.width}px`; source.style.height = `${dimensions.height}px`; source.innerHTML = `<div class="kw-presence">${this.entities.cardMarkup(node.ref)}</div>`; }
       element?.querySelector('.kw-presence')?.__nocturneMotions?.get('workspace-presence')?.animation?.cancel();
       const target = closed && view.rects.get(node.id)?.miniHidden ? view.elements.get(parent.id)?.querySelector('.kw-folder-preview') : element;
-      view.motion.flight(node.id, external.overlay || source, from, closed ? view.miniRect(parent, node.id) : view.screenRect(view.rects.get(node.id)), { target, receive: closed, adopt: !!external.overlay });
+      view.motion.flight(node.id, external.overlay || source, from, closed ? view.miniRect(parent, node.id) : view.screenRect(view.rects.get(node.id)), { target, receive: closed, adopt: !!external.overlay, opacity: external.opacity });
     } else if (external.cancelled && view && from) {
       event.item.classList.remove('sortable-ghost', 'sortable-chosen');
-      view.motion.flight('external-cancel', external.overlay || event.item, from, event.item.getBoundingClientRect(), { target: event.item, adopt: !!external.overlay });
+      view.motion.flight('external-cancel', external.overlay || event.item, from, event.item.getBoundingClientRect(), { target: event.item, adopt: !!external.overlay, opacity: external.opacity });
     }
     this.clearDrop();
     // A drop in another panel has no native click to consume Sortable's fallback guard.

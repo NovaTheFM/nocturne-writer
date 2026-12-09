@@ -318,7 +318,7 @@ body.mobile-shell-active .mobile-doc-card {
 }
 .doc-item.active::after { opacity: .88; transform: translateY(-50%) scaleY(1); }
 .doc-item.sortable-ghost {
-  opacity: .4 !important;
+  opacity: .4;
   border-color: var(--accent);
   box-shadow: none;
 }

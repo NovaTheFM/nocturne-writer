@@ -665,11 +665,11 @@ export class KnowledgeCanvas extends CanvasActions {
       const resized = gesture.type === 'resize' && this.board.nodes.find(node => node.id === gesture.nodeId), heightOnly = resized && isContainer(resized) && !/[ns]/.test(gesture.edge) ? new Set([resized, ...ancestors(this.board, resized.id)].map(node => node.id)) : new Set();
       this.motion.layout(before, new Map([...this.elements].filter(([id]) => !flightSources.has(id))), { duration: gesture.type === 'move' ? WORKSPACE_MOTION.landing : WORKSPACE_MOTION.layout, heightOnly, bounds: resized ? this.rects : null });
     }
-    this.clearPlacementPreview({ placed: !!gesture.magnetPreview });
     if (closingDrop) for (const [id, source] of flightSources) {
       const miniature = !this.rects.get(id)?.miniHidden ? this.elements.get(id) : this.elements.get(receiving.id)?.querySelector('.kw-folder-preview');
       this.motion.flight(id, source.element, source.rect, this.miniRect(receiving, id), { target: miniature, receive: true });
     }
+    this.clearPlacementPreview({ placed: gesture.moved && !!gesture.magnetPreview });
     if (!gesture.moved && !gesture.modified && gesture.type === 'move') {
       const node = this.board.nodes.find(node => node.id === gesture.clickedId); this.suppressClick = Date.now() + 250;
       if (node?.kind === 'reference') void this.controller.windows.open(this, node);

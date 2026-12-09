@@ -3,7 +3,7 @@ import { BookmarkExtension, BookmarkStep, bookmarkPluginKey } from './bookmark-p
 import { normalizeBookmarks, editorIndex } from '../features/bookmark-model.js';
 import { Editor, Extension, StarterKit, TextAlign, Underline, Placeholder, Plugin, PluginKey, Decoration, DecorationSet, HorizontalRule, TextSelection } from '../vendor/tiptap/nocturne-tiptap.bundle.js';
 import { ensureTiptapBlockIds, legacyAstToHtml, projectWritingDocument, tiptapJsonToLegacyAst } from './document-adapter.js';
-import { beginVisualResize, calculateVisualPages, disposeVisualPagination, scheduleVisibleWraps, updateActivePageHighlight } from './visual-pagination.js';
+import { beginVisualResize, calculateVisualPages, disposeVisualPagination, paintInitialPaper, scheduleVisibleWraps, updateActivePageHighlight } from './visual-pagination.js';
 import { NocturneWriterAnalysis, writerAnalysisKey } from './writer-analysis.js';
 import { paginationPluginKey } from './pagination-state.js';
 import { writingLayout, writingSmartInput } from './rust-writing-engine.js';
@@ -738,6 +738,8 @@ export class NocturneEditorBridge {
 
     const instance = { paneId, docId: doc.id, editor, host, pageShell, overlay };
     this.instances.set(paneId, instance);
+    if (this.getSettings?.()?.autoPaginate) paintInitialPaper(editor, pageShell);
+    this.scheduleVisualPages(paneId);
     let measuredWidth = pageShell.getBoundingClientRect().width;
     instance.resizeObserver = new ResizeObserver(() => {
       const width = pageShell.getBoundingClientRect().width;

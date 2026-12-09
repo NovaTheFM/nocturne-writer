@@ -133,9 +133,21 @@ try {
       await page.waitForFunction(({ id, targetFolder }) => document.querySelector(`#docs-container [data-doc-id="${id}"]`)?.parentElement.dataset.folderId === targetFolder, { id: ids.first, targetFolder });
     };
     await begin(ids.first);
+    const pickup = await page.locator('body > .sortable-drag.doc-item').evaluate(node => {
+      const animation = node.getAnimations().find(value => value.effect.getKeyframes()[0]?.opacity !== undefined);
+      return animation?.effect.getKeyframes().map(frame => Number(frame.opacity));
+    });
+    assert.ok(pickup?.[0] < pickup?.at(-1), JSON.stringify(pickup));
     await moveAfter(ids.last);
     await page.mouse.up();
     await folder(ids.destination).locator(`[data-doc-id="${ids.first}"]`).waitFor();
+    const landing = await card(ids.first).evaluate(node => ({
+      frames: node.__nocturneMotions?.get('chapter-landing')?.animation.effect.getKeyframes(),
+      slot: !!document.querySelector('.sortable-slot-preview'),
+    }));
+    assert.ok(Number(landing.frames?.[0]?.opacity) < 1 && Number(landing.frames?.at(-1)?.opacity) === 1, JSON.stringify(landing));
+    assert.equal(landing.slot, true);
+    await page.locator('.sortable-slot-preview').waitFor({ state: 'detached' });
     await page.waitForFunction(async ({ first, destination }) => (await window.nocturneApp.db.get('docs', first))?.folderId === destination, ids);
     await card(ids.second).locator('.doc-title').click();
     assert.equal(await card(ids.second).getAttribute('aria-current'), 'true');
@@ -231,7 +243,8 @@ try {
       app.closeDocumentSearch();
       app.openDocumentSearch({ query: 'Свет' });
       app.closeDocumentSearch();
-      await wait(290);
+      const closeDeadline = performance.now() + 1000;
+      do { await frame(); } while (getComputedStyle(panel).visibility !== 'hidden' && performance.now() < closeDeadline);
       return { closing, reversing, query, focusOutside: !panel.contains(document.activeElement), visibility: getComputedStyle(panel).visibility };
     });
     assert.ok(result.closing > 0 && result.closing < 1, JSON.stringify(result));

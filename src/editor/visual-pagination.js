@@ -355,6 +355,28 @@ function pageGeometry(view, pageShell) {
   return { editorBox, shellBox, pageHeight, paddingTop, paddingBottom, pageStyle, origin, stride };
 }
 
+function paperBackground(pageShell) {
+  const existing = pageShell.querySelector('.page-sheets-bg');
+  if (existing) return existing;
+  const backgrounds = document.createElement('div');
+  backgrounds.className = 'page-sheets-bg';
+  backgrounds.setAttribute('aria-hidden', 'true');
+  pageShell.prepend(backgrounds);
+  return backgrounds;
+}
+
+export function paintInitialPaper(editor, pageShell) {
+  const { editorBox, pageHeight, pageStyle } = pageGeometry(editor.view, pageShell);
+  if (!editorBox.width) return;
+  const backgrounds = paperBackground(pageShell);
+  backgrounds.dataset.initialPaper = '';
+  pageShell.style.minHeight = `${pageHeight}px`;
+  updatePaperSheets(backgrounds, 1, { pageHeight, gap: PAGE_GAP, pageStyle });
+  const number = pageShell.querySelector('.page-number');
+  if (number) number.style.display = 'none';
+  updateActivePageHighlight(editor, pageShell);
+}
+
 function measureCanvasPages(view, pageShell) {
   const { doc } = view.state;
   if ((view.hasFocus() && !view.state.selection.empty)
@@ -402,7 +424,7 @@ export function calculateVisualPages({ editor, pageShell, overlay, flexible = fa
   const { editorBox, shellBox, pageHeight, paddingTop, paddingBottom, pageStyle, origin, stride } =
     live?.geometry ?? pageGeometry(view, pageShell);
   if (!editorBox.width) return [];
-  let backgrounds = pageShell.querySelector('.page-sheets-bg');
+  const backgrounds = pageShell.querySelector('.page-sheets-bg');
   const number = pageShell.querySelector('.page-number');
   if (flexible) {
     const wraps = canvas ? null : measuredPlan(view, pageShell, ['flexible', editorBox.width],
@@ -456,13 +478,12 @@ export function calculateVisualPages({ editor, pageShell, overlay, flexible = fa
     window = wrapWindow(view, full.wraps.candidates, full.breaks, viewportBounds);
     full.wraps.prepare(window);
   }
-  if (!backgrounds) {
-    backgrounds = document.createElement('div'); backgrounds.className = 'page-sheets-bg'; backgrounds.setAttribute('aria-hidden', 'true');
-    pageShell.prepend(backgrounds);
-  }
+  const paper = backgrounds || paperBackground(pageShell);
   const count = partial ? partial.count : full.page + 1;
   pageShell.style.minHeight = `${count * pageHeight + (count - 1) * PAGE_GAP}px`;
-  updatePaperSheets(backgrounds, count, { pageHeight, gap: PAGE_GAP, pageStyle, motion });
+  const initial = !backgrounds || paper.hasAttribute('data-initial-paper');
+  updatePaperSheets(paper, count, { pageHeight, gap: PAGE_GAP, pageStyle, motion: initial ? null : motion });
+  paper.removeAttribute('data-initial-paper');
   setBreaks(view, partial ? partial.pageBreaks : full.breaks, partial?.decorations, partial?.viewport, full?.wraps, window);
   if (anchor) {
     const behavior = anchor.scroll.style.scrollBehavior; anchor.scroll.style.scrollBehavior = 'auto';
