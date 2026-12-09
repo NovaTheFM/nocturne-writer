@@ -155,6 +155,8 @@ try {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.evaluate(() => {
     const app = window.nocturneApp, land = app.landSortableAtSlot.bind(app);
+    app.state.settings.windowMaterial = true;
+    app.applySettings();
     app.landSortableAtSlot = (item, release, options) => {
       window.knowledgeDrop.rect = release.slot.rect.toJSON();
       window.knowledgeDrop.floating = { x: release.left, y: release.top };
@@ -175,21 +177,35 @@ try {
     const preview = document.querySelector('.sortable-destination-preview');
     const animation = slot.__nocturneMotions?.get('knowledge-card-landing')?.animation;
     if (!animation || !preview) return null;
-    const onTop = Number(getComputedStyle(preview).zIndex) > Number(getComputedStyle(document.getElementById('kb-modal')).zIndex);
+    const inGrid = preview.parentElement === slot.parentElement;
+    const belowCard = Number(getComputedStyle(preview).zIndex) < Number(getComputedStyle(slot).zIndex);
+    const blurred = getComputedStyle(document.getElementById('kb-modal')).backdropFilter.includes('blur');
+    preview.inert = false;
+    preview.style.pointerEvents = 'auto';
     const frames = [];
     for (const offset of [0, .28, .6, .92, .99]) {
       animation.currentTime = animation.effect.getTiming().duration * offset;
       await new Promise(requestAnimationFrame);
       const bounds = preview.getBoundingClientRect();
-      frames.push({ x: slot.getBoundingClientRect().left, y: slot.getBoundingClientRect().top,
+      const flying = slot.getBoundingClientRect();
+      let visible = 0, bleeding = 0;
+      for (const u of [.08, .25, .5, .75, .92]) for (const v of [.08, .25, .5, .75, .92]) {
+        const x = bounds.left + bounds.width * u, y = bounds.top + bounds.height * v;
+        if (!document.elementsFromPoint(x, y).includes(preview)) continue;
+        visible++;
+        if (x > flying.left + 3 && x < flying.right - 3 && y > flying.top + 3 && y < flying.bottom - 3) bleeding++;
+      }
+      frames.push({ x: flying.left, y: flying.top, visible, bleeding,
         distance: Math.hypot(bounds.left - rect.left, bounds.top - rect.top), connected: preview.isConnected });
     }
-    const result = { sameCard: slot === window.knowledgeDrop.slot && animation.effect.target === slot, onTop, floating, frames };
+    const result = { sameCard: slot === window.knowledgeDrop.slot && animation.effect.target === slot, inGrid, belowCard, blurred, floating, frames };
     animation.finish();
     window.restoreKnowledgeLanding();
     return result;
   });
-  assert.ok(handoff?.sameCard && handoff.onTop && handoff.frames.every(frame => frame.connected && frame.distance < 1.5), JSON.stringify(handoff));
+  assert.ok(handoff?.sameCard && handoff.inGrid && handoff.belowCard && handoff.blurred, JSON.stringify(handoff));
+  assert.ok(handoff.frames.every(frame => frame.connected && frame.distance < 1.5 && !frame.bleeding), JSON.stringify(handoff));
+  assert.ok(handoff.frames[0].visible > 0 && handoff.frames.at(-1).visible === 0, JSON.stringify(handoff));
   assert.ok(Math.hypot(handoff.frames[0].x - handoff.floating.x, handoff.frames[0].y - handoff.floating.y) < 1.5, JSON.stringify(handoff));
   assert.ok(Math.hypot(handoff.frames[0].x - handoff.frames.at(-1).x, handoff.frames[0].y - handoff.frames.at(-1).y) > 4, JSON.stringify(handoff));
   await page.locator('.sortable-destination-preview').waitFor({ state: 'detached' });

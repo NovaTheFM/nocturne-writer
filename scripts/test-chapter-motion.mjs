@@ -136,6 +136,8 @@ try {
     };
     await page.evaluate(() => {
       const app = window.nocturneApp;
+      app.state.settings.windowMaterial = true;
+      app.applySettings();
       const pickup = app.animateSortablePickup.bind(app), land = app.landSortableAtSlot.bind(app);
       app.animateSortablePickup = item => {
         pickup(item);
@@ -160,16 +162,22 @@ try {
     const landing = await card(ids.first).evaluate(async node => {
       const { slot, rect, opacity } = window.chapterDrop;
       const animation = node.__nocturneMotions?.get('chapter-landing')?.animation;
-      const preview = document.querySelector('.sortable-destination-preview.doc-item');
+      const preview = node.parentElement.querySelector(':scope > .sortable-destination-preview');
       if (!animation || !preview) return null;
+      const card = preview.querySelector('.doc-item');
+      preview.inert = false;
+      preview.style.pointerEvents = 'auto';
       const frame = () => new Promise(requestAnimationFrame);
       const samples = [];
-      for (const offset of [.08, .36, .7, .94]) {
+      for (const offset of [0, .12, .36, .7, .94]) {
         animation.currentTime = animation.effect.getTiming().duration * offset;
         node.closest('.docs-list-scroll').dispatchEvent(new Event('scroll'));
+        if (offset === .36) window.nocturneApp.renderDocs();
         await frame();
         const pose = preview.getBoundingClientRect();
-        samples.push({ connected: preview.isConnected, opacity: Number(getComputedStyle(preview).opacity),
+        const isPainted = [2, 6, pose.height - 6, pose.height - 2].some(y =>
+          document.elementsFromPoint(pose.left + pose.width / 2, pose.top + y).includes(preview));
+        samples.push({ connected: preview.isConnected, opacity: Number(getComputedStyle(card).opacity), isPainted,
           distance: Math.hypot(pose.left - rect.left, pose.top - rect.top), moving: node.getBoundingClientRect().top });
       }
       const result = { sameCard: node === slot && animation.effect.target === slot, opacity, samples };
@@ -178,6 +186,7 @@ try {
     });
     assert.ok(landing?.sameCard && landing.opacity > 0 && landing.opacity < 1, JSON.stringify(landing));
     assert.ok(landing.samples.every(sample => sample.connected && sample.distance < 1 && Math.abs(sample.opacity - landing.opacity) < .02), JSON.stringify(landing));
+    assert.ok(landing.samples[0].isPainted && landing.samples[1].isPainted, JSON.stringify(landing));
     assert.ok(Math.abs(landing.samples[0].moving - landing.samples.at(-1).moving) > 4, JSON.stringify(landing));
     await page.locator('.sortable-destination-preview').waitFor({ state: 'detached' });
     assert.equal(await card(ids.first).evaluate(node => Number(getComputedStyle(node).opacity)), 1);

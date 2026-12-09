@@ -9648,7 +9648,7 @@ class NocturneWriter {
     // 1. Record current positions of all animated elements inside container
     const matched = targets || Array.from(container.querySelectorAll('.doc-item, .section-title, .char-card, .loc-card, .timeline-item, .note-card, .kb-text-divider, [data-kb-divider-view="mobile"] > .mobile-lore-card'));
     const rawCandidates = matched.length ? matched : Array.from(container.children);
-    const candidateList = rawCandidates.filter(el => !el.matches('h1, h2, h3, h4, header, .kb-header, .kb-pane-breadcrumb, .pane-back-btn'));
+    const candidateList = rawCandidates.filter(el => !el.matches('h1, h2, h3, h4, header, .kb-header, .kb-pane-breadcrumb, .pane-back-btn, .sortable-destination-preview, .sortable-destination-card'));
     const visibility = new Map(candidateList.map(element => [element, element.getClientRects().length ? { rect: element.getBoundingClientRect(), font: getComputedStyle(element).font, color: getComputedStyle(element).color } : null]));
     const animatePresence = () => {
       for (const [element, before] of visibility) {
@@ -11188,7 +11188,8 @@ class NocturneWriter {
 
   beginChapterDrag(event, mobile) {
     const { from, item } = event;
-    this.chapterDrag = { from, item, mobile, anchor: item.nextElementSibling };
+    const next = item.nextElementSibling;
+    this.chapterDrag = { from, item, mobile, anchor: next?.matches('.sortable-destination-preview') ? null : next };
     this.docClickCandidate = null;
     document.body.classList.add('sortable-active');
     from.classList.add('is-dragging');
@@ -11261,57 +11262,60 @@ class NocturneWriter {
     const style = getComputedStyle(item);
     const { backgroundColor, borderColor, boxShadow } = style;
     const zone = item.parentElement;
-    const viewport = item.closest('.docs-list-scroll, .kb-main, .workspace-pane-body, .mobile-panel-body, .mobile-tab-content');
     const slot = from.slot;
     const sameZone = slot.parent === zone;
     const bounds = sameZone ? slot.rect : rect;
     const width = (sameZone && slot.width) || rect.width, height = (sameZone && slot.height) || rect.height;
-    const origin = zone.getBoundingClientRect();
-    const preview = item.cloneNode(true);
-    preview.classList.remove('sortable-drag', 'sortable-fallback-drag', 'sortable-chosen', 'sortable-ghost', 'sortable-card-landing');
-    preview.classList.add('sortable-destination-preview');
-    const identities = ['id', 'data-lore-id', 'data-doc-id', 'data-kw-board', 'data-kb-divider-id'];
-    for (const element of [preview, ...preview.querySelectorAll(identities.map(name => `[${name}]`).join(', '))]) {
-      for (const attribute of identities) element.removeAttribute(attribute);
-    }
+    const preview = document.createElement('div');
+    preview.className = 'sortable-destination-preview';
     preview.inert = true;
     preview.setAttribute('aria-hidden', 'true');
+    const card = item.cloneNode(true);
+    card.classList.remove('sortable-drag', 'sortable-fallback-drag', 'sortable-chosen', 'sortable-ghost', 'sortable-card-landing');
+    card.classList.add('sortable-destination-card');
+    const identities = ['id', 'data-lore-id', 'data-doc-id', 'data-kw-board', 'data-kb-divider-id'];
+    for (const element of [card, ...card.querySelectorAll(identities.map(name => `[${name}]`).join(', '))]) {
+      for (const attribute of identities) element.removeAttribute(attribute);
+    }
+    const origin = zone.getBoundingClientRect();
     Object.assign(preview.style, {
+      left: `${bounds.left - origin.left - zone.clientLeft + zone.scrollLeft}px`,
+      top: `${bounds.top - origin.top - zone.clientTop + zone.scrollTop}px`,
+      width: `${bounds.width}px`, height: `${bounds.height}px`,
+    });
+    Object.assign(card.style, {
       width: `${width}px`, height: `${height}px`, scale: `${bounds.width / width} ${bounds.height / height}`,
       opacity: slot.opacity, color: slot.color, font: slot.font,
       backgroundColor: slot.backgroundColor, borderColor: slot.borderColor, boxShadow: slot.boxShadow,
     });
-    const positionPreview = () => {
-      const current = zone.getBoundingClientRect();
-      const left = bounds.left + current.left - origin.left;
-      const top = bounds.top + current.top - origin.top;
-      preview.style.left = `${left}px`;
-      preview.style.top = `${top}px`;
-      if (viewport) {
-        const clip = viewport.getBoundingClientRect();
-        preview.style.clipPath = `inset(${Math.max(0, clip.top - top)}px ${Math.max(0, left + bounds.width - clip.right)}px ${Math.max(0, top + bounds.height - clip.bottom)}px ${Math.max(0, clip.left - left)}px)`;
-      }
-    };
-    positionPreview();
-    document.body.append(preview);
+    preview.append(card);
+    zone.append(preview);
     const motion = this.runMotion(item, [
       { translate: `${from.left - rect.left}px ${from.top - rect.top}px`, scale: `${from.width / rect.width} ${from.height / rect.height}`, opacity: from.opacity, ...from.appearance },
       { translate: '0 0', scale: '1', opacity: 1, backgroundColor, borderColor, boxShadow },
     ], { ...options, fill: 'both', startFromCurrent: false });
-    const listeners = new AbortController();
+    let frame;
+    const removeCoveredArea = () => {
+      if (!item.isConnected || !preview.isConnected || item.parentElement !== zone) { finish(); return; }
+      const target = preview.getBoundingClientRect();
+      const moving = item.getBoundingClientRect();
+      const left = Math.max(0, moving.left - target.left), top = Math.max(0, moving.top - target.top);
+      const right = Math.min(target.width, moving.right - target.left), bottom = Math.min(target.height, moving.bottom - target.top);
+      preview.style.clipPath = right > left && bottom > top
+        ? `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${left}px ${top}px, ${right}px ${top}px, ${right}px ${bottom}px, ${left}px ${bottom}px, ${left}px ${top}px)`
+        : 'none';
+      frame = requestAnimationFrame(removeCoveredArea);
+    };
     const finish = () => {
       if (item.__sortableLanding !== finish) return;
       item.__sortableLanding = null;
       item.classList.remove('sortable-card-landing');
-      listeners.abort();
+      cancelAnimationFrame(frame);
       motion.animation?.cancel();
       preview.remove();
     };
     item.__sortableLanding = finish;
-    document.addEventListener('scroll', event => {
-      if (event.target.contains?.(item)) positionPreview();
-    }, { capture: true, signal: listeners.signal });
-    window.addEventListener('resize', positionPreview, { signal: listeners.signal });
+    removeCoveredArea();
     return motion.finished.then(finish);
   }
 
@@ -13797,11 +13801,13 @@ class NocturneWriter {
       if (element.getAttribute(attribute.name) !== attribute.value) element.setAttribute(attribute.name, attribute.value);
     }
     if (element.__surfaceAction) element.classList.add('surface-busy');
+    if (element.__sortableLanding) element.classList.add('sortable-card-landing');
     if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
       if (element !== focus && element.value !== next.value) element.value = next.value;
       if (element instanceof HTMLInputElement) element.checked = next.checked;
     }
-    const oldNodes = [...element.childNodes], nextNodes = [...next.childNodes];
+    const oldNodes = [...element.childNodes].filter(node => !node.classList?.contains('sortable-destination-preview'));
+    const nextNodes = [...next.childNodes];
     const oldKeys = oldNodes.map(node => this.surfaceNodeKey(node));
     const nextKeys = nextNodes.map(node => this.surfaceNodeKey(node));
     const structural = oldNodes.length !== nextNodes.length || oldKeys.some((key, index) => key !== nextKeys[index]);
@@ -19301,7 +19307,6 @@ class NocturneWriter {
         const release = this.takeSortableRelease(event.item);
         dividerPlacement?.stop();
         dividerPlacement = null;
-        const index = dividerGrid ? [...event.from.children].indexOf(event.item) : event.newIndex;
         if (!isDivider(event.item) && zoneType !== 'workspaces' && this.knowledgeWorkspace.finishExternal(event)) {
           document.body.classList.remove('sortable-active');
           event.from.classList.remove('is-dragging'); event.to.classList.remove('is-dragging');
@@ -19332,7 +19337,7 @@ class NocturneWriter {
         });
 
         this.kbDragState = null;
-        if (event.oldIndex !== index) await this.persistKbDomOrder(zoneType, event.from, landing);
+        if (event.oldDraggableIndex !== event.newDraggableIndex) await this.persistKbDomOrder(zoneType, event.from, landing);
       },
     });
     zone.__sortable = sortable;
@@ -19464,8 +19469,8 @@ class NocturneWriter {
 
   updateTimelineConnectors(zone) {
     if (!['timeline', 'subtimeline'].includes(zone?.dataset.dndZone)) return;
-    const items = [...zone.querySelectorAll('.timeline-item:not(.hidden)')];
-    zone.querySelectorAll('.timeline-item.last').forEach((item) => item.classList.remove('last'));
+    const items = [...zone.querySelectorAll(':scope > .timeline-item:not(.hidden)')];
+    zone.querySelectorAll(':scope > .timeline-item.last').forEach((item) => item.classList.remove('last'));
     items.at(-1)?.classList.add('last');
   }
 
