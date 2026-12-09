@@ -11207,13 +11207,14 @@ class NocturneWriter {
     }
   }
 
-  animateSortablePickup(item) {
+  animateSortablePickup(item, { solid = false } = {}) {
     this.sortableRelease = null;
     item.__sortableLanding?.();
     const preview = Sortable.ghost;
     if (!preview?.isConnected || this.shouldReduceSurfaceMotion()) return;
     const opacity = Number(getComputedStyle(preview).opacity);
-    this.runMotion(preview, [{ opacity: opacity * .18 }, { opacity }], {
+    const frames = solid ? [{ scale: .98 }, { scale: 1 }] : [{ opacity: opacity * .18 }, { opacity }];
+    this.runMotion(preview, frames, {
       channel: 'sortable-pickup', duration: 185, fill: 'backwards',
     });
     this.runMotion(item, [{ opacity: 1 }, { opacity: Number(getComputedStyle(item).opacity) }], {
@@ -19287,9 +19288,8 @@ class NocturneWriter {
         event.item.classList.remove('new-card-entrance', 'new-doc-entrance');
 
         Sortable.ghost?.classList.remove('new-card-entrance', 'new-doc-entrance', 'kb-enter-card');
-        this.animateSortablePickup(event.item);
-
         const divider = isDivider(event.item);
+        this.animateSortablePickup(event.item, { solid: !divider });
         if (divider) {
           event.item.__kbDividerLift = {};
           event.item.classList.toggle('kb-divider-lines-held', !this.shouldReduceSurfaceMotion());

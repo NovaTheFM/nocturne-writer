@@ -154,9 +154,15 @@ try {
 
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.evaluate(() => {
-    const app = window.nocturneApp, land = app.landSortableAtSlot.bind(app);
+    const app = window.nocturneApp, land = app.landSortableAtSlot.bind(app), pickup = app.animateSortablePickup.bind(app);
     app.state.settings.windowMaterial = true;
     app.applySettings();
+    app.animateSortablePickup = (item, options) => {
+      pickup(item, options);
+      const { animation } = window.Sortable.ghost.__nocturneMotions.get('sortable-pickup');
+      animation.pause();
+      animation.currentTime = 0;
+    };
     app.landSortableAtSlot = (item, release, options) => {
       window.knowledgeDrop.rect = release.slot.rect.toJSON();
       window.knowledgeDrop.floating = { x: release.left, y: release.top };
@@ -164,9 +170,15 @@ try {
       item.__nocturneMotions?.get('knowledge-card-landing')?.animation.pause();
       return result;
     };
-    window.restoreKnowledgeLanding = () => { app.landSortableAtSlot = land; };
+    window.restoreKnowledgeLanding = () => {
+      app.landSortableAtSlot = land;
+      app.animateSortablePickup = pickup;
+    };
   });
   await liftAndMove(anna, divider, { x: .16, y: .82 });
+  const movingCard = page.locator('.char-card.sortable-fallback-drag[data-lore-id="anna"]');
+  const pickupAlpha = await movingCard.evaluate(card => Number(getComputedStyle(card).opacity));
+  assert.equal(pickupAlpha, 1);
   await page.waitForFunction(() => document.querySelector('#kb-sec-characters.active [data-dnd-zone]')?.firstElementChild?.matches('.kb-text-divider'));
   await anna.evaluate(slot => {
     window.knowledgeDrop = { slot };
@@ -195,7 +207,7 @@ try {
         visible++;
         if (x > flying.left + 3 && x < flying.right - 3 && y > flying.top + 3 && y < flying.bottom - 3) bleeding++;
       }
-      frames.push({ x: flying.left, y: flying.top, visible, bleeding,
+      frames.push({ x: flying.left, y: flying.top, visible, bleeding, alpha: Number(getComputedStyle(slot).opacity),
         distance: Math.hypot(bounds.left - rect.left, bounds.top - rect.top), connected: preview.isConnected });
     }
     const result = { sameCard: slot === window.knowledgeDrop.slot && animation.effect.target === slot, inGrid, belowCard, blurred, floating, frames };
@@ -204,7 +216,7 @@ try {
     return result;
   });
   assert.ok(handoff?.sameCard && handoff.inGrid && handoff.belowCard && handoff.blurred, JSON.stringify(handoff));
-  assert.ok(handoff.frames.every(frame => frame.connected && frame.distance < 1.5 && !frame.bleeding), JSON.stringify(handoff));
+  assert.ok(handoff.frames.every(frame => frame.connected && frame.distance < 1.5 && frame.alpha === 1 && !frame.bleeding), JSON.stringify(handoff));
   assert.ok(handoff.frames[0].visible > 0 && handoff.frames.at(-1).visible === 0, JSON.stringify(handoff));
   assert.ok(Math.hypot(handoff.frames[0].x - handoff.floating.x, handoff.frames[0].y - handoff.floating.y) < 1.5, JSON.stringify(handoff));
   assert.ok(Math.hypot(handoff.frames[0].x - handoff.frames.at(-1).x, handoff.frames[0].y - handoff.frames.at(-1).y) > 4, JSON.stringify(handoff));

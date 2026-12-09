@@ -5572,9 +5572,16 @@ body.mobile-shell-active .sortable-fallback-drag.timeline-item {
   border-color: rgba(var(--accent-rgb, 139, 92, 246),.42) !important;
   background:
     radial-gradient(circle at 20% 0%, rgba(var(--accent-rgb, 139, 92, 246),.2), transparent 46%),
-    linear-gradient(145deg, rgba(31,28,43,.98), rgba(14,14,20,.98)) !important;
+    linear-gradient(145deg, rgba(31,28,43,.98), rgba(14,14,20,.98)) var(--bg-panel) !important;
   box-shadow: 0 22px 52px rgba(0,0,0,.5), 0 0 34px rgba(var(--accent-rgb, 139, 92, 246),.24) !important;
   will-change: transform;
+}
+:is(.char-card, .loc-card, .note-card, .mobile-lore-card, .timeline-item):is(.sortable-fallback-drag, .sortable-card-landing) {
+  opacity: 1 !important;
+}
+:is(.char-card, .loc-card, .note-card, .mobile-lore-card):is(.sortable-fallback-drag, .sortable-card-landing),
+.timeline-item:is(.sortable-fallback-drag, .sortable-card-landing) .timeline-content {
+  background-color: var(--bg-panel) !important;
 }
 .sortable-drag .timeline-actions,
 .sortable-drag .lore-card-actions,
