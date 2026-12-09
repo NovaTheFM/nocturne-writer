@@ -8,7 +8,17 @@
   <style>
     :where(.ink-preloader-startup) { position: fixed; inset: 0; z-index: 99999; background: #100c19; }
     .ink-preloader-pending > :is(.ink-preloader-title, .ink-preloader-status) { opacity: 0; }
+    [data-skip-preloader] #preloader { display: none; }
   </style>
+  <script>
+    {
+      const urlOptions = new URLSearchParams(location.search);
+      const launchOptions = document.querySelector('meta[name="nocturne-startup"]')?.content.split(' ') || [];
+      for (const flag of ['skip-preloader', 'auto-language-english', 'skip-tutorial']) {
+        if (urlOptions.has(flag) || launchOptions.includes(flag)) document.documentElement.setAttribute('data-' + flag, '');
+      }
+    }
+  </script>
   <noscript><style>.ink-preloader-pending > :is(.ink-preloader-title, .ink-preloader-status) { opacity: 1; }</style></noscript>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2308080a'/%3E%3Cpath d='M20 46V18h8l16 20V18h6v28h-8L26 26v20z' fill='%238b5cf6'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./src/css/fonts.css?v=1.2.5">
@@ -98,7 +108,9 @@
   <script type="module" onerror="document.getElementById('preloader').classList.remove('ink-preloader-pending')">
     import { mountInkPreloader } from './src/ui/ink-preloader.js';
     const preloader = document.getElementById('preloader');
-    preloader.inkScene = mountInkPreloader(preloader, { startup: true });
+    if (!document.documentElement.hasAttribute('data-skip-preloader')) {
+      preloader.inkScene = mountInkPreloader(preloader, { startup: true });
+    }
   </script>
   <script src="./src/vendor/jszip/jszip.min.js"></script>
   <script>

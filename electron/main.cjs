@@ -20,6 +20,10 @@ ipcMain.handle('nocturne:interface-language', async (_event, locale) => {
   return true;
 });
 const devUrl = process.env.NOCTURNE_DEV_URL || process.env.ELECTRON_DEV_URL || '';
+const passedOptions = [...process.argv.slice(2), ...(process.env.NOCTURNE_STARTUP_FLAGS || '').split(/\s+/)];
+const startupQuery = Object.fromEntries(['skip-preloader', 'auto-language-english', 'skip-tutorial']
+  .filter(flag => passedOptions.includes(`--${flag}`))
+  .map(flag => [flag, '1']));
 if (process.env.NOCTURNE_TEST_PROFILE) app.setPath('userData', path.resolve(process.env.NOCTURNE_TEST_PROFILE));
 const associatedExtensions = new Set(['.nocturnedump', '.nocturnmemory', '.nocturnecharacters', '.nocturneplaces', '.nocturnetimelines', '.nocturnenotes', '.nocturnechar', '.nocturneplace', '.nocturnetime', '.nocturnenote', '.nocturned']);
 const pendingOpenFiles = [];
@@ -451,10 +455,12 @@ function createWindow() {
   });
 
   if (devUrl) {
-    win.loadURL(devUrl);
+    const url = new URL(devUrl);
+    for (const [flag, value] of Object.entries(startupQuery)) url.searchParams.set(flag, value);
+    win.loadURL(url.href);
   } else {
     const packagedIndex = path.join(root, 'app_src', 'index.html');
-    win.loadFile(existsSync(packagedIndex) ? packagedIndex : path.join(root, 'index.html'));
+    win.loadFile(existsSync(packagedIndex) ? packagedIndex : path.join(root, 'index.html'), { query: startupQuery });
   }
 }
 

@@ -8,6 +8,8 @@ import { fileURLToPath } from 'node:url';
 
 const root = process.cwd();
 const port = Number(process.env.PORT || 5173);
+const passedOptions = [...process.argv.slice(2), ...(process.env.NOCTURNE_STARTUP_FLAGS || '').split(/\s+/)];
+const startupFlags = ['skip-preloader', 'auto-language-english', 'skip-tutorial'].filter(flag => passedOptions.includes(`--${flag}`));
 const controlToken = randomBytes(32).toString('hex');
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const syncScript = join(__dirname, 'scripts', 'sync-server.mjs');
@@ -206,6 +208,8 @@ createServer(async (req, res) => {
     let data = await readFile(file);
     if (requested.endsWith('.html')) {
       let content = data.toString('utf8');
+      const startup = requested === '/index.html' && startupFlags.length
+        ? `<meta name="nocturne-startup" content="${startupFlags.join(' ')}">` : '';
       const killer = `<script>
         if ('serviceWorker' in navigator) {
           navigator.serviceWorker.getRegistrations().then(function(regs) {
@@ -214,7 +218,7 @@ createServer(async (req, res) => {
         }
       </script>`;
       if (content.includes('<head>')) {
-        content = content.replace('<head>', '<head>' + killer);
+        content = content.replace('<head>', '<head>' + startup + killer);
       } else if (content.includes('<body>')) {
         content = content.replace('<body>', '<body>' + killer);
       } else {

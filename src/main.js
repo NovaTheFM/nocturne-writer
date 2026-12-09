@@ -86,6 +86,9 @@ if (typeof window !== 'undefined') {
 }
 
 const LIVE_PREFIX = 'nocturne-live-v3-';
+const startupPreloaderSkipped = document.documentElement.hasAttribute('data-skip-preloader');
+const startupEnglish = document.documentElement.hasAttribute('data-auto-language-english');
+const startupTutorialSkipped = document.documentElement.hasAttribute('data-skip-tutorial');
 const STORAGE_WARNINGS = [];
 const REVIEW_MODES = new Set(['write', 'editor', 'finalization']);
 const CHAPTER_LAYOUT_ROWS = '.section-title, .mobile-folder-head, .doc-item, .doc-folder-empty, .mobile-empty-card';
@@ -393,7 +396,7 @@ class NocturneWriter {
   async init() {
     this.clearLegacyStorage();
     await this.db.open({ initialSettings: this.validateSettings({}) });
-    await this.interfaceLanguage.load();
+    await this.interfaceLanguage.load({ autoEnglish: startupEnglish });
     document.getElementById('preloader')?.inkScene?.refresh();
     this.state.sessionPassword = safeGetStorageItem(sessionStorage, 'nocturne-master-password', '');
     const settings = await this.db.get('settings', 'app');
@@ -463,15 +466,16 @@ class NocturneWriter {
     this.bindGlobalEvents();
     this.installModalFocus();
     await this.startPreloader(Promise.all([
-      this.lunaTutorial.prepareIfNeeded(),
+      startupTutorialSkipped ? undefined : this.lunaTutorial.prepareIfNeeded(),
       this.initializeStartupServices(),
       document.fonts.ready,
     ]));
     await this.interfaceLanguage.welcomeIfNeeded();
-    await this.lunaTutorial.welcomeIfNeeded();
+    if (!startupTutorialSkipped) await this.lunaTutorial.welcomeIfNeeded();
     this.startupInteractionReady = true;
     if (tutorialContext) return;
     const openedNativeFiles = await this.openPendingNativeFiles();
+    if (startupPreloaderSkipped && startupEnglish && startupTutorialSkipped) return;
 
     // Check if new version first run (specifically for Electron desktop users)
     const currentVersion = '1.2.5';
@@ -3808,7 +3812,7 @@ class NocturneWriter {
 
   async startPreloader(ready) {
     const preloader = document.getElementById('preloader');
-    const animation = this.state.settings.fastPreloader ? undefined : preloader?.inkScene?.finished;
+    const animation = startupPreloaderSkipped || this.state.settings.fastPreloader ? undefined : preloader?.inkScene?.finished;
     await Promise.all([ready, animation]);
     if (document.body.classList.contains('boot-error')) return;
     preloader?.classList.add('hidden');
@@ -3817,7 +3821,7 @@ class NocturneWriter {
       const titlebar = document.getElementById('electron-titlebar');
       if (titlebar) titlebar.style.display = 'flex';
     }
-    await Promise.allSettled((preloader?.getAnimations() || []).map(animation => animation.finished));
+    if (!startupPreloaderSkipped) await Promise.allSettled((preloader?.getAnimations() || []).map(animation => animation.finished));
     preloader?.inkScene?.dispose();
     preloader?.classList.add('startup-complete');
     if (!this.isMobileLayout() && this.interfaceLanguage.confirmed) document.querySelector('.page-content')?.focus();

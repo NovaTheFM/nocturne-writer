@@ -17,8 +17,8 @@ const frame = () => new Promise(resolve => requestAnimationFrame(() => requestAn
 export class InterfaceLanguage {
   constructor(app) { this.app = app; this.confirmed = false; this.busy = false; }
 
-  async load() {
-    const preference = await loadLocalePreference(this.app.db);
+  async load({ autoEnglish = false } = {}) {
+    const preference = autoEnglish ? { locale: 'en', confirmed: true } : await loadLocalePreference(this.app.db);
     setLocale(preference.locale);
     this.confirmed = preference.confirmed;
     await this.applyDocumentLocale(preference.locale);

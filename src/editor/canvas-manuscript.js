@@ -151,6 +151,7 @@ class CanvasManuscript {
     this.onRestore = () => this.schedule();
     this.canvas.addEventListener('contextlost', this.onLoss);
     this.canvas.addEventListener('contextrestored', this.onRestore);
+    this.document.fonts?.addEventListener('loading', this.onLoss);
   }
 
   schedule() {
@@ -321,6 +322,7 @@ class CanvasManuscript {
     this.document.removeEventListener('pointercancel', this.onRelease, true);
     this.document.removeEventListener('selectionchange', this.onSelection);
     this.window.removeEventListener('blur', this.onBlur);
+    this.document.fonts?.removeEventListener('loading', this.onLoss);
     this.canvas.remove();
   }
 }
