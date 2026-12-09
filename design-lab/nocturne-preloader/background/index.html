@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Фон прелоадера · Nocturne</title>
+  <link rel="stylesheet" href="../../../src/css/fonts.css">
+  <style>
+    :root { color-scheme: dark; background: #0b0911; color: #eae4f1; font: 14px/1.4 Manrope, system-ui, sans-serif; }
+    body { margin: 0; }
+    main { width: min(1440px, 100% - 28px); margin: max(16px, 3vh) auto; }
+    .controls { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+    button { background: #181321; color: #d4c6e5; border: 1px solid #483759; border-radius: 8px; min-height: 36px; padding: 6px 13px; font: inherit; cursor: pointer; }
+    button[aria-pressed="true"], button:hover { background: #292037; border-color: #8b6cb0; color: #f3ebfa; }
+    button:focus-visible { outline: 2px solid #bb9add; outline-offset: 3px; }
+    .scene { position: relative; aspect-ratio: 16 / 9; overflow: hidden; isolation: isolate; background: #110c1a; }
+    .scene > * { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+    .scene > [hidden] { display: none; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="controls" aria-label="Вид фона">
+      <button id="plain" type="button" aria-pressed="true">Фон</button>
+      <button id="composed" type="button" aria-pressed="false">С прелоадером</button>
+      <button id="replay" type="button" hidden>Повторить</button>
+    </div>
+    <div class="scene">
+      <img src="./desk.png" width="1440" height="810" alt="Письменный стол и чистый лист на деревянной подставке">
+      <canvas aria-label="Анимация Nocturne" hidden></canvas>
+    </div>
+  </main>
+  <script type="module">
+    import { createInkRenderer } from '../../../src/ui/ink-preloader-renderer.js';
+    const canvas = document.querySelector('canvas');
+    const plain = document.getElementById('plain');
+    const composed = document.getElementById('composed');
+    const replay = document.getElementById('replay');
+    const renderer = createInkRenderer(canvas, {
+      archiveMode: false, startup: true, createCanvas: () => document.createElement('canvas'),
+      onFinish: () => { replay.disabled = false; },
+      onCanvasLost: () => { plain.click(); composed.disabled = true; },
+    });
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+    if (renderer) {
+      renderer.resize({ width: 1440, height: 810, ratio: 1, status: {
+        label: 'Готовим ваше рабочее место…', font: '500 15px system-ui', color: '#c5b8d4', lineHeight: 22, x: 720, y: 691,
+      } });
+    } else composed.disabled = true;
+    function show(animate) {
+      canvas.hidden = replay.hidden = !animate;
+      plain.setAttribute('aria-pressed', String(!animate));
+      composed.setAttribute('aria-pressed', String(animate));
+      renderer?.finish();
+    }
+    plain.addEventListener('click', () => show(false));
+    composed.addEventListener('click', () => show(true));
+    replay.addEventListener('click', () => {
+      replay.disabled = true;
+      renderer.play(reduced.matches);
+    });
+    if (renderer && new URLSearchParams(location.search).has('ink')) show(true);
+  </script>
+</body>
+</html>
