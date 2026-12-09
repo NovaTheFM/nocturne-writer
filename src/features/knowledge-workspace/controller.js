@@ -606,9 +606,10 @@ export class KnowledgeWorkspaceController {
     this.captureExternalOverlay();
     for (const view of this.views.values()) view.root.classList.remove('kw-external-drop');
     if (this.external.cancelled) return;
+    const hit = document.elementFromPoint(event.clientX, event.clientY);
     for (const view of this.views.values()) {
       const box = view.viewport.getBoundingClientRect();
-      if (event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom && ![...this.windows.records.values()].some(record => record.view === view && (() => { const box = record.element.getBoundingClientRect(); return event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom; })())) {
+      if (view.viewport.contains(hit) && event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom && ![...this.windows.records.values()].some(record => record.view === view && (() => { const box = record.element.getBoundingClientRect(); return event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom; })())) {
         view.root.classList.add('kw-external-drop'); this.external.view = view;
         for (const other of this.views.values()) if (other !== view) this.previewExternal(other, null);
         this.previewExternal(view, this.external.point); return;

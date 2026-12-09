@@ -13674,7 +13674,10 @@ class NocturneWriter {
         } else {
           const added = target.cloneNode(true);
           element.insertBefore(added, element.childNodes[index] || null);
-          if (animate && added.nodeType === Node.ELEMENT_NODE && !added.classList.contains('new-card-entrance') && !(this.kbRendering && added.closest('#kb-modal'))) this.animateSurfaceContent(added);
+          if (animate && added.nodeType === Node.ELEMENT_NODE && !added.classList.contains('new-card-entrance') && !(this.kbRendering && added.closest('#kb-modal'))) {
+            if (added.matches('.kb-text-divider')) this.playKbCardEntrance(added);
+            else this.animateSurfaceContent(added);
+          }
         }
       }
       for (const node of oldNodes) if (!used.has(node)) {
@@ -19101,9 +19104,9 @@ class NocturneWriter {
         e.stopPropagation();
       }, { capture: true });
       zone.addEventListener('pointerdown', (e) => {
-        const card = e.target.closest('.char-card, .loc-card, .timeline-item, .note-card');
+        const card = e.target.closest('.char-card, .loc-card, .timeline-item, .note-card, .kb-text-divider, .mobile-lore-card');
         if (!card) return;
-        zone.querySelectorAll('.char-card, .loc-card, .timeline-item, .note-card, .kb-text-divider').forEach((child) => {
+        zone.querySelectorAll('.char-card, .loc-card, .timeline-item, .note-card, .kb-text-divider, .mobile-lore-card').forEach((child) => {
           if (child._activeNocturneAnim || child.__kbEntranceAnimation) this.cancelElementAnimations(child);
         });
       }, { capture: true, passive: true });
@@ -19114,6 +19117,7 @@ class NocturneWriter {
     const isTimelineZone = ['timeline', 'subtimeline'].includes(zoneType);
     const mobile = this.isMobileLayout?.();
     const dividerGrid = !!zone.dataset.kbDividerView;
+    const isDivider = element => !!element?.hasAttribute('data-kb-divider-id');
     const sortable = new window.Sortable(zone, {
       animation: mobile ? KNOWLEDGE_CARD_MOTION.touchShuffle : KNOWLEDGE_CARD_MOTION.shuffle,
       easing: KNOWLEDGE_CARD_MOTION.easing,
@@ -19135,9 +19139,9 @@ class NocturneWriter {
       filter: '.empty-card, .mobile-empty-card, .doc-folder-empty, .workspace-empty, .workspace-single-empty, button, input, textarea, select, a, [data-action], .lore-card-actions, .mobile-lore-actions, .note-card-completed',
       preventOnFilter: false,
       onMove: (evt) => {
-        if (evt.related?.classList.contains('note-card-completed')) {
-          return false;
-        }
+        if (evt.related?.classList.contains('note-card-completed')) return false;
+        // Keep the full-width row in place until release so it stays under the pointer.
+        if (dividerGrid && (isDivider(evt.dragged) || isDivider(evt.related))) return false;
       },
       onStart: (event) => {
         document.body.classList.add('sortable-active');
@@ -19149,7 +19153,7 @@ class NocturneWriter {
         window.getSelection()?.removeAllRanges();
 
         // Cancel active animations on all cards in container to prevent mid-flight glitches
-        event.from.querySelectorAll('.char-card, .loc-card, .timeline-item, .note-card, .kb-text-divider').forEach((child) => {
+        event.from.querySelectorAll('.char-card, .loc-card, .timeline-item, .note-card, .kb-text-divider, .mobile-lore-card').forEach((child) => {
           if (child._activeNocturneAnim || child.__kbEntranceAnimation) this.cancelElementAnimations(child);
         });
 
@@ -19163,7 +19167,7 @@ class NocturneWriter {
           y: (event.originalEvent?.clientY || rect.top + rect.height / 2) - rect.top,
         };
 
-        const divider = !!event.item.dataset.kbDividerId;
+        const divider = isDivider(event.item);
         this.kbDragState = divider ? null : {
           id: event.item.dataset.loreId,
           type: zoneType,
@@ -19173,7 +19177,7 @@ class NocturneWriter {
         this.updateTimelineConnectors(event.from);
       },
       onEnd: async (event) => {
-        if (!event.item.dataset.kbDividerId && zoneType !== 'workspaces' && this.knowledgeWorkspace.finishExternal(event)) {
+        if (!isDivider(event.item) && zoneType !== 'workspaces' && this.knowledgeWorkspace.finishExternal(event)) {
           document.body.classList.remove('sortable-active');
           event.from.classList.remove('is-dragging'); event.to.classList.remove('is-dragging');
           this.kbSuppressClickUntil = Date.now() + 360; this.kbDragState = null; return;
@@ -19184,6 +19188,7 @@ class NocturneWriter {
         document.body.classList.remove('sortable-active');
         event.from.classList.remove('is-dragging');
         event.to.classList.remove('is-dragging');
+        if (dividerGrid) this.placeKbDividerDrop(zone, event.item, event.originalEvent);
         this.updateTimelineConnectors(event.from);
         this.updateTimelineConnectors(event.to);
         this.kbSuppressClickUntil = Date.now() + 260;
@@ -19198,7 +19203,8 @@ class NocturneWriter {
           else event.to.classList.remove('timeline-connecting');
         });
 
-        if (event.oldIndex !== event.newIndex) {
+        const index = dividerGrid ? [...event.from.children].indexOf(event.item) : event.newIndex;
+        if (event.oldIndex !== index) {
           await this.persistKbDomOrder(zoneType, event.from);
         }
         if (zoneType === 'workspaces') this.knowledgeWorkspace.consumeDragClick();
@@ -19207,6 +19213,46 @@ class NocturneWriter {
     });
     zone.__sortable = sortable;
     this.kbSortables.push(sortable);
+  }
+
+  placeKbDividerDrop(zone, dragged, event) {
+    if (!event || event.type === 'touchcancel') return;
+    const { clientX, clientY } = event.changedTouches?.[0] || event;
+    const hit = document.elementFromPoint(clientX, clientY);
+    const rowSelector = ':is([data-kb-divider-id], [data-lore-id])';
+    let target = hit?.closest(`[data-kb-divider-view] > ${rowSelector}`);
+    if (hit === zone) {
+      let distance = Infinity;
+      for (const row of zone.querySelectorAll(`:scope > ${rowSelector}:not(.hidden, .note-card-completed)`)) {
+        const rect = row.getBoundingClientRect();
+        const gap = Math.max(rect.top - clientY, clientY - rect.bottom, 0);
+        if (gap >= distance) continue;
+        target = row;
+        distance = gap;
+      }
+    }
+    if (target?.parentElement !== zone || target === dragged || target.classList.contains('note-card-completed')) return;
+    const draggedDivider = dragged.hasAttribute('data-kb-divider-id');
+    const targetDivider = target.hasAttribute('data-kb-divider-id');
+    if (!draggedDivider && !targetDivider) return;
+    const rect = target.getBoundingClientRect();
+    const after = clientY >= rect.top + rect.height / 2;
+    let anchor = target;
+    if (!targetDivider) {
+      const sibling = after ? 'nextElementSibling' : 'previousElementSibling';
+      const rowTop = target.offsetTop;
+      for (let item = target[sibling]; item; item = item[sibling]) {
+        if (item === dragged || item.classList.contains('hidden')) continue;
+        if (!item.dataset.loreId || item.classList.contains('note-card-completed') || Math.abs(item.offsetTop - rowTop) > 2) break;
+        anchor = item;
+      }
+    }
+    const before = after ? anchor.nextElementSibling : anchor;
+    if (before === dragged || before === dragged.nextElementSibling) return;
+    this.animateLayoutTransition(zone, () => zone.insertBefore(dragged, before), {
+      targets: [...zone.children].filter(item => item !== dragged),
+      duration: KNOWLEDGE_CARD_MOTION.landing / 1000,
+    });
   }
 
   animateKbSortableDrop(item, lastMousePos, clickOffset) {

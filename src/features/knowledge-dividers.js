@@ -4,8 +4,9 @@ import { escapeHtml, uid } from '../core/utils.js';
 export const knowledgeDividerTabs = new Set(['characters', 'locations', 'notes']);
 const textLimit = 600;
 const styles = ['heading', 'body', 'caption'];
+const alignments = ['left', 'center', 'right'];
 const textStyle = value => styles.includes(value) ? value : 'body';
-const textAlign = value => value === 'center' ? 'center' : 'left';
+const textAlign = value => alignments.includes(value) ? value : 'left';
 const position = value => Number.isSafeInteger(value) && value >= 0 ? value : 0;
 
 export function normalizeKnowledgeDividers(items) {
@@ -15,7 +16,7 @@ export function normalizeKnowledgeDividers(items) {
     if (!item || !knowledgeDividerTabs.has(item.tab) || typeof item.id !== 'string' || !item.id || ids.has(item.id)
       || typeof item.text !== 'string' || !item.text.trim()) return [];
     ids.add(item.id);
-    return [{ id: item.id, tab: item.tab, text: item.text.trim().slice(0, textLimit), style: textStyle(item.style), align: textAlign(item.align),
+    return [{ id: item.id, tab: item.tab, text: item.text.trim().slice(0, textLimit), style: textStyle(item.style), align: textAlign(item.align), visualSeparation: item.visualSeparation === true,
       beforeId: typeof item.beforeId === 'string' ? item.beforeId : '', afterId: typeof item.afterId === 'string' ? item.afterId : '',
       position: position(item.position), order: position(item.order) }];
   });
@@ -69,7 +70,7 @@ export function visibleKnowledgeRows(rows, matches) {
 
 const labels = {
   heading: () => t('Крупный заголовок'), body: () => t('Обычный текст'), caption: () => t('Подпись'),
-  left: () => t('По левому краю'), center: () => t('По центру'),
+  left: () => t('По левому краю'), center: () => t('По центру'), right: () => t('По правому краю'),
 };
 
 export class KnowledgeDividers {
@@ -88,7 +89,7 @@ export class KnowledgeDividers {
     const button = (action, icon, label, disabled = false) => `<button type="button" class="btn-icon" data-action="${action}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}"${disabled ? ' disabled' : ''}><i class="bx ${icon}" aria-hidden="true"></i></button>`;
     const id = escapeHtml(divider.id);
     return `<div class="kb-text-divider" data-kb-divider-id="${id}" data-surface-key="kb-divider-${id}" data-divider-tab="${divider.tab}">
-      <div class="kw-text-content kw-text-${divider.style} kb-text-divider-${divider.align}" role="heading" aria-level="3">${escapeHtml(divider.text)}</div>
+      <div class="kw-text-content kw-text-${divider.style} kb-text-divider-heading kb-text-divider-${divider.align}" role="heading" aria-level="3"${divider.visualSeparation ? ' data-divider-lines' : ''}><span>${escapeHtml(divider.text)}</span></div>
       <div class="kb-text-divider-actions">
         ${button('kb-divider-up', 'bx-chevron-up', t('Выше в списке'), !moveUp)}
         ${button('kb-divider-down', 'bx-chevron-down', t('Ниже в списке'), !moveDown)}
@@ -174,13 +175,16 @@ export class KnowledgeDividers {
     const divider = id ? this.all.find(item => item.id === id && item.tab === tab) : null;
     if (id && !divider) return;
     const title = t(id ? 'Редактировать разделитель' : 'Добавить текстовый разделитель');
-    const options = (values, current) => values.map(value => `<option value="${value}"${current === value ? ' selected' : ''}>${escapeHtml(labels[value]())}</option>`).join('');
+    const select = (name, values, current, label) => `<div class="lore-field"><span>${escapeHtml(label)}</span>${app.renderFormSelect(name, values.map(value => [value, labels[value]()]), current, { id: `kb-divider-${name}`, label })}</div>`;
     const form = app.presentFormModal(`<form class="form-modal kb-divider-form" role="dialog" aria-modal="true" aria-label="${escapeHtml(title)}">
       <div class="modal-head-row"><h2>${escapeHtml(title)}</h2><button type="button" class="btn-icon" data-close-form aria-label="${escapeHtml(t('Закрыть'))}"><i class="bx bx-x" aria-hidden="true"></i></button></div>
-      <label>${escapeHtml(t('Текст разделителя'))}<textarea class="form-control" name="text" rows="3" maxlength="${textLimit}" required>${escapeHtml(divider?.text || '')}</textarea></label>
-      <div class="kb-divider-form-options">
-        <label>${escapeHtml(t('Оформление текста'))}<select class="form-control" name="style">${options(styles, divider?.style || 'body')}</select></label>
-        <label>${escapeHtml(t('Выравнивание текста'))}<select class="form-control" name="align">${options(['left', 'center'], divider?.align || 'left')}</select></label>
+      <div class="kb-divider-form-body">
+        <label class="lore-field"><span>${escapeHtml(t('Текст разделителя'))}</span><textarea class="form-control" name="text" rows="3" maxlength="${textLimit}" required>${escapeHtml(divider?.text || '')}</textarea></label>
+        <div class="kb-divider-form-options">
+          ${select('style', styles, divider?.style || 'body', t('Оформление текста'))}
+          ${select('align', alignments, divider?.align || 'left', t('Выравнивание текста'))}
+        </div>
+        <label class="kb-divider-switch"><span>${escapeHtml(t('Визуальное разделение'))}</span><input type="checkbox" class="toggle" name="visualSeparation" role="switch"${divider?.visualSeparation ? ' checked' : ''}></label>
       </div>
       <div class="form-actions"><button type="button" class="pill-btn" data-close-form>${escapeHtml(t('Отмена'))}</button><button type="submit" class="pill-btn ai-btn">${escapeHtml(t('Сохранить'))}</button></div>
     </form>`);
@@ -193,7 +197,7 @@ export class KnowledgeDividers {
       if (!text) { field.focus(); return; }
       const current = id ? this.all.find(item => item.id === id && item.tab === tab) : null;
       if (id && !current) return;
-      const fields = { text, style: textStyle(form.elements.style.value), align: textAlign(form.elements.align.value) };
+      const fields = { text, style: textStyle(form.elements.style.value), align: textAlign(form.elements.align.value), visualSeparation: form.elements.visualSeparation.checked };
       const created = current || { id: uid('kb-divider'), tab, position: 0, order: 0, beforeId: '', afterId: '' };
       const next = current ? this.all.map(item => item.id === id ? { ...item, ...fields } : item) : this.addToList(tab, { ...created, ...fields });
       const saved = await app.runSurfaceAction(form.querySelector('[type="submit"]'), t('Сохранение…'), () => this.save(tab, world, next));
