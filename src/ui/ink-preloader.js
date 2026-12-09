@@ -1,3 +1,5 @@
+import { inkDeskPlacement } from './ink-preloader-layout.js';
+
 function addBackdropGrain(scene) {
   const tile = document.createElement('canvas');
   tile.width = tile.height = 144;
@@ -19,6 +21,7 @@ function addBackdropGrain(scene) {
 
 export function mountInkPreloader(scene, { archiveMode = false, startup = false } = {}) {
   let canvas = scene.querySelector('.ink-preloader-canvas');
+  const backdrop = scene.querySelector('.ink-preloader-backdrop');
   const fallback = scene.querySelector('.ink-preloader-title');
   const statusLabel = scene.querySelector('.ink-preloader-status');
   const replay = scene.querySelector('.ink-preloader-replay');
@@ -32,6 +35,17 @@ export function mountInkPreloader(scene, { archiveMode = false, startup = false 
   let transferred = false;
   let finishRequested = false;
   let refreshRate = null;
+
+  function placeDesk(width, height) {
+    if (!backdrop || !width || !height) return;
+    const desk = inkDeskPlacement(width, height);
+    const edge = (direction, start, end) => `linear-gradient(${direction}, ${start ? 'transparent, #000 5%' : '#000'}, ${end ? '#000 95%, transparent' : '#000'})`;
+    Object.assign(backdrop.style, {
+      left: `${desk.left}px`, top: `${desk.top}px`, width: `${desk.width}px`, height: `${desk.height}px`,
+      maskImage: `${edge('90deg', desk.left > .5, desk.left + desk.width < width - .5)}, ${edge('180deg', desk.top > .5, desk.top + desk.height < height - .5)}`,
+    });
+    backdrop.hidden = false;
+  }
 
   function readLayout() {
     const bounds = statusLabel.getBoundingClientRect();
@@ -64,6 +78,7 @@ export function mountInkPreloader(scene, { archiveMode = false, startup = false 
     const next = readLayout();
     if (layout && next.width === layout.width && next.height === layout.height && next.ratio === layout.ratio &&
         Object.keys(next.status).every(key => next.status[key] === layout.status[key])) return;
+    if (!layout || next.width !== layout.width || next.height !== layout.height) placeDesk(next.width, next.height);
     layout = next;
     if (worker) worker.postMessage({ method: 'resize', args: [layout] });
     else onLayout(renderer.resize(layout));
@@ -177,10 +192,11 @@ export function mountInkPreloader(scene, { archiveMode = false, startup = false 
   }
 
   canvas.hidden = false;
+  if (backdrop) placeDesk(scene.clientWidth, scene.clientHeight);
   scene.classList.toggle('ink-atmosphere', !archiveMode);
   if (!archiveMode) {
     scene.style.setProperty('--playback-rate', 1.06);
-    addBackdropGrain(scene);
+    if (!backdrop) addBackdropGrain(scene);
     addEventListener('pointermove', event => {
       if (event.pointerType === 'mouse' && !reducedMotion.matches) send('moveBackdrop', event.clientX, event.clientY);
     }, { passive: true, signal });

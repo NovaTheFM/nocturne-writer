@@ -1,5 +1,6 @@
 import { createVisualFrames } from '../core/visual-frames.js';
 import { createInkParticleWave, inkParticleTargets, inkParticleVariation as variation, paintInkParticleWave } from './ink-particles.js';
+import { inkStageLayout } from './ink-preloader-layout.js';
 
 export function createInkRenderer(canvas, { archiveMode, startup, createCanvas, onFinish, onCanvasLost }) {
   const context = canvas.getContext('2d', { alpha: true });
@@ -257,12 +258,7 @@ export function createInkRenderer(canvas, { archiveMode, startup, createCanvas, 
   }
 
   function stageSize(width, height) {
-    const portrait = width / height < .88;
-    const scene = portrait
-      ? { width: 685, height: 625, top: 0, inkX: 183, inkY: 445, wordX: 61, wordY: 210, propScale: 1.26 }
-      : { width: 876, height: 570, top: -81, inkX: 153, inkY: 366, wordX: 156, wordY: 226, propScale: 1.12 };
-    const scale = Math.min(width * (portrait ? .95 : .92) / scene.width, height * .88 / scene.height, 1.38);
-    const stage = { ...scene, portrait, scale, x: (width - scene.width * scale) / 2, y: (height - scene.height * scale) / 2 - scene.top * scale };
+    const stage = inkStageLayout(width, height);
     stage.motion = quillTracks(stage);
     return stage;
   }

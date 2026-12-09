@@ -25,6 +25,15 @@
   pointer-events: none;
 }
 
+.ink-preloader-backdrop {
+  position: absolute;
+  display: block;
+  mask-composite: intersect;
+  pointer-events: none;
+}
+
+.ink-preloader-backdrop[hidden] { display: none; }
+
 .ink-preloader-canvas:not([hidden]) {
   display: block;
   position: absolute;
