@@ -195,7 +195,7 @@ try {
       }
       const pane = document.querySelector('.workspace-pane[data-pane-id="primary"]');
       const body = () => pane.querySelector('.workspace-pane-body');
-      const frames = [];
+      const frames = [], textOpacity = [];
       for (const autoPaginate of [true, false]) {
         app.state.settings.autoPaginate = autoPaginate;
         app.applySettings();
@@ -209,14 +209,18 @@ try {
         for (const doc of docs) {
           app.selectDoc(doc.id);
           frames.push(capture());
+          const text = body().querySelector('.page-content');
+          const initial = Number(getComputedStyle(text).opacity);
+          await text.closest('.page').__nocturneMotions.get('manuscript-ink').animation.ready;
           for (let frame = 0; frame < 3; frame++) {
             await new Promise(requestAnimationFrame);
             frames.push(capture());
           }
+          textOpacity.push([initial, Number(getComputedStyle(text).opacity)]);
         }
       }
       const ghosts = document.querySelectorAll('.surface-exit-ghost.workspace-pane').length;
-      return { frames, text: body().querySelector('.page-content').textContent, ghosts };
+      return { frames, textOpacity, text: body().querySelector('.page-content').textContent, ghosts };
     });
     for (const autoPaginate of [true, false]) {
       const frames = result.frames.filter(frame => frame.autoPaginate === autoPaginate);
@@ -224,6 +228,7 @@ try {
       for (const frame of frames) assert.deepEqual(frame, { ...frames[0], opacity: 1 });
     }
     assert.match(result.text, /Evening chapter/u);
+    assert.ok(result.textOpacity.every(([initial, later]) => initial > 0 && initial < .9 && later > initial), JSON.stringify(result.textOpacity));
     assert.equal(result.ghosts, 0);
     return result;
   });

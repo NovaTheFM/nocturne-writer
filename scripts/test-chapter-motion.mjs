@@ -64,8 +64,10 @@ async function fold(page, ids, mobile = false) {
     const size = () => list.getBoundingClientRect().height;
     const height = size();
     heading.click();
-    await frame();
-    await new Promise(resolve => setTimeout(resolve, 122));
+    const closing = list.__chapterFolderMotion.animation;
+    closing.pause();
+    closing.currentTime = 122;
+    await closing.ready;
     const before = size();
     const opacity = Number(getComputedStyle(list).opacity);
     const inert = list.inert;
@@ -132,22 +134,44 @@ try {
       const targetFolder = await card(id).evaluate(node => node.parentElement.dataset.folderId);
       await page.waitForFunction(({ id, targetFolder }) => document.querySelector(`#docs-container [data-doc-id="${id}"]`)?.parentElement.dataset.folderId === targetFolder, { id: ids.first, targetFolder });
     };
-    await begin(ids.first);
-    const pickup = await page.locator('body > .sortable-drag.doc-item').evaluate(node => {
-      const animation = node.getAnimations().find(value => value.effect.getKeyframes()[0]?.opacity !== undefined);
-      return animation?.effect.getKeyframes().map(frame => Number(frame.opacity));
+    await page.evaluate(() => {
+      const app = window.nocturneApp;
+      const pickup = app.animateSortablePickup.bind(app), land = app.landSortableAtSlot.bind(app);
+      app.animateSortablePickup = item => {
+        pickup(item);
+        const ghost = document.querySelector('body > .sortable-drag.doc-item');
+        window.pickupOpacity = ghost?.__nocturneMotions?.get('sortable-pickup')?.animation.effect.getKeyframes().map(frame => Number(frame.opacity));
+      };
+      app.landSortableAtSlot = (item, rect, source, options) => {
+        const finished = land(item, rect, source, options);
+        source.preview.__nocturneMotions?.get('chapter-landing')?.animation.pause();
+        return finished;
+      };
     });
+    await begin(ids.first);
+    const pickup = await page.evaluate(() => window.pickupOpacity);
     assert.ok(pickup?.[0] < pickup?.at(-1), JSON.stringify(pickup));
     await moveAfter(ids.last);
+    await card(ids.first).evaluate(slot => {
+      window.chapterDrop = { slot, flight: document.querySelector('body > .sortable-drag.doc-item'), rect: slot.getBoundingClientRect().toJSON() };
+    });
     await page.mouse.up();
     await folder(ids.destination).locator(`[data-doc-id="${ids.first}"]`).waitFor();
-    const landing = await card(ids.first).evaluate(node => ({
-      frames: node.__nocturneMotions?.get('chapter-landing')?.animation.effect.getKeyframes(),
-      slot: !!document.querySelector('.sortable-slot-preview'),
-    }));
-    assert.ok(Number(landing.frames?.[0]?.opacity) < 1 && Number(landing.frames?.at(-1)?.opacity) === 1, JSON.stringify(landing));
-    assert.equal(landing.slot, true);
-    await page.locator('.sortable-slot-preview').waitFor({ state: 'detached' });
+    const landing = await card(ids.first).evaluate(async node => {
+      const { slot, flight, rect } = window.chapterDrop;
+      const animation = flight.__nocturneMotions?.get('chapter-landing')?.animation;
+      if (!animation) return null;
+      animation.pause();
+      await new Promise(resolve => setTimeout(resolve, 410));
+      const current = node.getBoundingClientRect();
+      const result = { sameSlot: node === slot, sameFlight: flight === document.querySelector('.sortable-slot-flight'),
+        slotOpacity: Number(getComputedStyle(node).opacity), distance: Math.hypot(current.left - rect.left, current.top - rect.top) };
+      animation.finish();
+      return result;
+    });
+    assert.ok(landing?.sameSlot && landing.sameFlight && landing.slotOpacity > 0 && landing.slotOpacity < 1 && landing.distance < 1, JSON.stringify(landing));
+    await page.locator('.sortable-slot-flight').waitFor({ state: 'detached' });
+    assert.equal(await card(ids.first).evaluate(node => Number(getComputedStyle(node).opacity)), 1);
     await page.waitForFunction(async ({ first, destination }) => (await window.nocturneApp.db.get('docs', first))?.folderId === destination, ids);
     await card(ids.second).locator('.doc-title').click();
     assert.equal(await card(ids.second).getAttribute('aria-current'), 'true');
@@ -214,7 +238,7 @@ try {
       const before = body.__exitGhost;
       modal.querySelector('[data-settings-tab="visual"]').click();
       const retained = before?.isConnected && before === body.__exitGhost;
-      await new Promise(resolve => setTimeout(resolve, 430));
+      await before?.__nocturneMotions?.get('content')?.finished;
       return { retained, remaining: document.querySelectorAll('.surface-exit-ghost.tab-content').length };
     });
     assert.deepEqual(result, { retained: true, remaining: 0 });

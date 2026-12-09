@@ -148,7 +148,27 @@ try {
   await page.screenshot({ path: resolve(output, 'knowledge-divider.png') });
   results.push({ name: 'The full-width divider uses Nocturne controls and supports centered and right-aligned text-colored lines', status: 'PASS', width, textWidth });
 
-  await drag(anna, divider, { x: .16, y: .82 });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await liftAndMove(anna, divider, { x: .16, y: .82 });
+  await marker.waitFor({ state: 'visible' });
+  await anna.evaluate(slot => {
+    window.knowledgeDrop = { slot, marker: document.querySelector('.kb-divider-insertion'), flight: document.querySelector('.sortable-fallback-drag') };
+  });
+  await page.mouse.up();
+  const handoff = await anna.evaluate(async slot => {
+    const { marker, flight } = window.knowledgeDrop;
+    const animation = flight.__nocturneMotions?.get('knowledge-card-landing')?.animation;
+    if (!animation) return null;
+    animation.pause();
+    await new Promise(resolve => setTimeout(resolve, 390));
+    const result = { sameSlot: slot === window.knowledgeDrop.slot, marker: marker.isConnected && !marker.hidden,
+      held: slot.classList.contains('sortable-slot-held'), sameFlight: flight === document.querySelector('.sortable-slot-flight') };
+    animation.finish();
+    return result;
+  });
+  assert.deepEqual(handoff, { sameSlot: true, marker: true, held: true, sameFlight: true });
+  await marker.waitFor({ state: 'detached' });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   assert.deepEqual(await order('characters'), ['Второстепенные', 'anna', 'boris']);
 
   const boardId = await page.evaluate(async () => {

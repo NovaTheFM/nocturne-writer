@@ -317,13 +317,13 @@ body.mobile-shell-active .mobile-doc-card {
   pointer-events: none;
 }
 .doc-item.active::after { opacity: .88; transform: translateY(-50%) scaleY(1); }
-.doc-item.sortable-ghost {
+.doc-item:is(.sortable-ghost, .sortable-slot-held) {
   opacity: .4;
   border-color: var(--accent);
   box-shadow: none;
 }
 .doc-item.sortable-chosen { filter: none; }
-body > .doc-item.sortable-drag, body > .doc-item.chapter-return-clone {
+body > .doc-item:is(.sortable-drag, .chapter-return-clone, .sortable-slot-flight) {
   background: var(--popover-bg-solid);
   box-shadow: 0 16px 38px rgba(0,0,0,.38);
   border-color: color-mix(in srgb, var(--accent) 55%, var(--border));

@@ -1,0 +1,28 @@
+.app-shell.night-sky-enabled {
+  position: relative;
+  isolation: isolate;
+  background: var(--workspace-bg);
+}
+
+.night-sky-enabled .main-workspace,
+body.kw-immersive .night-sky-enabled .main-workspace { background: transparent; }
+.night-sky-enabled .main-workspace::before { opacity: calc(var(--workspace-grid-opacity) * .22); }
+body.mobile-shell-active .night-sky-enabled .main-workspace::before { opacity: 0; }
+
+.night-sky {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  overflow: hidden;
+  opacity: var(--night-opacity, .85);
+  transition: opacity 230ms ease;
+}
+
+.night-sky > canvas { display: block; width: 100%; height: 100%; }
+.night-sky[hidden] { display: none; }
+.toggle[data-setting="nightSkyBlur"]:disabled { opacity: .43; cursor: not-allowed; }
+
+@media print, (forced-colors: active) {
+  .night-sky { display: none !important; }
+}

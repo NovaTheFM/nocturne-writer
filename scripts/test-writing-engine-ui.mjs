@@ -109,45 +109,48 @@ async function canvasEvidence() {
   const points = await paragraph.evaluate(element => {
     const node = document.createTreeWalker(element, NodeFilter.SHOW_TEXT).nextNode();
     const range = document.createRange();
-    return Array.from({ length: 10 }, (_, step) => {
-      const offset = 21 - step * 2;
+    return Array.from({ length: 30 }, (_, offset) => {
       range.setStart(node, offset);
       range.collapse(true);
       const { x, y, height } = range.getBoundingClientRect();
-      return { x, y: y + height / 2 };
+      return { x, y: y + height / 2, height };
     });
   });
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.evaluate(() => {
-    window.selectionEdges = [];
-    document.addEventListener('transitionrun', event => {
-      if (event.target.matches?.('.canvas-selection .nocturne-selection-rect')) window.selectionEdges.push(event.propertyName);
+    const layer = window.nocturneApp.ensureNocturneSelectionLayer();
+    const frames = [];
+    const observer = new MutationObserver(() => {
+      const selection = getSelection();
+      if (!selection?.rangeCount || selection.isCollapsed) return;
+      const rect = [...layer.querySelectorAll('.nocturne-selection-rect')].find(element => element.__selectionRect);
+      if (!rect) return;
+      const native = selection.getRangeAt(0).getBoundingClientRect(), painted = rect.getBoundingClientRect();
+      frames.push({ left: painted.left, right: painted.right, nativeLeft: native.left, nativeRight: native.right,
+        backwards: selection.anchorOffset > selection.focusOffset, geometryTransitions: rect.getAnimations().filter(item => item.transitionProperty).length });
     });
+    observer.observe(layer, { subtree: true, childList: true, attributes: true });
+    window.selectionProbe = { observer, frames };
   });
-  await page.mouse.move(points[0].x, points[0].y);
+  await page.mouse.move(points[29].x, points[29].y);
   await page.mouse.down();
-  await canvas.waitFor({ state: 'hidden' });
-  let previousWidth = 0, fixedEdge;
-  for (const { x, y } of points.slice(1)) {
-    await page.mouse.move(x, y);
-    await page.waitForFunction(() => {
-      const selection = getSelection();
-      const rect = document.querySelector('#nocturne-selection-layer .nocturne-selection-rect');
-      if (!rect || selection.isCollapsed) return false;
-      const target = selection.getRangeAt(0).getBoundingClientRect().left - 2;
-      return Math.abs(rect.getBoundingClientRect().left - target) < .06;
-    });
-    const frame = await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
-      const { width, right } = document.querySelector('#nocturne-selection-layer .nocturne-selection-rect').getBoundingClientRect();
-      const selection = getSelection();
-      resolve({ width, right, backwards: selection.anchorOffset > selection.focusOffset, nativeWidth: selection.getRangeAt(0).getBoundingClientRect().width });
-    }))));
-    fixedEdge ??= frame.right;
-    assert.ok(frame.backwards && frame.width > previousWidth && Math.abs(frame.width - frame.nativeWidth - 4) <= 1
-      && Math.abs(frame.right - fixedEdge) <= 1, JSON.stringify(frame));
-    previousWidth = frame.width;
+  for (const [offset, jitter, wait] of [[27, -.2, 4], [22, .19, 0], [13, -.14, 27], [16, .23, 0],
+    [6, .13, 8], [5, -.21, 0], [9, .19, 19], [2, -.24, 1], [14, .21, 25], [0, 0, 0]]) {
+    const { x, y, height } = points[offset];
+    await page.mouse.move(x, y + height * jitter);
+    if (wait) await delay(wait);
   }
-  assert.deepEqual(await page.evaluate(() => [...new Set(window.selectionEdges)]), ['left']);
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const sweep = await page.evaluate(() => {
+    window.selectionProbe.observer.disconnect();
+    return window.selectionProbe.frames;
+  });
+  assert.ok(await canvas.isHidden());
+  assert.ok(sweep.length >= 5, JSON.stringify(sweep));
+  for (const frame of sweep) assert.ok(frame.backwards && !frame.geometryTransitions
+    && Math.abs(frame.left - (frame.nativeLeft - 2)) < .09
+    && Math.abs(frame.right - (frame.nativeRight + 2)) < .09
+    && Math.abs(frame.right - sweep[0].right) < .09, JSON.stringify(frame));
   await page.mouse.up();
   await page.evaluate(() => {
     const editor = window.nocturneApp.nocturneEditor.get('primary');
@@ -192,9 +195,24 @@ async function canvasEvidence() {
     return editor.commands.undo() && !editor.getText().endsWith(' Новый текст.')
       && editor.commands.redo() && editor.getText().endsWith(' Новый текст.');
   }), true);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const switchFrame = await page.evaluate(async () => {
+    const app = window.nocturneApp, original = app.state.activeDocId;
+    const next = await app.createDoc(app.defaultFolderId(), 'Other canvas chapter', '', { open: false });
+    app.selectDoc(next.id);
+    const paper = document.querySelector('.primary-pane .page-sheet-bg');
+    const stable = Number(getComputedStyle(paper).opacity);
+    await new Promise(requestAnimationFrame);
+    const ink = document.querySelector('.primary-pane canvas.canvas-manuscript');
+    const result = { stable, paper: Number(getComputedStyle(paper).opacity), ink: ink && !ink.hidden ? Number(getComputedStyle(ink).opacity) : null };
+    app.selectDoc(original);
+    return result;
+  });
+  assert.ok(switchFrame.stable === 1 && switchFrame.paper === 1 && switchFrame.ink > 0 && switchFrame.ink < .95, JSON.stringify(switchFrame));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await canvasMode(false);
   await canvas.waitFor({ state: 'detached' });
-  return pixels;
+  return { ...pixels, selectionFrames: sweep.length, fixedEdgeDrift: Math.max(...sweep.map(frame => Math.abs(frame.right - sweep[0].right))), switchFrame };
 }
 
 const docContent = {
@@ -328,6 +346,7 @@ async function operations() {
   await page.keyboard.insertText(' Élan.');
   await waitForCaretAtEnd();
   await page.keyboard.press('Shift+Enter');
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await waitForCaretAtEnd();
   await page.keyboard.insertText('Мягкий перенос.');
   await waitForCaretAtEnd();
@@ -450,6 +469,7 @@ try {
   page.on('request', request => { if (request.url().includes('writing-engine.wasm.mjs')) assets.push(request.url()); });
   if (!native) await page.goto(url);
   await chooseDefaultInterfaceLanguage(page);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.waitForFunction(() => window.nocturneApp.startupInteractionReady);
   if (native) await page.locator('#whats-new-overlay [data-action="close-whats-new"]').click();
   assert.equal((await status(page)).enabled, false);

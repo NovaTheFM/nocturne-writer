@@ -31,6 +31,7 @@ import { buildDocxRuns, buildStoredZip } from './core/compute.js';
 import { encryptJson, decryptJson } from './core/crypto.js';
 import { stripSecrets } from './core/record-protection.js';
 import { visualFrames } from './core/visual-frames.js';
+import { NightSky } from './features/night-sky.js';
 import { TYPO_LOOKUP, normalizeTypoToken } from './core/typos.js';
 import { getSmartSpellerMatches } from './core/smart-speller.js';
 import { platformFiles } from './platform/file-adapter.js';
@@ -577,6 +578,13 @@ class NocturneWriter {
     bools.push(...Object.keys(bookmarkDefaults).filter(key => typeof bookmarkDefaults[key] === 'boolean'));
     clamp('bookmarkTitleLength', 20, 100);
     bools.forEach((key) => { merged[key] = !!merged[key]; });
+    for (const key of ['nightSkyEnabled', 'nightSkyParallax', 'nightSkyStars', 'nightSkyBlur']) {
+      merged[key] = typeof source[key] === 'boolean' ? source[key] : defaultSettings[key];
+    }
+    merged.nightSkyBlur &&= merged.windowMaterial;
+    clamp('nightSkyParallaxStrength', 0, 100);
+    clamp('nightSkyBlurStrength', 1, 24);
+    clamp('nightSkyOpacity', 0, 100);
     const allowedFonts = ['Lora', 'Manrope', 'Georgia', 'Inter', 'Playfair Display', 'Merriweather', 'Courier New'];
     if (Array.isArray(merged.customFonts)) {
       merged.customFonts.forEach((f) => {
@@ -1999,6 +2007,10 @@ class NocturneWriter {
     const animateBody = animate && (pane?.type !== 'document' || doc?.locked);
     const continued = animateBody && oldBody.__nocturneMotions?.has('pane-content');
     const opacity = continued ? Number(getComputedStyle(oldBody).opacity) : .56;
+    const oldPaper = animate && !animateBody && oldBody.querySelector('.visual-page-shell');
+    const ink = oldPaper?.__nocturneMotions?.has('manuscript-ink')
+      ? Math.min(.67, parseFloat(getComputedStyle(oldPaper).getPropertyValue('--manuscript-ink-opacity')))
+      : .42;
 
     this.nocturneEditor?.destroy(paneId);
     this.updateSurfaceHTML(element, this.renderPane(paneId), { preserve: false, animate: false, key });
@@ -2011,6 +2023,9 @@ class NocturneWriter {
       if (animateBody) this.runMotion(element.querySelector(':scope > .workspace-pane-body'), [{ opacity }, { opacity: 1 }], {
         channel: 'pane-content', duration: 310, easing,
       });
+      else this.runMotion(element.querySelector('.visual-page-shell'), [
+        { '--manuscript-ink-opacity': ink }, { '--manuscript-ink-opacity': 1 },
+      ], { channel: 'manuscript-ink', duration: 300, easing, fill: 'backwards' });
       if (!continued) this.runMotion(element.querySelector('.workspace-pane-header strong'), [
         { opacity: .52, transform: 'translateY(4px)' }, { opacity: 1, transform: 'translateY(0)' },
       ], { channel: 'pane-title', duration: 300, easing });
@@ -2781,6 +2796,7 @@ class NocturneWriter {
       ['manuscript-search', 'bx-search-alt', t('Поиск рукописи'), t('Слова, псевдонимы, фильтры и результаты')],
       ['workspace-controls', 'bx-mouse', t('Управление рабочей областью'), t('Мышь, масштабирование и плавность')],
       ['visual', 'bx-palette', t('Оформление'), t('Темы, акцент и каретка')],
+      ['background', 'bx-moon', t('Фон'), t('Ночное небо, параллакс и звёзды')],
       ['editor', 'bx-text', t('Микро-типографика'), t('Шрифты интерфейса и рукописи, интервалы')],
       ['bookmarks', 'bx-bookmark', t('Закладки'), t('Привязка, отображение и история')],
       ['focus', 'bx-target-lock', t('Концентрация'), t('Дзен, страницы и фокус на тексте')],
@@ -4193,16 +4209,19 @@ class NocturneWriter {
     document.addEventListener('focusin', (event) => this.handleSettingsTooltipEnter(event));
     document.addEventListener('focusout', (event) => this.handleSettingsTooltipLeave(event));
     document.addEventListener('pointerdown', (e) => {
-      if (e.target.closest?.('.page-content')) {
+      if (e.button === 0 && e.target.closest?.('.page-content')) {
         document.body.classList.add('is-selecting-text');
       }
     }, { passive: true });
-    document.addEventListener('pointerup', () => {
+    const finishTextSelection = () => {
       if (document.body.classList.contains('is-selecting-text')) {
         document.body.classList.remove('is-selecting-text');
         requestAnimationFrame(() => this.renderNocturneSelectionLayer());
       }
-    }, { passive: true });
+    };
+    document.addEventListener('pointerup', finishTextSelection, { passive: true });
+    document.addEventListener('pointercancel', finishTextSelection, { passive: true });
+    window.addEventListener('blur', finishTextSelection);
     let selectionRaf = null;
     document.addEventListener('selectionchange', () => {
       if (!selectionRaf) {
@@ -6131,7 +6150,7 @@ class NocturneWriter {
         rect.style.display = 'none'; rect.style.opacity = '0'; rect.__selectionRect = null;
       }
     };
-    if (!layer.classList.contains('active') || this.shouldReduceSurfaceMotion()) { clear(); return; }
+    if (!layer.classList.contains('active') || this.shouldReduceSurfaceMotion() || document.body.classList.contains('is-selecting-text')) { clear(); return; }
     layer.__selectionHiding = true;
     layer.__selectionFade = this.runMotion(layer, [{ opacity: 1 }, { opacity: 0 }], { channel: 'selection-layer', duration: 120, fill: 'forwards' });
     layer.__selectionFade.finished.then(clear);
@@ -6143,12 +6162,14 @@ class NocturneWriter {
     layer.__selectionHiding = false;
     layer.classList.add('active');
     if (!layer._rectPool) layer._rectPool = [];
-    if (entering) layer.__selectionFade = this.runMotion(layer, [{ opacity: 0 }, { opacity: 1 }], { channel: 'selection-layer', duration: 100 });
-    const immediate = this.shouldReduceSurfaceMotion() || document.body.classList.contains('is-scrolling');
-    const modeChanged = layer.classList.contains('canvas-selection') !== canvas;
+    const immediate = this.shouldReduceSurfaceMotion() || document.body.matches('.is-scrolling, .is-selecting-text');
+    if (immediate) {
+      layer.__selectionFade?.animation?.cancel();
+      layer.__selectionFade = null;
+    } else if (entering) layer.__selectionFade = this.runMotion(layer, [{ opacity: 0 }, { opacity: 1 }], { channel: 'selection-layer', duration: 100 });
     layer.classList.toggle('canvas-selection', canvas);
     layer.classList.toggle('no-transition', immediate);
-    const viewportWidth = canvas ? layer.clientWidth : 0;
+    const viewportWidth = layer.clientWidth;
     const used = new Set();
     for (const r of merged) {
       // Keep each line's rectangle while the selection wraps or reverses direction.
@@ -6160,17 +6181,14 @@ class NocturneWriter {
         layer.appendChild(rectEl); layer._rectPool.push(rectEl);
       }
       used.add(rectEl);
-      const generation = rectEl.__selectionGeneration = (rectEl.__selectionGeneration || 0) + 1;
-      if (fresh || immediate || modeChanged) rectEl.classList.add('selection-entering');
-      // Keep the two horizontal edges independent so the trailing edge cannot shift the anchor.
-      const bounds = canvas
-        ? { top: `${r.top}px`, left: `${r.left}px`, right: `${viewportWidth - r.left - r.width}px`, width: '', transform: '' }
-        : { top: '', left: '', right: '', width: `${r.width}px`, transform: `translate3d(${r.left}px, ${r.top}px, 0)` };
-      Object.assign(rectEl.style, bounds, { height: `${r.height}px`, display: 'block', opacity: '1' });
+      rectEl.__selectionGeneration = (rectEl.__selectionGeneration || 0) + 1;
+      Object.assign(rectEl.style, {
+        top: `${r.top}px`, left: `${r.left}px`, right: `${viewportWidth - r.right}px`,
+        height: `${r.height}px`, display: 'block', opacity: '1',
+      });
       rectEl.__selectionRect = r;
       if (fresh && !immediate && !entering) this.runMotion(rectEl, [{ opacity: 0 }, { opacity: 1 }], { channel: 'selection-presence', duration: 110 });
       else rectEl.__nocturneMotions?.get('selection-presence')?.animation?.cancel();
-      requestAnimationFrame(() => { if (rectEl.__selectionGeneration === generation) rectEl.classList.remove('selection-entering'); });
     }
     for (const rectEl of layer._rectPool) if (!used.has(rectEl) && rectEl.__selectionRect) {
       rectEl.__selectionRect = null;
@@ -6202,7 +6220,7 @@ class NocturneWriter {
       const last = merged[merged.length - 1];
       const startLeft = Math.max(8, first.left - 8);
       const startTop = Math.max(8, first.top + first.height - 2);
-      const endLeft = Math.max(8, last.left + last.width - 8);
+      const endLeft = Math.max(8, last.right - 8);
       const endTop = Math.max(8, last.top + last.height - 2);
 
       layer._startHandle.style.cssText = `left:${startLeft}px;top:${startTop}px;display:block;opacity:1;`;
@@ -6214,7 +6232,9 @@ class NocturneWriter {
   }
 
   textSelectionRects(range, editable) {
-    const walker = document.createTreeWalker(editable, NodeFilter.SHOW_TEXT);
+    const ancestor = range.commonAncestorContainer;
+    if (ancestor.nodeType === Node.TEXT_NODE) return range.getClientRects();
+    const walker = document.createTreeWalker(editable.contains(ancestor) ? ancestor : editable, NodeFilter.SHOW_TEXT);
     const rects = [], probe = document.createRange();
     let node;
     while ((node = walker.nextNode())) {
@@ -6255,16 +6275,16 @@ class NocturneWriter {
       if (/auto|scroll|hidden|clip/.test(style.overflowY)) { clip.top = Math.max(clip.top, bounds.top); clip.bottom = Math.min(clip.bottom, bounds.bottom); }
     }
     layer.style.clipPath = `inset(${Math.max(0, clip.top)}px ${Math.max(0, innerWidth - clip.right)}px ${Math.max(0, innerHeight - clip.bottom)}px ${Math.max(0, clip.left)}px)`;
-    const rects = [], measure = canvas ? value => value : Math.round;
+    const rects = [];
     for (let i = 0; i < rawRects.length; i++) {
       const rect = rawRects[i];
       if (rect.width > 1 && rect.height > 1) {
         if (rect.bottom > clip.top && rect.top < clip.bottom && rect.right > clip.left && rect.left < clip.right) {
           rects.push({
-            left: measure(rect.left - 2),
-            top: measure(rect.top - 1),
-            width: measure(rect.width + 4),
-            height: measure(rect.height + 2),
+            left: rect.left - 2,
+            right: rect.right + 2,
+            top: rect.top - 1,
+            height: rect.height + 2,
           });
         }
       }
@@ -6275,7 +6295,7 @@ class NocturneWriter {
       return;
     }
 
-    const serialized = `${custom}:${canvas}:${rects.map(r => `${r.left},${r.top},${r.width},${r.height}`).join(';')}`;
+    const serialized = `${custom}:${canvas}:${layer.clientWidth}:${rects.map(r => `${r.left},${r.top},${r.right},${r.height}`).join(';')}`;
     if (this._lastSerializedRects === serialized) {
       return;
     }
@@ -6285,10 +6305,9 @@ class NocturneWriter {
     if (canvas) rects.sort((a, b) => a.top - b.top || a.left - b.left);
     rects.forEach((rect) => {
       const last = merged.at(-1);
-      if (last && Math.abs(last.top - rect.top) < 3 && Math.abs(last.height - rect.height) < 5 && rect.left <= last.left + last.width + 8) {
-        const right = Math.max(last.left + last.width, rect.left + rect.width);
+      if (last && Math.abs(last.top - rect.top) < 3 && Math.abs(last.height - rect.height) < 5 && rect.left <= last.right + 8) {
         last.left = Math.min(last.left, rect.left);
-        last.width = right - last.left;
+        last.right = Math.max(last.right, rect.right);
         last.height = Math.max(last.height, rect.height);
       } else {
         merged.push({ ...rect });
@@ -11021,7 +11040,6 @@ class NocturneWriter {
     if (this.chapterDrag) return;
     document.body.classList.remove('sortable-active');
     document.querySelectorAll('.is-dragging').forEach((el) => el.classList.remove('is-dragging'));
-    document.querySelectorAll('.sortable-slot-preview').forEach(preview => preview.cancelLanding());
     document.querySelectorAll('.sortable-flight-clone:not(.chapter-return-clone)').forEach((clone) => clone.remove());
     document.querySelectorAll('.doc-item, .char-card, .loc-card, .timeline-item, .note-card').forEach((el) => {
       if (el.style.visibility === 'hidden' && !el.__chapterReturn) el.style.visibility = '';
@@ -11049,11 +11067,7 @@ class NocturneWriter {
       easing: 'cubic-bezier(.23, .08, .24, 1)', fill: 'backwards', startFromCurrent: false,
     };
     const frames = [{ translate: `${dx}px ${dy}px`, opacity: from.opacity }, { translate: '0 0', opacity: 1 }];
-    if (!returning) {
-      const { animation } = this.runMotion(item, frames, options);
-      this.holdSortableSlot(item, rect, from, animation);
-      return;
-    }
+    if (!returning) return this.landSortableAtSlot(item, rect, from, options);
 
     const clone = item.cloneNode(true);
     clone.classList.add('sortable-flight-clone', 'chapter-return-clone');
@@ -11077,6 +11091,7 @@ class NocturneWriter {
       }
       clone.remove();
     });
+    return motion.finished;
   }
 
   updateFolderEmptyPlaceholders() {
@@ -11184,6 +11199,7 @@ class NocturneWriter {
 
   animateSortablePickup(item) {
     this.sortableRelease = null;
+    item.__sortableLanding?.();
     const preview = Sortable.ghost;
     if (!preview?.isConnected || this.shouldReduceSurfaceMotion()) return;
     const opacity = Number(getComputedStyle(preview).opacity);
@@ -11198,8 +11214,12 @@ class NocturneWriter {
   captureSortableRelease(event) {
     const preview = Sortable.ghost;
     if (preview?.isConnected) {
-      const { left, top } = preview.getBoundingClientRect();
-      this.sortableRelease = { left, top, opacity: Number(getComputedStyle(preview).opacity), slotOpacity: Number(getComputedStyle(Sortable.dragged).opacity) };
+      const { left, top, width, height } = preview.getBoundingClientRect();
+      this.sortableRelease = {
+        item: Sortable.dragged, preview, left, top, width, height,
+        opacity: Number(getComputedStyle(preview).opacity),
+        slotOpacity: Number(getComputedStyle(Sortable.dragged).opacity),
+      };
     }
     if (this.chapterDrag && event.type.endsWith('cancel')) this.chapterDrag.cancelled = true;
   }
@@ -11209,35 +11229,52 @@ class NocturneWriter {
     this.sortableRelease = null;
     item.__nocturneMotions?.get('sortable-placeholder')?.animation.cancel();
     Sortable.ghost?.__nocturneMotions?.get('sortable-pickup')?.animation.cancel();
-    return release;
+    return release?.item === item ? release : null;
   }
 
-  holdSortableSlot(item, rect, from, landing) {
-    if (!landing || !rect.width || !rect.height) return;
-    const viewport = item.closest('.docs-list-scroll, .kb-main, .workspace-pane-body, .mobile-panel-body, .mobile-tab-content');
-    const bounds = viewport?.getBoundingClientRect();
-    if (bounds && (rect.bottom <= bounds.top || rect.top >= bounds.bottom)) return;
-    const preview = item.cloneNode(true);
-    preview.classList.add('sortable-slot-preview');
-    for (const attribute of ['id', 'data-lore-id', 'data-doc-id', 'data-kw-board', 'data-kb-divider-id']) preview.removeAttribute(attribute);
-    for (const element of preview.querySelectorAll('[id]')) element.removeAttribute('id');
+  landSortableAtSlot(item, rect, from, options) {
+    if (!item.isConnected || !rect.width || !rect.height || !from.width || !from.height || this.shouldReduceSurfaceMotion()) return Promise.resolve();
+    item.__sortableLanding?.();
+    const preview = from.preview;
+    preview.classList.remove('sortable-drag', 'sortable-fallback-drag', 'sortable-chosen', 'sortable-ghost');
+    preview.classList.add('sortable-slot-flight');
+    for (const element of [preview, ...preview.querySelectorAll('[id]')]) {
+      for (const attribute of ['id', 'data-lore-id', 'data-doc-id', 'data-kw-board', 'data-kb-divider-id']) element.removeAttribute(attribute);
+    }
     preview.inert = true;
     preview.setAttribute('aria-hidden', 'true');
+    const transform = `translate3d(${rect.left - from.left}px,${rect.top - from.top}px,0) scale(${rect.width / from.width},${rect.height / from.height})`;
     Object.assign(preview.style, {
-      left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px`,
-      opacity: Math.min(.42, from.slotOpacity), clipPath: bounds
-        ? `inset(${Math.max(0, bounds.top - rect.top)}px ${Math.max(0, rect.right - bounds.right)}px ${Math.max(0, rect.bottom - bounds.bottom)}px ${Math.max(0, bounds.left - rect.left)}px)`
-        : '',
+      left: `${from.left}px`, top: `${from.top}px`, width: `${from.width}px`, height: `${from.height}px`,
+      transform, translate: 'none', scale: 'none', opacity: '1',
     });
+    item.style.setProperty('--sortable-slot-opacity', from.slotOpacity);
+    item.classList.add('sortable-slot-held');
     document.body.append(preview);
+    const motion = this.runMotion(preview, [
+      { transform: 'translate3d(0,0,0)', opacity: from.opacity },
+      { transform, opacity: 1 },
+    ], { ...options, fill: 'both', startFromCurrent: false });
     const listeners = new AbortController();
-    const finish = () => { listeners.abort(); preview.remove(); };
-    preview.cancelLanding = () => { landing.cancel(); finish(); };
+    const finish = () => {
+      if (item.__sortableLanding !== finish) return;
+      item.__sortableLanding = null;
+      item.classList.add('sortable-slot-committing');
+      item.classList.remove('sortable-slot-held');
+      item.style.removeProperty('--sortable-slot-opacity');
+      // Paint the real item at full opacity before dropping its opaque flight layer.
+      void item.offsetWidth;
+      item.classList.remove('sortable-slot-committing');
+      listeners.abort();
+      motion.animation?.cancel();
+      preview.remove();
+    };
+    item.__sortableLanding = finish;
     document.addEventListener('scroll', event => {
-      if (event.target.contains?.(item)) preview.cancelLanding();
+      if (event.target.contains?.(item)) finish();
     }, { capture: true, signal: listeners.signal });
-    window.addEventListener('resize', preview.cancelLanding, { signal: listeners.signal });
-    landing.finished.then(finish, finish);
+    window.addEventListener('resize', finish, { signal: listeners.signal });
+    return motion.finished.then(finish);
   }
 
   cancelChapterDrag() {
@@ -11292,11 +11329,12 @@ class NocturneWriter {
         const targets = [...(scroll?.querySelectorAll(CHAPTER_LAYOUT_ROWS) || [])].filter(item => item !== drag.item);
         this.animateLayoutTransition(scroll, () => this.updateFolderEmptyPlaceholders(), { targets, duration: .33 });
       }
-      this.animateChapterLanding(drag.item, release);
+      const landing = this.animateChapterLanding(drag.item, release);
       if (saving) {
-        try { await saving; if (drag.mobile) this.renderDocs(); }
+        try { await saving; if (drag.mobile) { await landing; this.renderDocs(); } }
         catch (error) { this.toast(msg`Не удалось сохранить порядок глав: ${error.message}`); }
       }
+      if (drag.refresh) await landing;
     }
     if (drag.refresh) this.renderDocs();
   }
@@ -19217,9 +19255,10 @@ class NocturneWriter {
       },
       onEnd: async (event) => {
         const release = this.takeSortableRelease(event.item);
-        clearDropPreview?.();
+        const dividerPreview = clearDropPreview;
         clearDropPreview = null;
         if (!isDivider(event.item) && zoneType !== 'workspaces' && this.knowledgeWorkspace.finishExternal(event)) {
+          dividerPreview?.clear();
           document.body.classList.remove('sortable-active');
           event.from.classList.remove('is-dragging'); event.to.classList.remove('is-dragging');
           this.kbSuppressClickUntil = Date.now() + 360; this.kbDragState = null; return;
@@ -19238,6 +19277,7 @@ class NocturneWriter {
         
         // Trigger FLIP landing animation
         const landing = this.animateKbSortableDrop(event.item, release);
+        dividerPreview?.holdUntil(landing);
         const lift = event.item.__kbDividerLift;
         if (lift) landing.then(() => {
           if (event.item.__kbDividerLift !== lift) return;
@@ -19251,10 +19291,8 @@ class NocturneWriter {
         });
 
         const index = dividerGrid ? [...event.from.children].indexOf(event.item) : event.newIndex;
-        if (event.oldIndex !== index) {
-          await this.persistKbDomOrder(zoneType, event.from);
-        }
         this.kbDragState = null;
+        if (event.oldIndex !== index) await this.persistKbDomOrder(zoneType, event.from, landing);
       },
     });
     zone.__sortable = sortable;
@@ -19294,7 +19332,13 @@ class NocturneWriter {
     document.addEventListener('scroll', schedule, { passive: true, capture: true, signal });
     window.addEventListener('blur', clear, { once: true, signal });
     schedule();
-    return clear;
+    return {
+      clear,
+      holdUntil(landing) {
+        listeners.abort(); cancelAnimationFrame(frame);
+        landing.then(clear);
+      },
+    };
   }
 
   kbDividerDropAt(zone, dragged, event) {
@@ -19354,20 +19398,8 @@ class NocturneWriter {
     if (!from || this.shouldReduceSurfaceMotion()) return Promise.resolve();
     this.cancelElementAnimations(item);
     const rect = item.getBoundingClientRect();
-    const dx = from.left - rect.left;
-    const dy = from.top - rect.top;
-    if (Math.abs(dx) < 2 && Math.abs(dy) < 2 && from.opacity > .95) return Promise.resolve();
-    item.classList.add('is-flipping');
-    const animation = item.animate([
-      { translate: `${dx}px ${dy}px`, opacity: from.opacity },
-      { translate: '0 0', opacity: 1 }
-    ], { duration: KNOWLEDGE_CARD_MOTION.landing, easing: KNOWLEDGE_CARD_MOTION.easing, fill: 'backwards' });
-    item._activeNocturneAnim = animation;
-    this.holdSortableSlot(item, rect, from, animation);
-    return animation.finished.catch(() => {}).then(() => {
-      if (item._activeNocturneAnim !== animation) return;
-      item._activeNocturneAnim = null;
-      item.classList.remove('is-flipping');
+    return this.landSortableAtSlot(item, rect, from, {
+      channel: 'knowledge-card-landing', duration: KNOWLEDGE_CARD_MOTION.landing, easing: KNOWLEDGE_CARD_MOTION.easing,
     });
   }
 
@@ -19398,11 +19430,11 @@ class NocturneWriter {
     });
   }
 
-  async persistKbDomOrder(type, zone) {
+  async persistKbDomOrder(type, zone, landing) {
     if (type === 'workspaces') {
       try { await this.knowledgeWorkspace.repository.reorder([...zone.querySelectorAll('[data-kw-board]')].map(card => card.dataset.kwBoard)); }
       catch (error) { this.toast(error.message); }
-      finally { this.knowledgeWorkspace.refreshManagers(); }
+      finally { await landing; this.knowledgeWorkspace.refreshManagers(); }
       return;
     }
     const list = type === 'subtimeline' ? this.timelineEvent(zone.dataset.parentId)?.subEvents : this.state.lore[type];
@@ -19419,6 +19451,7 @@ class NocturneWriter {
     });
     list.sort((a, b) => a.order - b.order);
     const saved = await this.saveLore();
+    await landing;
     if (hasDividers && this.state.lore === world) {
       if (!saved) {
         world.dividers = before.dividers;
@@ -20683,6 +20716,7 @@ class NocturneWriter {
       ['manuscript-search', 'bx-search-alt', t('Поиск рукописи')],
       ['workspace-controls', 'bx-mouse', t('Управление рабочей областью')],
       ['visual', 'bx-palette', t('Визуал и UI')],
+      ['background', 'bx-moon', t('Фон')],
       ['editor', 'bx-text', t('Микро-типографика')],
       ['dictionary', 'bx-book-content', t('Словарь ошибок')],
       ['review', 'bx-edit-alt', t('Редактура')],
@@ -20749,7 +20783,7 @@ class NocturneWriter {
     this.state.activeSettingsTab = tab;
     this.closeAllFloatingMenus();
     if (this.isMobileLayout()) {
-      const settingsTab = ['history', 'manuscript-search', 'workspace-controls', 'visual', 'editor', 'dictionary', 'review', 'bookmarks', 'focus', 'macros', 'formatting', 'ai', 'data', 'export', 'misc', 'search'].includes(tab) ? tab : null;
+      const settingsTab = ['history', 'manuscript-search', 'workspace-controls', 'visual', 'background', 'editor', 'dictionary', 'review', 'bookmarks', 'focus', 'macros', 'formatting', 'ai', 'data', 'export', 'misc', 'search'].includes(tab) ? tab : null;
       this.openMobilePanel('settings', 'more', { settingsTab });
       return;
     }
@@ -20855,16 +20889,32 @@ class NocturneWriter {
     };
   }
 
+  backgroundSettings() {
+    return [
+      { key: 'nightSkyEnabled', type: 'toggle', label: t('Задний фон'), note: t('Ночное небо над городом.') },
+      { key: 'nightSkyParallax', type: 'toggle', label: t('Эффект параллакса'), note: t('Слои откликаются на движение мыши и слегка движутся в простое.') },
+      { key: 'nightSkyStars', type: 'toggle', label: t('Свечение звёзд'), note: t('Мягкое мерцание и редкие метеоры. Увидишь падающую звезду - загадай желание') },
+      { key: 'nightSkyBlur', type: 'toggle', label: t('Размытие фона'), note: t('Доступно, когда включена прозрачность окна / Blur.') },
+      { key: 'nightSkyParallaxStrength', type: 'range', label: t('Сила параллакса'), min: 0, max: 100, step: 1, suffix: '%' },
+      { key: 'nightSkyBlurStrength', type: 'range', label: t('Сила размытия'), min: 1, max: 24, step: 1, suffix: ' px' },
+      { key: 'nightSkyOpacity', type: 'range', label: t('Прозрачность фона'), min: 0, max: 100, step: 1, suffix: '%' },
+    ].map(item => ({ tab: 'background', ...item }));
+  }
+
   settingsContent(tab) {
     if (['history', 'manuscript-search', 'workspace-controls'].includes(tab)) return `<div class="tab-content active workflow-settings">${workflowSettingsContent(this, tab)}${tab === 'workspace-controls' ? `<button class="pill-btn" data-action="reset-workspace-controls">${t('Вернуть стандартные значения')}</button>` : ''}</div>`;
     const s = this.state.settings;
     const refreshRate = this.supportsRefreshRateMatching ? this.refreshRateSetting() : null;
     const writingAnimation = this.writingAnimationSetting();
     const row = (label, note, control, detail = '') => `<div class="setting-row ${/class="toggle /.test(control) ? 'setting-row-switch' : ''}"><div class="setting-info"><span>${label}${note ? `<i class="bx bx-info-circle info-icon" tabindex="0" data-tip="${escapeHtml(note)}"></i>` : ''}</span>${note ? `<small>${note}${detail}</small>` : ''}</div><div class="setting-control">${control}</div></div>`;
-    const toggle = (key, label = '') => `<button type="button" class="toggle ${s[key] ? 'on' : ''}" data-setting="${key}" data-kind="toggle" role="switch" aria-checked="${!!s[key]}"${label ? ` aria-label="${escapeHtml(label)}"` : ''}></button>`;
+    const toggle = (key, label = '') => `<button type="button" class="toggle ${s[key] ? 'on' : ''}" data-setting="${key}" data-kind="toggle" role="switch" aria-checked="${!!s[key]}"${label ? ` aria-label="${escapeHtml(label)}"` : ''}${key === 'nightSkyBlur' && !s.windowMaterial ? ' disabled' : ''}></button>`;
     const range = (key, min, max, step = 1, suffix = '') => `<div class="range-field" data-range-field><input class="range-control" type="range" min="${min}" max="${max}" step="${step}" value="${s[key]}" data-setting="${key}" data-suffix="${escapeHtml(suffix)}"><input class="range-value-input" type="text" inputmode="${step < 1 ? 'decimal' : 'numeric'}" value="${s[key]}${suffix}" data-setting-input="${key}" data-suffix="${escapeHtml(suffix)}" data-min="${min}" data-max="${max}" data-step="${step}"></div>`;
     const select = (key, options) => this.renderSettingsSelect(key, options);
     const input = (key, type = 'text') => `<input class="form-control" type="${type}" value="${escapeHtml(s[key] || '')}" data-setting="${key}">`;
+    if (tab === 'background') return `<div class="tab-content active night-sky-settings">${this.backgroundSettings().map(item =>
+      row(item.label, item.note, item.type === 'toggle'
+        ? toggle(item.key, item.label)
+        : range(item.key, item.min, item.max, item.step, item.suffix))).join('')}</div>`;
     const content = {
       visual: `
         <div class="tab-content active">
@@ -21079,6 +21129,7 @@ class NocturneWriter {
     return [
       { tab: 'misc', label: t('Знакомство с Луной'), note: t('Путеводитель по основным и скрытым инструментам: от закладок и истории до сборки книги.'), key: 'lunaTutorial', type: 'action', action: 'start-tutorial' },
       ...workflowSettings,
+      ...this.backgroundSettings(),
       { tab: 'visual', label: t('Язык интерфейса'), note: t('Язык меню и уведомлений. Язык рукописи и проверки текста не меняется.'), key: 'interfaceLanguage', type: 'select', options: LANGUAGE_OPTIONS },
       { tab: 'visual', label: t('Тема оформления'), note: t('Задаёт фон, поверхности, основной текст и полосы прокрутки. Nocturne Adaptive подстраивает палитру под акцент.'), key: 'theme', type: 'select', options: [['nocturne', 'Nocturne Dark'], ['adaptive', 'Nocturne Adaptive'], ['blazing', 'Blazing Black'], ['midnight', 'Deep Midnight'], ['paper', 'Paper Light'], ['matrix', 'Cyberpunk Matrix'], ['lavender', 'Lavender Bloom'], ['crimson', 'Crimson Flame']] },
       { tab: 'visual', label: t('Кастомный акцентный цвет'), note: t('Задаёт цвет активных элементов, каретки, выделения и свечения.'), key: 'accent', type: 'accent' },
@@ -21174,6 +21225,7 @@ class NocturneWriter {
         { id: 'manuscript-search', label: t('Поиск по рукописи'), note: t('Фраза и слова, е и ё, формы имён, результаты и фильтры.') },
         { id: 'bookmarks', label: t('Закладки'), note: t('Позиция, абзац, фрагмент, подтверждение удаления, копирование, снапшоты, навигация и вид метки.') },
         { id: 'visual', label: t('Внешний вид и Оформление'), note: t('Цветовая тема, акцентный цвет темы, стиль каретки, компактность, typewriter.') },
+        { id: 'background', label: t('Фон'), note: t('Ночное небо, параллакс и звёзды') },
         { id: 'editor', label: t('Настройки рукописи и Шрифты'), note: t('Размер, отступы, шрифты рукописи, умная пунктуация, строгость проверки.') },
         { id: 'focus', label: t('Концентрация и Фокус'), note: t('Режим дзен, фокус на абзаце, пагинация MS Word, анимация.') },
         { id: 'dictionary', label: t('Словарь автозамены'), note: t('Настройка автоматического исправления опечаток и правил spellcheck.') },
@@ -21208,7 +21260,7 @@ class NocturneWriter {
       } else {
         const s = this.state.settings;
         const row = (label, note, control, detail = '') => `<div class="setting-row"><div class="setting-info"><span>${label}${note ? `<i class="bx bx-info-circle info-icon" tabindex="0" data-tip="${escapeHtml(note)}"></i>` : ''}</span>${note ? `<small>${note}${detail}</small>` : ''}</div><div class="setting-control">${control}</div></div>`;
-        const toggle = (key, label) => `<button type="button" class="toggle ${s[key] ? 'on' : ''}" data-setting="${key}" data-kind="toggle" role="switch" aria-checked="${!!s[key]}" aria-label="${escapeHtml(label)}"></button>`;
+        const toggle = (key, label) => `<button type="button" class="toggle ${s[key] ? 'on' : ''}" data-setting="${key}" data-kind="toggle" role="switch" aria-checked="${!!s[key]}" aria-label="${escapeHtml(label)}"${key === 'nightSkyBlur' && !s.windowMaterial ? ' disabled' : ''}></button>`;
         const range = (key, min, max, step = 1, suffix = '') => `<div class="range-field" data-range-field><input class="range-control" type="range" min="${min}" max="${max}" step="${step}" value="${s[key]}" data-setting="${key}" data-suffix="${escapeHtml(suffix)}"><input class="range-value-input" type="text" inputmode="${step < 1 ? 'decimal' : 'numeric'}" value="${s[key]}${suffix}" data-setting-input="${key}" data-suffix="${escapeHtml(suffix)}" data-min="${min}" data-max="${max}" data-step="${step}"></div>`;
         const select = (key, options) => this.renderSettingsSelect(key, options);
         const input = (key, type = 'text') => `<input class="form-control" type="${type}" value="${escapeHtml(s[key] || '')}" data-setting="${key}">`;
@@ -22334,6 +22386,16 @@ class NocturneWriter {
     document.body.classList.toggle('theme-crimson', s.theme === 'crimson');
     document.body.classList.toggle('theme-adaptive', s.theme === 'adaptive');
     document.body.classList.toggle('theme-blazing', s.theme === 'blazing');
+    if (this.nightSky?.shell !== shell) {
+      this.nightSky?.destroy();
+      this.nightSky = new NightSky(shell);
+    }
+    this.nightSky.apply(s, rgb, this.isMobileLayout() && s.reduceMobileAnimations);
+    for (const control of document.querySelectorAll('[data-setting="nightSkyBlur"]')) {
+      control.disabled = !s.windowMaterial;
+      control.classList.toggle('on', s.nightSkyBlur);
+      control.setAttribute('aria-checked', String(s.nightSkyBlur));
+    }
     if (this.nativeBarsTheme !== s.theme) { this.nativeBarsTheme = s.theme; this.applyAndroidSystemBars(); }
     document.body.classList.toggle('reduce-mobile-animations', !!s.reduceMobileAnimations);
     shell.classList.toggle('compact', s.compactPanels);
