@@ -68,6 +68,16 @@ import Sortable from './vendor/sortablejs/sortable.complete.esm.js';
 import { fastdom } from './vendor/fastdom/fastdom.js';
 import { gsap, Flip } from './vendor/gsap/gsap-flip.bundle.js';
 
+class SortableReleaseCapture {
+  static pluginName = 'nocturneRelease';
+  static initializeByDefault = false;
+
+  drop({ originalEvent, dragStarted }) {
+    if (dragStarted && originalEvent) this.options.nocturneRelease(originalEvent);
+  }
+}
+Sortable.mount(SortableReleaseCapture);
+
 if (typeof window !== 'undefined') {
   if (!window.Sortable) window.Sortable = Sortable;
   if (!window.gsap) window.gsap = gsap;
@@ -4201,9 +4211,6 @@ class NocturneWriter {
     document.addEventListener('mouseout', (event) => this.handleFloatingNoteMenuMouseOut(event));
     document.addEventListener('pointermove', (event) => this.handleDocPaneDragMove(event), true);
     document.addEventListener('pointerup', (event) => this.handleDocPaneDragEnd(event), true);
-    for (const type of ['pointerup', 'pointercancel', 'mouseup', 'touchend', 'touchcancel']) {
-      document.addEventListener(type, (event) => this.captureSortableRelease(event), true);
-    }
     document.addEventListener('mouseover', (event) => this.handleSettingsTooltipEnter(event));
     document.addEventListener('mouseout', (event) => this.handleSettingsTooltipLeave(event));
     document.addEventListener('focusin', (event) => this.handleSettingsTooltipEnter(event));
@@ -11058,16 +11065,16 @@ class NocturneWriter {
 
   animateChapterLanding(item, from, { returning = false } = {}) {
     if (!from || !item.isConnected || this.shouldReduceSurfaceMotion()) return;
-    const rect = item.getBoundingClientRect();
+    const rect = returning ? item.getBoundingClientRect() : from.slot.rect;
     const dx = from.left - rect.left, dy = from.top - rect.top;
     const distance = Math.hypot(dx, dy);
-    if (!rect.width || !rect.height || distance < 2) return;
+    if (!rect.width || !rect.height || (returning && distance < 2)) return;
     const options = {
       channel: 'chapter-landing', duration: 245 + Math.min(150, distance * .24),
       easing: 'cubic-bezier(.23, .08, .24, 1)', fill: 'backwards', startFromCurrent: false,
     };
     const frames = [{ translate: `${dx}px ${dy}px`, opacity: from.opacity }, { translate: '0 0', opacity: 1 }];
-    if (!returning) return this.landSortableAtSlot(item, rect, from, options);
+    if (!returning) return this.landSortableAtSlot(item, from, options);
 
     const clone = item.cloneNode(true);
     clone.classList.add('sortable-flight-clone', 'chapter-return-clone');
@@ -11124,6 +11131,7 @@ class NocturneWriter {
         delay: 320, delayOnTouchOnly: true, touchStartThreshold: 8, fallbackTolerance: 6,
         easing: 'cubic-bezier(.23, .08, .28, 1)', emptyInsertThreshold: 9,
         forceFallback: true, fallbackOnBody: true, ghostClass: 'sortable-ghost', fallbackClass: 'sortable-drag',
+        nocturneRelease: event => this.captureSortableRelease(event),
         onStart: event => this.beginChapterDrag(event, true),
         onEnd: event => void this.finishChapterDrag(event),
       });
@@ -11150,13 +11158,14 @@ class NocturneWriter {
         e.stopPropagation();
       }, { capture: true });
 
-      const sortable = new window.Sortable(zone, {
+      const sortable = new Sortable(zone, {
         group: 'docs',
         easing: 'cubic-bezier(.23, .08, .28, 1)',
         forceFallback: true,
         fallbackOnBody: true,
         fallbackClass: 'sortable-drag',
         ghostClass: 'sortable-ghost',
+        nocturneRelease: event => this.captureSortableRelease(event),
         draggable: '.doc-item',
         filter: '.doc-folder-empty, .empty-card, .mobile-empty-card, .workspace-empty, .workspace-single-empty, .doc-menu-btn, .doc-context-menu, button',
         preventOnFilter: false,
@@ -11213,15 +11222,23 @@ class NocturneWriter {
 
   captureSortableRelease(event) {
     const preview = Sortable.ghost;
-    if (preview?.isConnected) {
+    const item = Sortable.dragged;
+    if (preview?.isConnected && item?.isConnected) {
       const { left, top, width, height } = preview.getBoundingClientRect();
+      const floating = getComputedStyle(preview);
+      const slot = getComputedStyle(item);
+      const { backgroundColor, borderColor, boxShadow } = floating;
       this.sortableRelease = {
-        item: Sortable.dragged, preview, left, top, width, height,
-        opacity: Number(getComputedStyle(preview).opacity),
-        slotOpacity: Number(getComputedStyle(Sortable.dragged).opacity),
+        item, left, top, width, height, opacity: Number(floating.opacity),
+        appearance: { backgroundColor, borderColor, boxShadow },
+        slot: {
+          parent: item.parentElement, rect: item.getBoundingClientRect(), width: item.offsetWidth, height: item.offsetHeight,
+          opacity: Number(slot.opacity), color: slot.color, font: slot.font,
+          backgroundColor: slot.backgroundColor, borderColor: slot.borderColor, boxShadow: slot.boxShadow,
+        },
       };
     }
-    if (this.chapterDrag && event.type.endsWith('cancel')) this.chapterDrag.cancelled = true;
+    if (this.chapterDrag && event.type?.endsWith('cancel')) this.chapterDrag.cancelled = true;
   }
 
   takeSortableRelease(item) {
@@ -11232,54 +11249,75 @@ class NocturneWriter {
     return release?.item === item ? release : null;
   }
 
-  landSortableAtSlot(item, rect, from, options) {
-    if (!item.isConnected || !rect.width || !rect.height || !from.width || !from.height || this.shouldReduceSurfaceMotion()) return Promise.resolve();
+  landSortableAtSlot(item, from, options) {
+    if (!item.isConnected || !from.width || !from.height || this.shouldReduceSurfaceMotion()) return Promise.resolve();
     item.__sortableLanding?.();
-    const preview = from.preview;
-    preview.classList.remove('sortable-drag', 'sortable-fallback-drag', 'sortable-chosen', 'sortable-ghost');
-    preview.classList.add('sortable-slot-flight');
-    for (const element of [preview, ...preview.querySelectorAll('[id]')]) {
-      for (const attribute of ['id', 'data-lore-id', 'data-doc-id', 'data-kw-board', 'data-kb-divider-id']) element.removeAttribute(attribute);
+    item.classList.add('sortable-card-landing');
+    const rect = item.getBoundingClientRect();
+    if (!rect.width || !rect.height) {
+      item.classList.remove('sortable-card-landing');
+      return Promise.resolve();
+    }
+    const style = getComputedStyle(item);
+    const { backgroundColor, borderColor, boxShadow } = style;
+    const zone = item.parentElement;
+    const viewport = item.closest('.docs-list-scroll, .kb-main, .workspace-pane-body, .mobile-panel-body, .mobile-tab-content');
+    const slot = from.slot;
+    const sameZone = slot.parent === zone;
+    const bounds = sameZone ? slot.rect : rect;
+    const width = (sameZone && slot.width) || rect.width, height = (sameZone && slot.height) || rect.height;
+    const origin = zone.getBoundingClientRect();
+    const preview = item.cloneNode(true);
+    preview.classList.remove('sortable-drag', 'sortable-fallback-drag', 'sortable-chosen', 'sortable-ghost', 'sortable-card-landing');
+    preview.classList.add('sortable-destination-preview');
+    const identities = ['id', 'data-lore-id', 'data-doc-id', 'data-kw-board', 'data-kb-divider-id'];
+    for (const element of [preview, ...preview.querySelectorAll(identities.map(name => `[${name}]`).join(', '))]) {
+      for (const attribute of identities) element.removeAttribute(attribute);
     }
     preview.inert = true;
     preview.setAttribute('aria-hidden', 'true');
-    const transform = `translate3d(${rect.left - from.left}px,${rect.top - from.top}px,0) scale(${rect.width / from.width},${rect.height / from.height})`;
     Object.assign(preview.style, {
-      left: `${from.left}px`, top: `${from.top}px`, width: `${from.width}px`, height: `${from.height}px`,
-      transform, translate: 'none', scale: 'none', opacity: '1',
+      width: `${width}px`, height: `${height}px`, scale: `${bounds.width / width} ${bounds.height / height}`,
+      opacity: slot.opacity, color: slot.color, font: slot.font,
+      backgroundColor: slot.backgroundColor, borderColor: slot.borderColor, boxShadow: slot.boxShadow,
     });
-    item.style.setProperty('--sortable-slot-opacity', from.slotOpacity);
-    item.classList.add('sortable-slot-held');
+    const positionPreview = () => {
+      const current = zone.getBoundingClientRect();
+      const left = bounds.left + current.left - origin.left;
+      const top = bounds.top + current.top - origin.top;
+      preview.style.left = `${left}px`;
+      preview.style.top = `${top}px`;
+      if (viewport) {
+        const clip = viewport.getBoundingClientRect();
+        preview.style.clipPath = `inset(${Math.max(0, clip.top - top)}px ${Math.max(0, left + bounds.width - clip.right)}px ${Math.max(0, top + bounds.height - clip.bottom)}px ${Math.max(0, clip.left - left)}px)`;
+      }
+    };
+    positionPreview();
     document.body.append(preview);
-    const motion = this.runMotion(preview, [
-      { transform: 'translate3d(0,0,0)', opacity: from.opacity },
-      { transform, opacity: 1 },
+    const motion = this.runMotion(item, [
+      { translate: `${from.left - rect.left}px ${from.top - rect.top}px`, scale: `${from.width / rect.width} ${from.height / rect.height}`, opacity: from.opacity, ...from.appearance },
+      { translate: '0 0', scale: '1', opacity: 1, backgroundColor, borderColor, boxShadow },
     ], { ...options, fill: 'both', startFromCurrent: false });
     const listeners = new AbortController();
     const finish = () => {
       if (item.__sortableLanding !== finish) return;
       item.__sortableLanding = null;
-      item.classList.add('sortable-slot-committing');
-      item.classList.remove('sortable-slot-held');
-      item.style.removeProperty('--sortable-slot-opacity');
-      // Paint the real item at full opacity before dropping its opaque flight layer.
-      void item.offsetWidth;
-      item.classList.remove('sortable-slot-committing');
+      item.classList.remove('sortable-card-landing');
       listeners.abort();
       motion.animation?.cancel();
       preview.remove();
     };
     item.__sortableLanding = finish;
     document.addEventListener('scroll', event => {
-      if (event.target.contains?.(item)) finish();
+      if (event.target.contains?.(item)) positionPreview();
     }, { capture: true, signal: listeners.signal });
-    window.addEventListener('resize', finish, { signal: listeners.signal });
+    window.addEventListener('resize', positionPreview, { signal: listeners.signal });
     return motion.finished.then(finish);
   }
 
   cancelChapterDrag() {
     if (!this.chapterDrag || !Sortable.active) return false;
-    this.captureSortableRelease(new Event('pointercancel'));
+    this.chapterDrag.cancelled = true;
     Sortable.active.handleEvent(new Event('drop'));
     return true;
   }
@@ -11324,12 +11362,14 @@ class NocturneWriter {
       if (!cancelled && !drag.mobile && changed) this.toast(t('Перетаскивание вне списка отменено.'));
     } else {
       const saving = changed && this.persistDocsDomOrder([event.from, event.to]);
-      if (!drag.mobile && event.from !== event.to) {
-        const scroll = drag.from.closest('.docs-list-scroll');
-        const targets = [...(scroll?.querySelectorAll(CHAPTER_LAYOUT_ROWS) || [])].filter(item => item !== drag.item);
-        this.animateLayoutTransition(scroll, () => this.updateFolderEmptyPlaceholders(), { targets, duration: .33 });
-      }
       const landing = this.animateChapterLanding(drag.item, release);
+      if (!drag.mobile && event.from !== event.to) {
+        Promise.resolve(landing).then(() => {
+          if (this.chapterDrag) { this.chapterDrag.refresh = true; return; }
+          const scroll = drag.from.closest('.docs-list-scroll');
+          this.animateLayoutTransition(scroll, () => this.updateFolderEmptyPlaceholders(), { duration: .33 });
+        });
+      }
       if (saving) {
         try { await saving; if (drag.mobile) { await landing; this.renderDocs(); } }
         catch (error) { this.toast(msg`Не удалось сохранить порядок глав: ${error.message}`); }
@@ -19193,8 +19233,8 @@ class NocturneWriter {
     const mobile = this.isMobileLayout?.();
     const dividerGrid = !!zone.dataset.kbDividerView;
     const isDivider = element => !!element?.hasAttribute('data-kb-divider-id');
-    let clearDropPreview;
-    const sortable = new window.Sortable(zone, {
+    let dividerPlacement;
+    const sortable = new Sortable(zone, {
       animation: mobile ? KNOWLEDGE_CARD_MOTION.touchShuffle : KNOWLEDGE_CARD_MOTION.shuffle,
       easing: KNOWLEDGE_CARD_MOTION.easing,
       forceFallback: true,
@@ -19203,6 +19243,10 @@ class NocturneWriter {
       ghostClass: 'sortable-ghost',
       chosenClass: 'sortable-chosen',
       dragClass: 'sortable-drag',
+      nocturneRelease: event => {
+        dividerPlacement?.place(event);
+        this.captureSortableRelease(event);
+      },
       removeCloneOnHide: true,
       delayOnTouchOnly: true,
       delay: mobile ? 190 : 0,
@@ -19214,10 +19258,10 @@ class NocturneWriter {
       draggable: '.char-card, .loc-card, .timeline-item, .note-card:not(.note-card-completed)' + (dividerGrid ? ', .kb-text-divider, .mobile-lore-card:not(.note-card-completed)' : ''),
       filter: '.empty-card, .mobile-empty-card, .doc-folder-empty, .workspace-empty, .workspace-single-empty, button, input, textarea, select, a, [data-action], .lore-card-actions, .mobile-lore-actions, .note-card-completed',
       preventOnFilter: false,
-      onMove: (evt) => {
+      onMove: (evt, originalEvent) => {
         if (evt.related?.classList.contains('note-card-completed')) return false;
-        // Keep the full-width row in place until release so it stays under the pointer.
-        if (dividerGrid && (isDivider(evt.dragged) || isDivider(evt.related))) return false;
+        // Full-width divider rows use the whole grid row as the insertion target.
+        if (dividerGrid && (isDivider(evt.dragged) || isDivider(evt.related) || dividerPlacement?.holds(originalEvent))) return false;
       },
       onStart: (event) => {
         document.body.classList.add('sortable-active');
@@ -19250,15 +19294,15 @@ class NocturneWriter {
         };
         if (!divider && zoneType !== 'workspaces') this.knowledgeWorkspace.beginExternal({ type: zoneType, id: event.item.dataset.loreId, worldId: this.state.activeLoreId || 'world', ...(zoneType === 'subtimeline' ? { parentId: zone.dataset.parentId } : {}) }, event);
         event.from.classList.add('is-dragging');
-        if (dividerGrid) clearDropPreview = this.previewKbDividerDrop(zone, event.item, event.originalEvent);
+        if (dividerGrid) dividerPlacement = this.trackKbDividerPlacement(zone, event.item, event.originalEvent);
         this.updateTimelineConnectors(event.from);
       },
       onEnd: async (event) => {
         const release = this.takeSortableRelease(event.item);
-        const dividerPreview = clearDropPreview;
-        clearDropPreview = null;
+        dividerPlacement?.stop();
+        dividerPlacement = null;
+        const index = dividerGrid ? [...event.from.children].indexOf(event.item) : event.newIndex;
         if (!isDivider(event.item) && zoneType !== 'workspaces' && this.knowledgeWorkspace.finishExternal(event)) {
-          dividerPreview?.clear();
           document.body.classList.remove('sortable-active');
           event.from.classList.remove('is-dragging'); event.to.classList.remove('is-dragging');
           this.kbSuppressClickUntil = Date.now() + 360; this.kbDragState = null; return;
@@ -19269,15 +19313,12 @@ class NocturneWriter {
         document.body.classList.remove('sortable-active');
         event.from.classList.remove('is-dragging');
         event.to.classList.remove('is-dragging');
-        if (dividerGrid) this.placeKbDividerDrop(zone, event.item, event.originalEvent);
         this.updateTimelineConnectors(event.from);
         this.updateTimelineConnectors(event.to);
         this.kbSuppressClickUntil = Date.now() + 260;
         if (dividerGrid || zoneType === 'workspaces') this.knowledgeWorkspace.consumeDragClick();
         
-        // Trigger FLIP landing animation
         const landing = this.animateKbSortableDrop(event.item, release);
-        dividerPreview?.holdUntil(landing);
         const lift = event.item.__kbDividerLift;
         if (lift) landing.then(() => {
           if (event.item.__kbDividerLift !== lift) return;
@@ -19290,7 +19331,6 @@ class NocturneWriter {
           else event.to.classList.remove('timeline-connecting');
         });
 
-        const index = dividerGrid ? [...event.from.children].indexOf(event.item) : event.newIndex;
         this.kbDragState = null;
         if (event.oldIndex !== index) await this.persistKbDomOrder(zoneType, event.from, landing);
       },
@@ -19299,44 +19339,73 @@ class NocturneWriter {
     this.kbSortables.push(sortable);
   }
 
-  previewKbDividerDrop(zone, dragged, event) {
-    const marker = document.createElement('div');
-    marker.className = 'kb-divider-insertion';
-    marker.setAttribute('aria-hidden', 'true');
-    marker.hidden = true;
-    document.body.append(marker);
+  trackKbDividerPlacement(zone, dragged, event) {
     const listeners = new AbortController();
     const { signal } = listeners;
-    const scrollArea = zone.closest('.kb-main, .workspace-pane-body, .mobile-panel-body');
+    const divider = dragged.hasAttribute('data-kb-divider-id');
+    const originalNext = dragged.nextElementSibling;
     let point = event?.touches?.[0] || event;
     let frame = 0;
+    let lastPoint;
+    let dividerBand;
+    const holds = event => {
+      const pointer = event?.changedTouches?.[0] || event?.touches?.[0] || event;
+      const rect = dividerBand?.rect;
+      return rect && pointer && pointer.clientX >= rect.left && pointer.clientX <= rect.right
+        && pointer.clientY >= rect.top && pointer.clientY <= rect.bottom;
+    };
+    const relocate = before => {
+      if (before === dragged || before === dragged.nextElementSibling) return;
+      this.animateLayoutTransition(zone, () => zone.insertBefore(dragged, before), {
+        targets: [...zone.children].filter(item => item !== dragged),
+        duration: KNOWLEDGE_CARD_MOTION.shuffle / 1000,
+      });
+    };
+    const placeAtDivider = () => {
+      const { rect, target } = dividerBand;
+      relocate(point.clientY >= rect.top + rect.height / 2 ? target.nextElementSibling : target);
+    };
+    const unchanged = () => point?.clientX === lastPoint?.clientX && point?.clientY === lastPoint?.clientY;
     const update = () => {
       frame = 0;
+      if (!point || unchanged()) return;
+      lastPoint = point;
+      if (holds(point)) {
+        placeAtDivider();
+        return;
+      }
+      dividerBand = null;
       const drop = this.kbDividerDropAt(zone, dragged, point);
-      if (!drop) { marker.hidden = true; return; }
-      const bounds = zone.getBoundingClientRect();
-      const clip = scrollArea?.getBoundingClientRect();
-      const edge = drop.anchor.getBoundingClientRect();
-      const offset = Math.min(8, (parseFloat(getComputedStyle(zone).rowGap) || 0) / 2);
-      const y = drop.after ? edge.bottom + offset : edge.top - offset;
-      marker.style.left = `${bounds.left}px`;
-      marker.style.top = `${y}px`;
-      marker.style.width = `${bounds.width}px`;
-      marker.hidden = !!clip && (y < clip.top || y > clip.bottom);
+      if (!drop) return;
+      dividerBand = drop.band;
+      relocate(drop.before);
     };
     const schedule = () => { if (!frame) frame = requestAnimationFrame(update); };
     const move = event => { point = event.touches?.[0] || event; schedule(); };
-    const clear = () => { listeners.abort(); cancelAnimationFrame(frame); marker.remove(); };
+    const stop = () => { listeners.abort(); cancelAnimationFrame(frame); };
     document.addEventListener('mousemove', move, { passive: true, capture: true, signal });
     document.addEventListener('touchmove', move, { passive: true, capture: true, signal });
-    document.addEventListener('scroll', schedule, { passive: true, capture: true, signal });
-    window.addEventListener('blur', clear, { once: true, signal });
-    schedule();
+    document.addEventListener('scroll', event => {
+      if (!event.target.contains?.(zone)) return;
+      dividerBand = lastPoint = null;
+      schedule();
+    }, { passive: true, capture: true, signal });
+    window.addEventListener('blur', stop, { once: true, signal });
     return {
-      clear,
-      holdUntil(landing) {
-        listeners.abort(); cancelAnimationFrame(frame);
-        landing.then(clear);
+      stop,
+      holds,
+      place: release => {
+        cancelAnimationFrame(frame);
+        point = release.changedTouches?.[0] || release;
+        const cancelled = release.type?.endsWith('cancel');
+        if (!cancelled && holds(point)) {
+          placeAtDivider();
+          return;
+        }
+        const drop = this.kbDividerDropAt(zone, dragged, point);
+        if (cancelled || (divider && !drop)) {
+          relocate(originalNext?.parentElement === zone ? originalNext : null);
+        } else if (!unchanged() && drop) relocate(drop.before);
       },
     };
   }
@@ -19353,7 +19422,9 @@ class NocturneWriter {
     const withinRowWidth = clientX >= bounds.left && clientX <= bounds.right;
     const scrollArea = zone.closest('.kb-main, .workspace-pane-body, .mobile-panel-body');
     const onGrid = zone.contains(hit) || hit && (hit === zone.parentElement || hit === scrollArea) && clientY >= bounds.top - 28;
-    if (draggedDivider && withinRowWidth && onGrid && target !== dragged) {
+    if (draggedDivider) {
+      if (!withinRowWidth || !onGrid) return;
+      if (target === dragged) return { before: dragged };
       target = null;
       let distance = Infinity;
       for (const row of zone.querySelectorAll(`:scope > ${rowSelector}:not(.hidden, .note-card-completed)`)) {
@@ -19365,7 +19436,7 @@ class NocturneWriter {
         distance = gap;
       }
     }
-    if (target?.parentElement !== zone || target === dragged || target.classList.contains('note-card-completed')) return;
+    if (target?.parentElement !== zone || target === dragged || target.classList.contains('note-card-completed')) return draggedDivider ? { before: dragged } : undefined;
     const targetDivider = target.hasAttribute('data-kb-divider-id');
     if (!draggedDivider && !targetDivider) return;
     const rect = target.getBoundingClientRect();
@@ -19380,25 +19451,13 @@ class NocturneWriter {
         anchor = item;
       }
     }
-    const before = after ? anchor.nextElementSibling : anchor;
-    if (before === dragged || before === dragged.nextElementSibling) return;
-    return { anchor, after, before };
-  }
-
-  placeKbDividerDrop(zone, dragged, event) {
-    const drop = this.kbDividerDropAt(zone, dragged, event);
-    if (!drop) return;
-    this.animateLayoutTransition(zone, () => zone.insertBefore(dragged, drop.before), {
-      targets: [...zone.children].filter(item => item !== dragged),
-      duration: KNOWLEDGE_CARD_MOTION.landing / 1000,
-    });
+    return { before: after ? anchor.nextElementSibling : anchor, band: targetDivider && !draggedDivider ? { rect, target } : null };
   }
 
   animateKbSortableDrop(item, from) {
     if (!from || this.shouldReduceSurfaceMotion()) return Promise.resolve();
     this.cancelElementAnimations(item);
-    const rect = item.getBoundingClientRect();
-    return this.landSortableAtSlot(item, rect, from, {
+    return this.landSortableAtSlot(item, from, {
       channel: 'knowledge-card-landing', duration: KNOWLEDGE_CARD_MOTION.landing, easing: KNOWLEDGE_CARD_MOTION.easing,
     });
   }

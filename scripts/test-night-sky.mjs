@@ -55,6 +55,21 @@ try {
   const textures = await page.evaluate(() => window.nocturneApp.nightSky.plates.map(plate =>
     [plate.width, plate.height, parseFloat(plate.style.width), parseFloat(plate.style.height)]));
   assert.ok(textures.every(([width, height, cssWidth, cssHeight]) => width >= cssWidth && height >= cssHeight), JSON.stringify(textures));
+  const skyDetail = await page.evaluate(() => {
+    const sky = window.nocturneApp.nightSky, plate = sky.plates[0], context = plate.getContext('2d');
+    const upperSky = [.15, .23, .32, .4].map(y => {
+      const data = context.getImageData(0, Math.floor(y * plate.height), plate.width, 1).data;
+      const light = Array.from({ length: plate.width }, (_, x) => data[x * 4 + 2]);
+      return Math.max(...light) - Math.min(...light);
+    });
+    const moon = sky.moon.getBoundingClientRect(), shell = sky.shell.getBoundingClientRect();
+    const toolbar = sky.shell.querySelector('.toolbar').getBoundingClientRect();
+    return { upperSky, stars: sky.stars.length, starsTop: sky.starLayer.getBoundingClientRect().top,
+      moonTop: moon.top, toolbar: toolbar.bottom, right: shell.right - moon.right, bottom: shell.bottom - moon.bottom };
+  });
+  assert.ok(skyDetail.upperSky.every(contrast => contrast <= 2), JSON.stringify(skyDetail));
+  assert.ok(skyDetail.starsTop > skyDetail.toolbar + 30, JSON.stringify(skyDetail));
+  assert.ok(skyDetail.stars >= 140 && skyDetail.moonTop >= skyDetail.toolbar + 10 && skyDetail.right >= 10 && skyDetail.bottom >= 10, JSON.stringify(skyDetail));
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.waitForFunction(() => window.nocturneApp.nightSky.parallax);
   await page.mouse.move(1100, 480);
@@ -88,7 +103,7 @@ try {
   await page.waitForFunction(() => window.nocturneApp.nightSky.meteor);
   await control('nightSkyStars').click();
   assert.equal(await page.evaluate(() => window.nocturneApp.nightSky.meteor), null);
-  results.push({ name: scenario, status: 'PASS', assetSizes, textures, shifts, pulses });
+  results.push({ name: scenario, status: 'PASS', assetSizes, textures, skyDetail, shifts, pulses });
 
   scenario = 'Settings have no horizontal bar during rapid navigation; blur follows window material';
   const scroll = await page.evaluate(async () => {

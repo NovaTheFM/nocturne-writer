@@ -142,9 +142,9 @@ try {
         const ghost = document.querySelector('body > .sortable-drag.doc-item');
         window.pickupOpacity = ghost?.__nocturneMotions?.get('sortable-pickup')?.animation.effect.getKeyframes().map(frame => Number(frame.opacity));
       };
-      app.landSortableAtSlot = (item, rect, source, options) => {
-        const finished = land(item, rect, source, options);
-        source.preview.__nocturneMotions?.get('chapter-landing')?.animation.pause();
+      app.landSortableAtSlot = (item, source, options) => {
+        const finished = land(item, source, options);
+        item.__nocturneMotions?.get('chapter-landing')?.animation.pause();
         return finished;
       };
     });
@@ -153,24 +153,33 @@ try {
     assert.ok(pickup?.[0] < pickup?.at(-1), JSON.stringify(pickup));
     await moveAfter(ids.last);
     await card(ids.first).evaluate(slot => {
-      window.chapterDrop = { slot, flight: document.querySelector('body > .sortable-drag.doc-item'), rect: slot.getBoundingClientRect().toJSON() };
+      window.chapterDrop = { slot, rect: slot.getBoundingClientRect().toJSON(), opacity: Number(getComputedStyle(slot).opacity) };
     });
     await page.mouse.up();
     await folder(ids.destination).locator(`[data-doc-id="${ids.first}"]`).waitFor();
     const landing = await card(ids.first).evaluate(async node => {
-      const { slot, flight, rect } = window.chapterDrop;
-      const animation = flight.__nocturneMotions?.get('chapter-landing')?.animation;
-      if (!animation) return null;
-      animation.pause();
-      await new Promise(resolve => setTimeout(resolve, 410));
-      const current = node.getBoundingClientRect();
-      const result = { sameSlot: node === slot, sameFlight: flight === document.querySelector('.sortable-slot-flight'),
-        slotOpacity: Number(getComputedStyle(node).opacity), distance: Math.hypot(current.left - rect.left, current.top - rect.top) };
+      const { slot, rect, opacity } = window.chapterDrop;
+      const animation = node.__nocturneMotions?.get('chapter-landing')?.animation;
+      const preview = document.querySelector('.sortable-destination-preview.doc-item');
+      if (!animation || !preview) return null;
+      const frame = () => new Promise(requestAnimationFrame);
+      const samples = [];
+      for (const offset of [.08, .36, .7, .94]) {
+        animation.currentTime = animation.effect.getTiming().duration * offset;
+        node.closest('.docs-list-scroll').dispatchEvent(new Event('scroll'));
+        await frame();
+        const pose = preview.getBoundingClientRect();
+        samples.push({ connected: preview.isConnected, opacity: Number(getComputedStyle(preview).opacity),
+          distance: Math.hypot(pose.left - rect.left, pose.top - rect.top), moving: node.getBoundingClientRect().top });
+      }
+      const result = { sameCard: node === slot && animation.effect.target === slot, opacity, samples };
       animation.finish();
       return result;
     });
-    assert.ok(landing?.sameSlot && landing.sameFlight && landing.slotOpacity > 0 && landing.slotOpacity < 1 && landing.distance < 1, JSON.stringify(landing));
-    await page.locator('.sortable-slot-flight').waitFor({ state: 'detached' });
+    assert.ok(landing?.sameCard && landing.opacity > 0 && landing.opacity < 1, JSON.stringify(landing));
+    assert.ok(landing.samples.every(sample => sample.connected && sample.distance < 1 && Math.abs(sample.opacity - landing.opacity) < .02), JSON.stringify(landing));
+    assert.ok(Math.abs(landing.samples[0].moving - landing.samples.at(-1).moving) > 4, JSON.stringify(landing));
+    await page.locator('.sortable-destination-preview').waitFor({ state: 'detached' });
     assert.equal(await card(ids.first).evaluate(node => Number(getComputedStyle(node).opacity)), 1);
     await page.waitForFunction(async ({ first, destination }) => (await window.nocturneApp.db.get('docs', first))?.folderId === destination, ids);
     await card(ids.second).locator('.doc-title').click();

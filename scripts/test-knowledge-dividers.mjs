@@ -97,26 +97,30 @@ try {
   assert.deepEqual(await divider.locator('.kb-text-divider-actions button').evaluateAll(buttons => buttons.map(button => button.dataset.action)), ['edit-kb-divider', 'delete-kb-divider']);
   const heading = divider.getByRole('heading');
   const anna = grid('characters').locator(':scope > [data-lore-id="anna"]');
-  const marker = page.locator('.kb-divider-insertion');
+  const heldDivider = grid('characters').locator('.kb-text-divider.sortable-ghost');
   await liftAndMove(heading, grid('characters'), { x: .89, y: -.03 });
-  await marker.waitFor({ state: 'visible' });
-  assert.ok((await marker.boundingBox()).y < (await anna.boundingBox()).y);
-  assert.deepEqual(await order('characters'), ['anna', 'boris', 'Север <Юг>']);
-  await page.mouse.move(100, 110);
-  await marker.waitFor({ state: 'hidden' });
-  const target = await grid('characters').boundingBox();
-  await page.mouse.move(target.x + target.width * .89, target.y - target.height * .03);
-  await marker.waitFor({ state: 'visible' });
+  await heldDivider.waitFor({ state: 'visible' });
+  await page.waitForFunction(() => document.querySelector('#kb-sec-characters.active [data-dnd-zone]')?.firstElementChild?.matches('.kb-text-divider.sortable-ghost'));
+  assert.match(await heldDivider.textContent(), /Север <Юг>/);
+  assert.ok((await heldDivider.boundingBox()).y < (await anna.boundingBox()).y);
+  assert.ok((await heldDivider.boundingBox()).height > 24);
+  assert.equal(await page.locator('.kb-divider-insertion').count(), 0);
   await page.mouse.up();
-  await marker.waitFor({ state: 'detached' });
+  await heldDivider.waitFor({ state: 'detached' });
   assert.deepEqual(await order('characters'), ['Север <Юг>', 'anna', 'boris']);
   await liftAndMove(heading, grid('characters'), { x: .89, y: 1.19 });
-  await marker.waitFor({ state: 'visible' });
+  await page.waitForFunction(() => document.querySelector('#kb-sec-characters.active [data-dnd-zone]')?.lastElementChild?.matches('.kb-text-divider.sortable-ghost'));
   const lastCard = await grid('characters').locator(':scope > [data-lore-id="boris"]').boundingBox();
-  assert.ok((await marker.boundingBox()).y > lastCard.y + lastCard.height);
+  assert.ok((await heldDivider.boundingBox()).y > lastCard.y + lastCard.height);
   await page.mouse.up();
   assert.deepEqual(await order('characters'), ['anna', 'boris', 'Север <Юг>']);
   await drag(heading, grid('characters'), { x: .89, y: -.03 });
+  await liftAndMove(heading, grid('characters'), { x: .89, y: 1.19 });
+  await page.waitForFunction(() => document.querySelector('#kb-sec-characters.active [data-dnd-zone]')?.lastElementChild?.matches('.kb-text-divider.sortable-ghost'));
+  const sidebar = await page.locator('#kb-modal .kb-sidebar').boundingBox();
+  await page.mouse.move(sidebar.x + sidebar.width / 2, sidebar.y + 40, { steps: 6 });
+  await page.mouse.up();
+  assert.deepEqual(await order('characters'), ['Север <Юг>', 'anna', 'boris']);
   await drag(anna, divider, { x: .16, y: .18 });
   assert.deepEqual(await order('characters'), ['anna', 'Север <Юг>', 'boris']);
   const edit = divider.locator('[data-action="edit-kb-divider"]');
@@ -149,25 +153,46 @@ try {
   results.push({ name: 'The full-width divider uses Nocturne controls and supports centered and right-aligned text-colored lines', status: 'PASS', width, textWidth });
 
   await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.evaluate(() => {
+    const app = window.nocturneApp, land = app.landSortableAtSlot.bind(app);
+    app.landSortableAtSlot = (item, release, options) => {
+      window.knowledgeDrop.rect = release.slot.rect.toJSON();
+      window.knowledgeDrop.floating = { x: release.left, y: release.top };
+      const result = land(item, release, options);
+      item.__nocturneMotions?.get('knowledge-card-landing')?.animation.pause();
+      return result;
+    };
+    window.restoreKnowledgeLanding = () => { app.landSortableAtSlot = land; };
+  });
   await liftAndMove(anna, divider, { x: .16, y: .82 });
-  await marker.waitFor({ state: 'visible' });
+  await page.waitForFunction(() => document.querySelector('#kb-sec-characters.active [data-dnd-zone]')?.firstElementChild?.matches('.kb-text-divider'));
   await anna.evaluate(slot => {
-    window.knowledgeDrop = { slot, marker: document.querySelector('.kb-divider-insertion'), flight: document.querySelector('.sortable-fallback-drag') };
+    window.knowledgeDrop = { slot };
   });
   await page.mouse.up();
   const handoff = await anna.evaluate(async slot => {
-    const { marker, flight } = window.knowledgeDrop;
-    const animation = flight.__nocturneMotions?.get('knowledge-card-landing')?.animation;
-    if (!animation) return null;
-    animation.pause();
-    await new Promise(resolve => setTimeout(resolve, 390));
-    const result = { sameSlot: slot === window.knowledgeDrop.slot, marker: marker.isConnected && !marker.hidden,
-      held: slot.classList.contains('sortable-slot-held'), sameFlight: flight === document.querySelector('.sortable-slot-flight') };
+    const { rect, floating } = window.knowledgeDrop;
+    const preview = document.querySelector('.sortable-destination-preview');
+    const animation = slot.__nocturneMotions?.get('knowledge-card-landing')?.animation;
+    if (!animation || !preview) return null;
+    const onTop = Number(getComputedStyle(preview).zIndex) > Number(getComputedStyle(document.getElementById('kb-modal')).zIndex);
+    const frames = [];
+    for (const offset of [0, .28, .6, .92, .99]) {
+      animation.currentTime = animation.effect.getTiming().duration * offset;
+      await new Promise(requestAnimationFrame);
+      const bounds = preview.getBoundingClientRect();
+      frames.push({ x: slot.getBoundingClientRect().left, y: slot.getBoundingClientRect().top,
+        distance: Math.hypot(bounds.left - rect.left, bounds.top - rect.top), connected: preview.isConnected });
+    }
+    const result = { sameCard: slot === window.knowledgeDrop.slot && animation.effect.target === slot, onTop, floating, frames };
     animation.finish();
+    window.restoreKnowledgeLanding();
     return result;
   });
-  assert.deepEqual(handoff, { sameSlot: true, marker: true, held: true, sameFlight: true });
-  await marker.waitFor({ state: 'detached' });
+  assert.ok(handoff?.sameCard && handoff.onTop && handoff.frames.every(frame => frame.connected && frame.distance < 1.5), JSON.stringify(handoff));
+  assert.ok(Math.hypot(handoff.frames[0].x - handoff.floating.x, handoff.frames[0].y - handoff.floating.y) < 1.5, JSON.stringify(handoff));
+  assert.ok(Math.hypot(handoff.frames[0].x - handoff.frames.at(-1).x, handoff.frames[0].y - handoff.frames.at(-1).y) > 4, JSON.stringify(handoff));
+  await page.locator('.sortable-destination-preview').waitFor({ state: 'detached' });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   assert.deepEqual(await order('characters'), ['Второстепенные', 'anna', 'boris']);
 
@@ -237,7 +262,7 @@ try {
     const heading = document.querySelector(`#kb-sec-notes.active [data-kb-divider-id="${id}"] [data-divider-lines]`);
     heading.addEventListener('transitionrun', event => {
       if (event.pseudoElement === '::after' && event.propertyName === 'transform') {
-        heading.dataset.lineExpansion = String(!heading.parentElement._activeNocturneAnim);
+        heading.dataset.lineExpansion = String(!heading.parentElement.__nocturneMotions?.has('knowledge-card-landing'));
       }
     });
     if (new DOMMatrixReadOnly(getComputedStyle(heading, '::after').transform).a > .15) throw new Error('Original divider line has not contracted');

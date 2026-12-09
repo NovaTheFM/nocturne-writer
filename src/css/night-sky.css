@@ -23,20 +23,6 @@ body.mobile-shell-active .night-sky-enabled .main-workspace::before { opacity: 0
   from { transform: translate(-2px, 1px) rotate(-3deg); }
   to { transform: translate(2px, -3px) rotate(3deg); }
 }
-.night-sky-haze {
-  position: absolute;
-  inset: 46% auto auto 24%;
-  width: 47%;
-  height: 17%;
-  background:
-    radial-gradient(ellipse 47% 25% at 29% 55%, color-mix(in srgb, var(--theme-tint) 7%, transparent), transparent),
-    radial-gradient(ellipse 40% 28% at 66% 62%, color-mix(in srgb, var(--accent) 4%, transparent), transparent);
-}
-.night-sky-parallax .night-sky-haze { animation: night-haze-drift 34s ease-in-out -9s infinite alternate; }
-@keyframes night-haze-drift {
-  from { transform: translateX(-3%); opacity: .55; }
-  to { transform: translateX(3%); opacity: .96; }
-}
 
 .night-sky-shade { background: linear-gradient(transparent 62%, rgb(5 4 9 / .25)); }
 .theme-paper .night-sky-shade { background: linear-gradient(transparent 62%, rgb(255 248 230 / .14)); }

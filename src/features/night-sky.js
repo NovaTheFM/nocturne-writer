@@ -37,15 +37,18 @@ const profiles = {
 function makeStars(layer) {
   let seed = 3617;
   const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
-  const bright = [[.24, .197], [.367, .095], [.465, .313], [.583, .141], [.692, .236], [.801, .135], [.93, .376]];
+  const bright = [[.198, .167], [.252, .32], [.36, .127], [.42, .247], [.48, .403], [.574, .181], [.66, .095], [.685, .352], [.777, .166], [.805, .393], [.932, .443]];
   const faint = { 3: 'glow', 9: 'flicker', 13: 'sleeper' };
-  return Array.from({ length: 77 }, (_, index) => {
+  const visibleProfiles = ['glow', 'sleeper', 'flare', 'glow', 'flicker', 'flare', 'sleeper', 'flicker', 'glow', 'flare', 'sleeper'];
+  return Array.from({ length: 151 }, (_, index) => {
     const focal = bright[index];
-    const [x, y] = focal || [.019 + random() * .962, .044 + Math.pow(random(), 1.2) * .67];
-    const kind = focal ? ['glow', 'flare', 'sleeper', 'flare', 'flicker', 'sleeper', 'glow'][index]
-      : x > .19 && y > .105 ? faint[index % 17] || 'steady' : 'steady';
-    const tone = random(), size = focal ? 11 + random() * 7 : 2.35 + Math.pow(random(), 2.1) * 5;
-    const resting = kind === 'sleeper' ? .013 : focal ? .27 + random() * .25 : .15 + random() * .36;
+    const xPosition = .019 + random() * .962, drift = random();
+    const [x, y] = focal || [xPosition, index % 3 === 0
+      ? .2 + .28 * xPosition + (drift - .5) * .25
+      : .052 + Math.pow(drift, 1.2) * .56];
+    const kind = focal ? visibleProfiles[index] : x > .19 && y > .105 ? faint[index % 29] || 'steady' : 'steady';
+    const tone = random(), size = focal ? 13 + random() * 8 : 2.15 + Math.pow(random(), 1.9) * 5.5;
+    const resting = kind === 'sleeper' ? .013 : focal ? .33 + random() * .28 : .16 + random() * .32;
     const node = document.createElement('i');
     node.className = `night-star${focal ? ' night-star-bright' : ''}`;
     node.dataset.profile = kind;
@@ -55,7 +58,7 @@ function makeStars(layer) {
   });
 }
 
-function preparePlate(canvas, image, width, height, effect, padding = 0) {
+function preparePlate(canvas, image, width, height, effect, padding = 0, cleanSky = false) {
   const cover = Math.max(width / image.naturalWidth, height / image.naturalHeight);
   const density = Math.min(window.devicePixelRatio || 1, 1 / cover);
   canvas.width = Math.ceil(width * density);
@@ -66,7 +69,31 @@ function preparePlate(canvas, image, width, height, effect, padding = 0) {
   const scale = Math.max(canvas.width / image.naturalWidth, canvas.height / image.naturalHeight);
   const w = image.naturalWidth * scale, h = image.naturalHeight * scale;
   context.imageSmoothingQuality = 'high';
-  context.drawImage(image, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
+  const top = (canvas.height - h) / 2;
+  context.drawImage(image, (canvas.width - w) / 2, top, w, h);
+  if (!cleanSky) return;
+
+  context.filter = 'none';
+  // Replace the old moon's halo and JPEG bands before blending back into the original clouds.
+  const horizon = context.createLinearGradient(0, top + h * .54, 0, top + h * .74);
+  horizon.addColorStop(0, 'transparent');
+  horizon.addColorStop(1, '#fff');
+  context.globalCompositeOperation = 'destination-in';
+  context.fillStyle = horizon;
+  context.fillRect(0, 0, canvas.width, canvas.height);
+
+  const sky = context.createLinearGradient(0, top, 0, top + h);
+  sky.addColorStop(0, '#080613');
+  sky.addColorStop(.19, '#0b0916');
+  sky.addColorStop(.38, '#0e0c1e');
+  sky.addColorStop(.55, '#131127');
+  sky.addColorStop(.71, '#1a1830');
+  sky.addColorStop(1, '#201932');
+  context.globalCompositeOperation = 'destination-over';
+  context.filter = effect(density);
+  context.fillStyle = sky;
+  const bleed = 64 * density;
+  context.fillRect(-bleed, -bleed, canvas.width + bleed * 2, canvas.height + bleed * 2);
 }
 
 export class NightSky {
@@ -76,7 +103,7 @@ export class NightSky {
     this.element.className = 'night-sky';
     this.element.setAttribute('aria-hidden', 'true');
     this.element.innerHTML = `
-      <div class="night-sky-plane"><canvas></canvas><div class="night-sky-haze"></div><canvas class="night-sky-moon"></canvas><div class="night-stars"></div></div>
+      <div class="night-sky-plane"><canvas></canvas><canvas class="night-sky-moon"></canvas><div class="night-stars"></div></div>
       <div class="night-sky-plane"><canvas></canvas></div>
       <div class="night-sky-plane"><canvas></canvas></div>
       <div class="night-sky-shade"></div><div class="night-sky-veil"></div>`;
@@ -202,13 +229,17 @@ export class NightSky {
     // Crop at the display's pixel density, then move the already tinted textures.
     const padding = Math.ceil(54 + this.blur * 1.8);
     const effect = density => `${this.filter}${this.blur ? ` blur(${this.blur * density}px)` : ''}`;
-    this.plates.forEach((plate, index) => preparePlate(plate, this.images[index], width + padding * 2, height + padding * 2, effect, padding));
-    const moonWidth = Math.min(292, Math.max(166, width * .17));
+    this.plates.forEach((plate, index) => preparePlate(plate, this.images[index], width + padding * 2, height + padding * 2, effect, padding, index === 0));
+    const chrome = [...this.shell.querySelectorAll('.toolbar, .mobile-topbar')].find(node => node.offsetHeight > 0);
+    const chromeBottom = chrome ? chrome.getBoundingClientRect().bottom - this.element.getBoundingClientRect().top : 0;
+    this.starLayer.style.top = `${Math.min(height * .42, chromeBottom + 44)}px`;
+    const moonWidth = Math.min(292, Math.max(166, width * .17), height * .41, Math.max(1, height - chromeBottom - 44) / .96);
     const moonHeight = moonWidth * .96;
     preparePlate(this.moon, this.images[3], moonWidth, moonHeight, density => `${effect(density)}${this.settings.theme === 'paper' ? ' invert(.82)' : ''}`);
-    const right = width < 900 ? width * .13 : Math.min(180, Math.max(78, width * .095));
+    const right = Math.max(moonWidth / 2 + 22, width * (width < 900 ? .13 : .095));
     this.moon.style.left = `${width - right - moonWidth / 2}px`;
-    this.moon.style.top = `${Math.min(184, Math.max(86, height * .17)) - moonHeight / 2}px`;
+    const moonTop = Math.min(height - moonHeight - 22, Math.max(height * .285 - moonHeight / 2, chromeBottom + 22));
+    this.moon.style.top = `${Math.max(18, moonTop)}px`;
     this.rasterKey = key;
     this.shell.classList.add('night-sky-enabled');
     return true;
