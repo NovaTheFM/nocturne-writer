@@ -31,6 +31,7 @@ for (const design of desks) {
   const button = section.querySelector('button');
   const renderer = createInkRenderer(ink, {
     startup: false, archiveMode: false,
+    inkFoot: { x: (design.ink[0] - left) / scale, y: (design.ink[1] - top) / scale },
     createCanvas: () => document.createElement('canvas'),
     onFinish: () => { section.dataset.animation = 'finished'; },
     onCanvasLost: () => { button.disabled = true; },
@@ -39,7 +40,7 @@ for (const design of desks) {
     width, height, ratio: 1,
     status: {
       label: 'Готовим ваше рабочее место…', font: `500 ${14 / scale}px system-ui`, color: '#c5b8d4',
-      lineHeight: 21 / scale, x: (width / 2 - left) / scale, y: (667 - top) / scale,
+      lineHeight: 21 / scale, x: (width / 2 - left) / scale, y: (design.ink[1] + 15 - top) / scale,
     },
   });
   renderer.finish();
