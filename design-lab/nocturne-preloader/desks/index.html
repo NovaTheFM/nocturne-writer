@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b0911">
+  <title>Фоны прелоадера · Nocturne</title>
+  <link rel="stylesheet" href="../../../src/css/fonts.css">
+  <style>
+    :root { color-scheme: dark; font: 15px/1.5 Manrope, system-ui, sans-serif; color: #eee9f6; background: #0b0911; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { width: min(1320px, 100% - 56px); margin: auto; padding: 43px 0 64px; }
+    h1, h2, figure { margin: 0; }
+    h1 { font: 500 clamp(28px, 3vw, 41px)/1.2 Lora, Georgia, serif; }
+    h2 { font-size: 18px; font-weight: 650; }
+    header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px 24px; }
+    nav { display: flex; flex-wrap: wrap; gap: 7px; }
+    a, button { border: 1px solid #423453; border-radius: 9px; background: #17121f; color: #c9b9dd; padding: 7px 12px; font: inherit; font-size: 13px; text-decoration: none; }
+    button { cursor: pointer; }
+    a:hover, button:hover { color: #f1eafa; border-color: #76569c; background: #251a32; }
+    a:focus-visible, button:focus-visible { outline: 2px solid #a58ad7; outline-offset: 3px; }
+    section { margin-top: 30px; padding-top: 20px; border-top: 1px solid #27202f; scroll-margin-top: 14px; }
+    .section-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 11px; }
+    .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    figcaption { color: #aaa0bc; font-size: 12px; margin: 0 0 6px 1px; }
+    .scene { position: relative; aspect-ratio: 16 / 9; overflow: hidden; background: #110c19; border: 1px solid #2f2539; border-radius: 11px; isolation: isolate; }
+    canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
+    @media (max-width: 780px) {
+      main { width: calc(100% - 28px); padding-top: 28px; }
+      .pair { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header><h1>Фоны прелоадера</h1><nav aria-label="Варианты"></nav></header>
+    <div id="desks"></div>
+  </main>
+  <template id="desk">
+    <section>
+      <div class="section-heading"><h2></h2><button type="button">Повторить анимацию</button></div>
+      <div class="pair">
+        <figure><figcaption>Фон</figcaption><div class="scene" data-shot="plain"><canvas aria-hidden="true"></canvas></div></figure>
+        <figure><figcaption>С действующим прелоадером</figcaption><div class="scene" data-shot="composed"><canvas aria-hidden="true"></canvas><canvas aria-hidden="true"></canvas></div></figure>
+      </div>
+    </section>
+  </template>
+  <script type="module" src="./preview.js"></script>
+</body>
+</html>
