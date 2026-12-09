@@ -333,6 +333,50 @@ try {
   await form.locator('[name="text"]').fill('С телефона');
   await form.locator('[type="submit"]').click();
   await mobile.getByRole('heading', { name: 'С телефона' }).waitFor();
+
+  const batch = await page.evaluate(async () => {
+    const { knowledgeDividerGeometry, dividerMotionPlan } = await import('/src/features/knowledge-divider-geometry.js');
+    const engine = knowledgeDividerGeometry();
+    if (!engine) return null;
+    const app = window.nocturneApp;
+    const zone = document.createElement('div');
+    zone.dataset.kbDividerView = 'modal';
+    zone.style.cssText = 'position:fixed;z-index:2147483647;top:10px;left:10px;width:360px;display:grid;grid-template-columns:repeat(4,1fr);gap:8px;pointer-events:none';
+    const divider = document.createElement('div');
+    divider.dataset.kbDividerId = 'geometry-test';
+    divider.style.cssText = 'height:34px;grid-column:1/-1';
+    const cards = Array.from({ length: 600 }, (_, index) => {
+      const card = document.createElement('div');
+      card.dataset.loreId = String(index);
+      card.style.height = '20px';
+      return card;
+    });
+    zone.append(divider, ...cards);
+    document.body.append(zone);
+    try {
+      const { targets: moving } = dividerMotionPlan(engine, zone, divider, cards[4]);
+      const unchangedOrder = zone.firstElementChild === divider;
+      zone.style.pointerEvents = 'auto';
+      cards[5].classList.add('hidden');
+      cards[9].classList.add('note-card-completed');
+      cards[10].style.transform = 'translateY(-9.25px)';
+      let matches = 0;
+      let placements = 0;
+      for (let y = 47.125; y < 750; y += 6.625) {
+        const point = { clientX: 21, clientY: y };
+        const previous = app.kbDividerDropAt(zone, divider, point);
+        const rust = app.kbDividerDropAt(zone, divider, point, engine);
+        if (previous) placements++;
+        if (!!previous === !!rust && previous?.before === rust?.before) matches++;
+      }
+      return { moving: moving.map(row => row.dataset.loreId), unchangedOrder, matches, placements };
+    } finally {
+      zone.remove();
+    }
+  });
+  assert.deepEqual(batch, { moving: ['0', '1', '2', '3'], unchangedOrder: true, matches: 107, placements: 107 });
+  results.push({ name: 'Rust divider geometry matches existing drop slots and only animates the shifted row in a 600-card grid', status: 'PASS', ...batch });
+
   assert.deepEqual(errors, []);
   results.push({ name: 'Saved headings survive reload and are available in side panes and mobile', status: 'PASS' });
   console.log('PASS text dividers in Characters, Locations and Entries');

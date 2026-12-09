@@ -39,6 +39,7 @@ import { detectRuntime, configureNativeBars, bindNativeLifecycle, bindDisplayRef
 import { CommandPalette } from './features/command-palette.js';
 import { TranslatorPage } from './features/translator-page.js';
 import { KnowledgeDividers, knowledgeDividerTabs, normalizeKnowledgeDividers, placeKnowledgeDividers, visibleKnowledgeRows } from './features/knowledge-dividers.js';
+import { knowledgeDividerGeometry, dividerInsertion, dividerMotionPlan } from './features/knowledge-divider-geometry.js';
 import { glossaryEntries, glossaryRecordId, glossaryWorldId } from './features/translator-glossary.js';
 import { buildAiContext, serializeAiContextSafe } from './features/ai-context.js';
 import { KNOWLEDGE_SEARCH_TYPES, findTextMatches, queryTerms, highlightSearchText, searchKnowledge, searchSnippet } from './features/knowledge-search.js';
@@ -9639,7 +9640,7 @@ class NocturneWriter {
     el._isFlippingGrid = false;
   }
 
-  animateLayoutTransition(container, mutateDOM, { targets = null, duration = .46 } = {}) {
+  animateLayoutTransition(container, mutateDOM, { targets = null, duration = .46, nested = true, simple = false } = {}) {
     if (!container || this.shouldReduceSurfaceMotion()) {
       mutateDOM();
       return;
@@ -9662,7 +9663,7 @@ class NocturneWriter {
     if (typeof Flip !== 'undefined' && candidateList.length) {
       const resizeList = container.matches('.formatting-list, .dictionary-list, .macros-list, .floating-manager-grid');
       const flipTargets = resizeList ? [container, ...candidateList] : candidateList;
-      const state = Flip.getState(flipTargets, { kill: false });
+      const state = Flip.getState(flipTargets, { kill: false, simple });
       Flip.killFlipsOf(flipTargets);
       for (const element of flipTargets) {
         for (const motion of element.__nocturneMotions?.values() || []) {
@@ -9692,7 +9693,8 @@ class NocturneWriter {
         duration,
         ease: 'power3.out',
         absolute: false,
-        nested: true,
+        nested,
+        simple,
         onStart: () => {
           flipTargets.forEach(el => { if (el.__layoutTransitions === transitions) el._isFlippingGrid = true; });
         },
@@ -19348,6 +19350,7 @@ class NocturneWriter {
     const listeners = new AbortController();
     const { signal } = listeners;
     const divider = dragged.hasAttribute('data-kb-divider-id');
+    const geometry = divider ? knowledgeDividerGeometry() : null;
     const originalNext = dragged.nextElementSibling;
     let point = event?.touches?.[0] || event;
     let frame = 0;
@@ -19361,9 +19364,23 @@ class NocturneWriter {
     };
     const relocate = before => {
       if (before === dragged || before === dragged.nextElementSibling) return;
-      this.animateLayoutTransition(zone, () => zone.insertBefore(dragged, before), {
-        targets: [...zone.children].filter(item => item !== dragged),
+      const mutate = () => zone.insertBefore(dragged, before);
+      if (this.shouldReduceSurfaceMotion()) {
+        mutate();
+        return;
+      }
+      const { targets, simple } = geometry
+        ? dividerMotionPlan(geometry, zone, dragged, before)
+        : { targets: [...zone.children].filter(item => item !== dragged) };
+      if (!targets.length) {
+        mutate();
+        return;
+      }
+      this.animateLayoutTransition(zone, mutate, {
+        targets,
         duration: KNOWLEDGE_CARD_MOTION.shuffle / 1000,
+        nested: !geometry,
+        simple,
       });
     };
     const placeAtDivider = () => {
@@ -19380,7 +19397,7 @@ class NocturneWriter {
         return;
       }
       dividerBand = null;
-      const drop = this.kbDividerDropAt(zone, dragged, point);
+      const drop = this.kbDividerDropAt(zone, dragged, point, geometry);
       if (!drop) return;
       dividerBand = drop.band;
       relocate(drop.before);
@@ -19407,7 +19424,7 @@ class NocturneWriter {
           placeAtDivider();
           return;
         }
-        const drop = this.kbDividerDropAt(zone, dragged, point);
+        const drop = this.kbDividerDropAt(zone, dragged, point, geometry);
         if (cancelled || (divider && !drop)) {
           relocate(originalNext?.parentElement === zone ? originalNext : null);
         } else if (!unchanged() && drop) relocate(drop.before);
@@ -19415,7 +19432,7 @@ class NocturneWriter {
     };
   }
 
-  kbDividerDropAt(zone, dragged, event) {
+  kbDividerDropAt(zone, dragged, event, geometry) {
     if (!event || event.type === 'touchcancel') return;
     const { clientX, clientY } = event.changedTouches?.[0] || event;
     if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) return;
@@ -19430,6 +19447,7 @@ class NocturneWriter {
     if (draggedDivider) {
       if (!withinRowWidth || !onGrid) return;
       if (target === dragged) return { before: dragged };
+      if (geometry) return { before: dividerInsertion(geometry, zone, dragged, clientY) };
       target = null;
       let distance = Infinity;
       for (const row of zone.querySelectorAll(`:scope > ${rowSelector}:not(.hidden, .note-card-completed)`)) {
