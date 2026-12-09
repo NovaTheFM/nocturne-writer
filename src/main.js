@@ -4278,9 +4278,12 @@ class NocturneWriter {
     });
     let _scrollStateTimeout = null;
     window.addEventListener('scroll', () => {
-      document.body.classList.add('is-scrolling');
+      if (!_scrollStateTimeout) document.body.classList.add('is-scrolling');
       if (_scrollStateTimeout) clearTimeout(_scrollStateTimeout);
-      _scrollStateTimeout = setTimeout(() => document.body.classList.remove('is-scrolling'), 90);
+      _scrollStateTimeout = setTimeout(() => {
+        _scrollStateTimeout = null;
+        document.body.classList.remove('is-scrolling');
+      }, 90);
       if (this.selectionController?.active || this.state.editorSelection?.active) {
         requestAnimationFrame(() => this.renderNocturneSelectionLayer());
       }

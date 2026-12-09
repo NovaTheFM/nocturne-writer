@@ -160,6 +160,33 @@ async function canvasEvidence() {
   await canvas.waitFor({ state: 'visible' });
   await page.emulateMedia({ reducedMotion: 'reduce' });
 
+  const bufferedScroll = await page.evaluate(async () => {
+    const { view } = window.nocturneApp.nocturneEditor.get('primary');
+    const scroll = view.dom.closest('.editor-scroll-area');
+    const canvas = view.dom.closest('.visual-page-shell').querySelector('.canvas-manuscript');
+    const before = canvas.getBoundingClientRect();
+    const start = scroll.scrollTop, behavior = scroll.style.scrollBehavior;
+    const ranges = [...CSS.highlights.get('nocturne-canvas-ink')];
+    scroll.style.scrollBehavior = 'auto';
+    const samples = [];
+    try {
+      for (const delta of [44, 95, 144, 82, 176]) {
+        scroll.scrollTop = start + delta;
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const resident = CSS.highlights.get('nocturne-canvas-ink');
+        samples.push({
+          moved: scroll.scrollTop - start,
+          sameInk: resident.size === ranges.length && ranges.every(range => resident.has(range)),
+          covered: !canvas.hidden,
+          drift: Math.abs(canvas.getBoundingClientRect().top - before.top + scroll.scrollTop - start),
+        });
+      }
+    } finally { scroll.style.scrollBehavior = behavior; }
+    return { samples, originalRanges: ranges.length };
+  });
+  assert.ok(bufferedScroll.originalRanges > 0 && bufferedScroll.samples.every(sample =>
+    sample.moved > 0 && sample.sameInk && sample.covered && sample.drift < 1), JSON.stringify(bufferedScroll));
+
   await page.evaluate(() => {
     const view = window.nocturneApp.nocturneEditor.get('primary').view;
     view.dom.closest('.editor-scroll-area').scrollTop = view.dom.closest('.editor-scroll-area').scrollHeight;
@@ -212,7 +239,7 @@ async function canvasEvidence() {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await canvasMode(false);
   await canvas.waitFor({ state: 'detached' });
-  return { ...pixels, selectionFrames: sweep.length, fixedEdgeDrift: Math.max(...sweep.map(frame => Math.abs(frame.right - sweep[0].right))), switchFrame };
+  return { ...pixels, bufferedScroll, selectionFrames: sweep.length, fixedEdgeDrift: Math.max(...sweep.map(frame => Math.abs(frame.right - sweep[0].right))), switchFrame };
 }
 
 const docContent = {

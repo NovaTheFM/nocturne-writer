@@ -4,7 +4,8 @@ import { writingLayout } from './rust-writing-engine.js';
 
 const INK = 'nocturne-canvas-ink';
 const TEXT = /^[\u0020-\u007e\u0400-\u052f\u2010-\u203a]+$/u;
-const OVERSCAN = 180;
+const OVERSCAN = 640;
+const RASTER_PIXELS = 12_000_000;
 const surfaces = new WeakMap();
 
 function applyFont(context, style) {
@@ -57,7 +58,7 @@ function lineOffsets(kernel, context, node, rects, style, range, first, last) {
     : kernel.lineStart(value.length, rects[index].top, bottomAt);
 }
 
-function blockRuns(kernel, context, element, top, bottom, origin, range, assembling) {
+function blockRuns(kernel, context, element, { top, bottom, left, right }, range, assembling) {
   const document = element.ownerDocument, window = document.defaultView;
   const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
   const runs = [];
@@ -82,22 +83,23 @@ function blockRuns(kernel, context, element, top, bottom, origin, range, assembl
         rects.push({ left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, height: rect.height, width: rect.width });
       }
     }
-    const first = rects.findIndex(rect => rect.bottom > top);
-    if (first < 0 || rects[first].top >= bottom) continue;
+    // Keep partially covered lines in the DOM if scrolling exposes them before the next paint.
+    const first = rects.findIndex(rect => rect.top >= top);
+    if (first < 0 || rects[first].bottom > bottom) continue;
     let last = first + 1;
-    while (last < rects.length && rects[last].top < bottom) last++;
+    while (last < rects.length && rects[last].bottom <= bottom) last++;
     const offset = lineOffsets(kernel, context, node, rects, style, range, first, last);
     let start = offset(first);
     for (let index = first; index < last; index++) {
       const rect = rects[index];
       const end = offset(index + 1);
       const text = value.slice(start, end);
-      if (text.trim()) {
+      if (rect.left >= left && rect.right <= right && text.trim()) {
         const metrics = context.measureText(text);
         const ascent = metrics.fontBoundingBoxAscent;
         if (!Number.isFinite(ascent) || Math.abs(rect.height - ascent - metrics.fontBoundingBoxDescent) > .5
           || Math.abs(rect.width - metrics.width) > .5) return [];
-        runs.push({ node, style, start, end, text, x: rect.left - origin, y: rect.top - top + ascent });
+        runs.push({ node, style, start, end, text, x: rect.left - left, y: rect.top - top + ascent });
       }
       start = end;
     }
@@ -118,7 +120,10 @@ class CanvasManuscript {
     this.canvas.hidden = true;
     this.context = this.canvas.getContext('2d');
     this.ranges = [];
-    this.onScroll = () => this.schedule();
+    this.onScroll = () => {
+      if (this.selectionPointer != null || this.view.composing) return;
+      if (!this.coversViewport()) this.schedule();
+    };
     this.scroll?.addEventListener('scroll', this.onScroll, { passive: true });
     this.onPress = event => {
       if (event.button !== 0 || !event.isPrimary) return;
@@ -156,11 +161,24 @@ class CanvasManuscript {
     });
   }
 
+  coversViewport() {
+    const band = this.band;
+    if (!band || this.view.state.doc !== this.doc || band.ratio !== (this.window.devicePixelRatio || 1)) return false;
+    const scroll = this.scroll;
+    if (scroll.scrollLeft !== band.scrollLeft || scroll.clientWidth !== band.clientWidth || scroll.clientHeight !== band.clientHeight) return false;
+    const top = scroll.scrollTop;
+    return Math.max(band.paperTop, top - band.guard) >= band.top
+      && Math.min(band.paperBottom, top + band.viewportHeight + band.guard) <= band.bottom;
+  }
+
   clear(hide = true) {
     const ink = this.window.CSS.highlights.get(INK);
     for (const range of this.ranges) ink?.delete(range);
     this.ranges.length = 0;
-    if (hide) this.canvas.hidden = true;
+    if (hide) {
+      this.band = null;
+      this.canvas.hidden = true;
+    }
   }
 
   hasTextOverlays() {
@@ -201,12 +219,30 @@ class CanvasManuscript {
     const paper = pageShell.getBoundingClientRect(), viewport = scroll.getBoundingClientRect();
     const editor = view.dom.getBoundingClientRect(), ratio = window.devicePixelRatio || 1;
     const left = Math.ceil(Math.max(paper.left, viewport.left) * ratio) / ratio;
-    const top = Math.floor(Math.max(paper.top, viewport.top - OVERSCAN) * ratio) / ratio;
     const right = Math.min(paper.right, viewport.right);
-    const bottom = Math.min(paper.bottom, viewport.bottom + OVERSCAN);
+    const visibleTop = Math.max(paper.top, viewport.top), visibleBottom = Math.min(paper.bottom, viewport.bottom);
     // CSS transforms can change the relationship between the page and canvas pixel grid.
-    if (right <= left || bottom <= top || !editor.width || Math.abs(paper.width - pageShell.offsetWidth) > 1) {
+    if (right <= left || visibleBottom <= visibleTop || !editor.width || Math.abs(paper.width - pageShell.offsetWidth) > 1) {
       this.clear();
+      return;
+    }
+    const width = Math.ceil((right - left) * ratio);
+    const available = Math.floor(RASTER_PIXELS / width) / ratio - (visibleBottom - visibleTop) - 2 / ratio;
+    const overscan = Math.max(0, Math.min(OVERSCAN, available / 2));
+    const top = Math.floor(Math.max(paper.top, viewport.top - overscan) * ratio) / ratio;
+    const bottom = Math.min(paper.bottom, viewport.bottom + overscan);
+    const height = Math.ceil((bottom - top) * ratio);
+    const region = { top, bottom, left, right };
+    // Use coordinates in the scrollable content so the bitmap can move with the paper.
+    const origin = scroll.scrollTop - viewport.top;
+    const band = {
+      ratio, top: top + origin, bottom: bottom + origin, paperTop: paper.top + origin, paperBottom: paper.bottom + origin,
+      viewportHeight: viewport.height, guard: Math.min(80, overscan / 3),
+      scrollLeft: scroll.scrollLeft, clientWidth: scroll.clientWidth, clientHeight: scroll.clientHeight,
+    };
+    if (width * height > RASTER_PIXELS) {
+      this.clear();
+      this.band = band;
       return;
     }
 
@@ -234,14 +270,13 @@ class CanvasManuscript {
       const box = element.getBoundingClientRect();
       if (box.top >= bottom) break;
       if (box.bottom > top && box.top < bottom && window.getComputedStyle(element).opacity === '1') {
-        runs.push(...blockRuns(kernel, context, element, top, bottom, left, range, assembling));
+        runs.push(...blockRuns(kernel, context, element, region, range, assembling));
       }
     }
 
-    const width = Math.ceil((right - left) * ratio), height = Math.ceil((bottom - top) * ratio);
-    // Bound the raster even under high browser zoom.
-    if (!runs.length || width * height > 12_000_000) {
+    if (!runs.length) {
       this.clear();
+      this.band = band;
       return;
     }
     const localLeft = left - paper.left - pageShell.clientLeft;
@@ -274,6 +309,7 @@ class CanvasManuscript {
     }
     window.CSS.highlights.set(INK, ink);
     canvas.hidden = false;
+    this.band = band;
   }
 
   destroy() {

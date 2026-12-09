@@ -30,7 +30,13 @@ export class BookmarkController {
     this.plainTexts = new Map(); this.textHistory = new Map();
     this.textareaMirrors = new Map(); this.paneMenus = new Map(); this.plainRoots = new Set();
     this.resizeObserver = new ResizeObserver(() => this.refresh());
-    document.addEventListener('scroll', () => this.refresh(), { capture: true, passive: true });
+    document.addEventListener('scroll', ({ target }) => {
+      if (target.matches?.('.editor-scroll-area')) {
+        const editor = this.app.nocturneEditor?.get(target.dataset.paneId);
+        if (editor && !bookmarkPluginKey.getState(editor.state)?.length) return;
+      }
+      this.refresh();
+    }, { capture: true, passive: true });
     window.addEventListener('resize', () => this.refresh(), { passive: true });
     document.fonts?.addEventListener('loadingdone', () => this.refresh());
     document.addEventListener('keydown', event => {
