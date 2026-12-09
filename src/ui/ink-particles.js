@@ -45,18 +45,20 @@ export function createInkParticleWave(points, start, seed = 0) {
 
 const smooth = t => t * t * (3 - 2 * t);
 
+export function paintInkParticle(context, dot, time, opacity) {
+  const age = time - dot.start;
+  if (age <= 0 || opacity <= 0) return;
+  const progress = Math.min(1, age / dot.span);
+  const appear = smooth(Math.min(1, age / .22));
+  const scatter = 1 - smooth(progress);
+  const arc = Math.sin(Math.PI * progress);
+  context.globalAlpha = dot.brightness * appear * opacity;
+  context.beginPath();
+  context.arc(dot.x + dot.drift * scatter + dot.curve * arc,
+    dot.y + dot.lift * scatter - 2.3 * arc, dot.radius * (.84 + .16 * progress), 0, Math.PI * 2);
+  context.fill();
+}
+
 export function paintInkParticleWave(context, dots, time, opacity) {
-  for (const dot of dots) {
-    const age = time - dot.start;
-    if (age <= 0) continue;
-    const progress = Math.min(1, age / dot.span);
-    const appear = smooth(Math.min(1, age / .22));
-    const scatter = 1 - smooth(progress);
-    const arc = Math.sin(Math.PI * progress);
-    context.globalAlpha = dot.brightness * appear * opacity;
-    context.beginPath();
-    context.arc(dot.x + dot.drift * scatter + dot.curve * arc,
-      dot.y + dot.lift * scatter - 2.3 * arc, dot.radius * (.84 + .16 * progress), 0, Math.PI * 2);
-    context.fill();
-  }
+  for (const dot of dots) paintInkParticle(context, dot, time, opacity);
 }

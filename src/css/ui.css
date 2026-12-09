@@ -6365,6 +6365,7 @@ body.theme-paper .mini-text-btn:hover {
 
 @media print, (forced-colors: active), (prefers-reduced-motion: reduce) {
   .writing-particle-letter { display: none; }
+  .page-content { --writing-ink-opacity: 100%; }
 }
 
 .anim-letter {

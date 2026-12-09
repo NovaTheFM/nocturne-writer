@@ -53,6 +53,7 @@ import { BookmarkController } from './features/bookmark-controller.js';
 import { KnowledgeWorkspaceController } from './features/knowledge-workspace/controller.js';
 import { bookmarkDefaults, cloneBookmarks, normalizeBookmarks, textIndex, jsonEditorIndex, mapBookmarksBetweenBlocks } from './features/bookmark-model.js';
 import { NocturneEditorBridge } from './editor/nocturne-editor.js';
+import { scheduleCanvasManuscript } from './editor/canvas-manuscript.js';
 import { configureWritingEngine } from './editor/rust-writing-engine.js';
 import { closeHistory } from './vendor/tiptap/nocturne-tiptap.bundle.js';
 import { legacyAstToHtml, plainTextFromTiptapJson, textToLegacyAst } from './editor/document-adapter.js';
@@ -16913,7 +16914,9 @@ class NocturneWriter {
 
   animateWritingParticles(editable, text) {
     if (!this.canAnimateWritingParticles()) return;
-    playWritingParticles(editable, text);
+    const view = this.state.settings.experimentalCanvasManuscript ? this.nocturneEditor.getByElement(editable)?.view : null;
+    const repaint = view ? () => scheduleCanvasManuscript(view) : undefined;
+    if (playWritingParticles(editable, text, repaint)) repaint?.();
   }
 
   spawnLetterAnimation(char) {

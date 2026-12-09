@@ -19,13 +19,27 @@ async function observeParticles(selector = '.writing-particle-letter') {
   await page.evaluate(selector => {
     window.particleEvidence = new Promise(resolve => {
       const start = performance.now();
-      const evidence = { concurrent: 0, hiddenGlyphs: 0, painted: false, canvasBlocks: 0 };
+      const inkProbe = document.createElement('canvas').getContext('2d');
+      inkProbe.fillStyle = getComputedStyle(document.querySelector('.page-content-prosemirror p:last-child')).color;
+      inkProbe.fillRect(0, 0, 1, 1);
+      const ink = inkProbe.getImageData(0, 0, 1, 1).data;
+      const evidence = { concurrent: 0, inkGlyphs: 0, painted: false, depositedInk: false, canvasBlocks: 0 };
+      let lastSample = -Infinity;
       const inspect = now => {
         const letters = [...document.querySelectorAll(selector)];
         evidence.concurrent = Math.max(evidence.concurrent, letters.length);
-        evidence.hiddenGlyphs = Math.max(evidence.hiddenGlyphs, CSS.highlights.get('nocturne-writing-particles')?.size || 0);
-        if (letters.length && !evidence.painted) {
-          evidence.painted = letters.some(letter => letter.getContext('2d').getImageData(0, 0, letter.width, letter.height).data.some((value, index) => index % 4 === 3 && value > 30));
+        const tinted = [...CSS.highlights].reduce((total, [name, ranges]) => total + (name.startsWith('nocturne-writing-ink-') ? ranges.size : 0), 0);
+        evidence.inkGlyphs = Math.max(evidence.inkGlyphs, tinted);
+        if (letters.length && now - lastSample >= 28 && (!evidence.painted || (selector === '.writing-particle-letter' && !evidence.depositedInk))) {
+          lastSample = now;
+          for (const letter of letters) {
+            const pixels = letter.getContext('2d').getImageData(0, 0, letter.width, letter.height).data;
+            for (let i = 0; i < pixels.length; i += 4) {
+              if (pixels[i + 3] > 30) evidence.painted = true;
+              if (pixels[i + 3] > 115 && Math.abs(pixels[i] - ink[0]) <= 3 && Math.abs(pixels[i + 1] - ink[1]) <= 3
+                && Math.abs(pixels[i + 2] - ink[2]) <= 3) evidence.depositedInk = true;
+            }
+          }
         }
         if (letters.length) evidence.canvasBlocks = Math.max(evidence.canvasBlocks, CSS.highlights.get('nocturne-canvas-ink')?.size || 0);
         if (now - start < 680) requestAnimationFrame(inspect);
@@ -43,7 +57,7 @@ async function checkShatter(key, paragraph, remaining, count) {
   assert.equal(await paragraph.textContent(), remaining);
   assert.equal(evidence.concurrent, count, JSON.stringify(evidence));
   assert.equal(evidence.painted, count > 0, JSON.stringify(evidence));
-  assert.equal(evidence.hiddenGlyphs, 0, JSON.stringify(evidence));
+  assert.equal(evidence.inkGlyphs, 0, JSON.stringify(evidence));
   assert.equal(await page.locator('.writing-particle-shatter').count(), 0);
   return evidence;
 }
@@ -91,12 +105,21 @@ try {
     window.firstTypedFrame = new Promise(resolve => {
       editor.addEventListener('input', () => {
         const enteredAt = performance.now();
-        requestAnimationFrame(() => resolve({
-          text: editor.lastElementChild.textContent,
-          hiddenGlyphs: CSS.highlights.get('nocturne-writing-particles')?.size || 0,
-          overlays: document.querySelectorAll('.writing-particle-letter').length,
-          afterInputMs: performance.now() - enteredAt,
-        }));
+        requestAnimationFrame(() => {
+          const afterInputMs = performance.now() - enteredAt;
+          const paragraph = editor.lastElementChild;
+          const [tint, range] = [...CSS.highlights].find(([name, ranges]) => name.startsWith('nocturne-writing-ink-') && ranges.size) || [];
+          const probe = document.createElement('canvas').getContext('2d');
+          const sample = color => {
+            probe.clearRect(0, 0, 1, 1);
+            probe.fillStyle = color;
+            probe.fillRect(0, 0, 1, 1);
+            return [...probe.getImageData(0, 0, 1, 1).data];
+          };
+          const base = tint ? sample(getComputedStyle(paragraph, `::highlight(${tint})`).color) : null;
+          resolve({ text: paragraph.textContent, inkGlyphs: range?.size || 0, base, plain: sample(getComputedStyle(paragraph).color),
+            overlays: document.querySelectorAll('.writing-particle-letter').length, afterInputMs });
+        });
       }, { once: true });
     });
   });
@@ -105,13 +128,15 @@ try {
   await page.screenshot({ path: resolve(output, 'letters-in-motion.png') });
   const firstTypedFrame = await page.evaluate(() => window.firstTypedFrame);
   assert.match(firstTypedFrame.text, /^N/u);
-  assert.equal(firstTypedFrame.hiddenGlyphs, 0, JSON.stringify(firstTypedFrame));
+  assert.ok(firstTypedFrame.inkGlyphs >= 1, JSON.stringify(firstTypedFrame));
+  assert.ok(firstTypedFrame.base?.[3] >= 190 && firstTypedFrame.base[3] <= 200, JSON.stringify(firstTypedFrame));
+  assert.ok(firstTypedFrame.base.slice(0, 3).every((value, index) => Math.abs(value - firstTypedFrame.plain[index]) <= 2), JSON.stringify(firstTypedFrame));
   assert.equal(firstTypedFrame.overlays, 0, JSON.stringify(firstTypedFrame));
   const normal = await page.evaluate(() => window.particleEvidence);
-  assert.ok(normal.concurrent >= 2 && normal.hiddenGlyphs === 0 && normal.painted, JSON.stringify(normal));
+  assert.ok(normal.concurrent >= 2 && normal.inkGlyphs >= 2 && normal.painted && normal.depositedInk, JSON.stringify(normal));
   assert.equal(await manuscript.locator('p').last().textContent(), 'Nocturne');
   assert.equal(await page.locator('.writing-particle-letter').count(), 0);
-  results.push({ name: 'Typed text is visible on the first frame while particles follow and overlap', status: 'PASS', firstTypedFrame, normal });
+  results.push({ name: 'Readably tinted from the first frame, letters gain real glyph color from settling particles', status: 'PASS', firstTypedFrame, normal });
 
   const backward = await checkShatter('Backspace', paragraph, 'Nocturn', 1);
   await selectParagraphText(paragraph, 0);
@@ -139,7 +164,7 @@ try {
   await observeParticles();
   await page.keyboard.insertText(' Луна');
   const rustCanvas = await page.evaluate(() => window.particleEvidence);
-  assert.ok(rustCanvas.concurrent >= 2 && rustCanvas.painted && rustCanvas.hiddenGlyphs === 0 && rustCanvas.canvasBlocks >= 1, JSON.stringify(rustCanvas));
+  assert.ok(rustCanvas.concurrent >= 2 && rustCanvas.painted && rustCanvas.depositedInk && rustCanvas.canvasBlocks >= 1, JSON.stringify(rustCanvas));
   await canvas.waitFor({ state: 'visible' });
   assert.equal(await manuscript.locator('p').last().textContent(), 'Nocturne Луна');
   results.push({ name: 'Particle letters work with Rust, Canvas, pagination, and committed text input', status: 'PASS', rustCanvas });
