@@ -26,6 +26,7 @@ export const PROJECT_CHECKS = [
   check('knowledge-dividers', ['scripts/test-knowledge-dividers.mjs'], ['database', 'lore', 'navigation', 'responsive'], { platforms: ['desktop'], ownScenarioReport: 'results.json', modes: ['smoke', 'full'] }),
   check('theme-colors', ['scripts/test-theme-colors.mjs'], ['settings', 'visual'], { platforms: ['desktop'], ownScenarioReport: 'results.json', modes: ['smoke', 'full'] }),
   check('night-sky', ['scripts/test-night-sky.mjs'], ['settings', 'visual', 'motion', 'database'], { platforms: ['desktop'], ownScenarioReport: 'results.json' }),
+  check('night-sky-electron', ['scripts/test-night-sky.mjs', '--electron'], ['native-desktop', 'settings', 'visual', 'motion'], { platforms: ['desktop'], systems: ['win32'], ownScenarioReport: 'results.json' }),
   check('backup-comparison', ['--test', 'scripts/test-backup-comparison.mjs'], ['backups', 'import', 'bookmarks', 'database']),
   check('review-improvements', ['--import', './scripts/qa/observe-playwright.mjs', 'scripts/test-review-improvements.mjs'], ['history', 'bookmarks', 'writing', 'lore', 'backups', 'import', 'motion', 'responsive', 'localization'], { ownScenarioReport: 'results.json', timeout: 300_000 }),
   check('luna-docking', ['scripts/test-luna-docking.mjs'], ['motion', 'visual', 'responsive', 'navigation'], { ports: [5361], ownScenarioReport: 'results.json', timeout: 300_000, modes: ['smoke', 'full'] }),

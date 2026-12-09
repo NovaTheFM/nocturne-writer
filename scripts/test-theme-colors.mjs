@@ -51,6 +51,7 @@ try {
         };
         return {
           dialog: srgb(dialog.backgroundColor), thumb: srgb(getComputedStyle(sidebar, '::-webkit-scrollbar-thumb').backgroundColor),
+          nightSky: document.querySelector('.app-shell').classList.contains('night-sky-enabled'),
           buttonAccent: srgb(body.getPropertyValue('--accent')), ink: srgb(body.color), page: srgb(body.backgroundColor),
           selection: srgb(body.getPropertyValue('--line-highlight')), scheme: body.colorScheme,
           border: srgb(body.getPropertyValue('--popover-border')), accentText: srgb(body.getPropertyValue('--accent-hover')),
@@ -62,7 +63,8 @@ try {
       assert.deepEqual(colors.buttonAccent, [57, 141, 180, 255]);
       assert.ok(colors.thumb[3] > 0 && colors.selection[3] > 0);
       assert.ok(colors.dialog.slice(0, 3).every((channel, index) => Math.abs(channel - colors.page[index]) <= 2), JSON.stringify({ theme, mode, colors }));
-      assert.ok(Math.abs(colors.dialog[3] - (material ? 222 : 255)) <= 1, JSON.stringify({ theme, mode, colors }));
+      const dialogAlpha = material ? (colors.nightSky ? 153 : 222) : 255;
+      assert.ok(Math.abs(colors.dialog[3] - dialogAlpha) <= 1, JSON.stringify({ theme, mode, colors }));
       assert.equal(colors.scheme, theme === 'paper' ? 'light' : 'dark');
       assert.notDeepEqual(secondAccent.selection, colors.selection);
       assert.notDeepEqual(secondAccent.accentText, colors.accentText);

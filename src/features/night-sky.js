@@ -18,35 +18,55 @@ function tint({ r, g, b }, theme) {
   return `hue-rotate(${shift}deg) ${light ? 'invert(.9)' : 'invert(0)'} saturate(${saturation}) brightness(${brightness})`;
 }
 
-function makeStars() {
+const between = (min, max) => min + (max - min) * Math.random();
+const profiles = {
+  glow: {
+    duration: [4800, 8900], rest: [2500, 8100], peaks: [[.38, .78, 1.18], [.61, .6, 1.1], [.82, .28, 1]],
+  },
+  flicker: {
+    duration: [1400, 3100], rest: [1800, 9200], peaks: [[.16, .73, 1.04], [.31, .14, .93], [.51, 1, 1.17], [.72, .23, .98], [.83, .46, 1]],
+  },
+  flare: {
+    duration: [2700, 5100], rest: [5700, 16000], peaks: [[.13, .33, 1.07], [.28, 1, 1.39], [.57, .44, 1.16], [.85, .12, 1]],
+  },
+  sleeper: {
+    duration: [3300, 6800], rest: [9200, 24000], peaks: [[.22, .24, .99], [.39, .93, 1.29], [.52, .78, 1.17], [.76, .17, .94], [.92, .013, .79]],
+  },
+};
+
+function makeStars(layer) {
   let seed = 3617;
   const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
-  return Array.from({ length: 66 }, (_, index) => ({
-    x: .02 + random() * .96, y: .03 + random() * .64,
-    radius: .43 + random() * .66, light: .25 + random() * .53,
-    speed: 2 * Math.PI / (4000 + random() * 8000), phase: random() * Math.PI * 2,
-    flare: index % 11 === 0,
-  }));
+  const bright = [[.24, .197], [.367, .095], [.465, .313], [.583, .141], [.692, .236], [.801, .135], [.93, .376]];
+  const faint = { 3: 'glow', 9: 'flicker', 13: 'sleeper' };
+  return Array.from({ length: 77 }, (_, index) => {
+    const focal = bright[index];
+    const [x, y] = focal || [.019 + random() * .962, .044 + Math.pow(random(), 1.2) * .67];
+    const kind = focal ? ['glow', 'flare', 'sleeper', 'flare', 'flicker', 'sleeper', 'glow'][index]
+      : x > .19 && y > .105 ? faint[index % 17] || 'steady' : 'steady';
+    const tone = random(), size = focal ? 11 + random() * 7 : 2.35 + Math.pow(random(), 2.1) * 5;
+    const resting = kind === 'sleeper' ? .013 : focal ? .27 + random() * .25 : .15 + random() * .36;
+    const node = document.createElement('i');
+    node.className = `night-star${focal ? ' night-star-bright' : ''}`;
+    node.dataset.profile = kind;
+    node.style.cssText = `left:${x * 100}%;top:${y * 100}%;--star-size:${size}px;--star-angle:${-37 + tone * 69}deg;--star-rest:${resting};--star-tint:${tone < .28 ? '#ffe5c2' : tone < .71 ? '#c2d0ff' : '#e7c6ff'}`;
+    layer.append(node);
+    return { node, profile: profiles[kind], resting };
+  });
 }
 
-function raster(width, height) {
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
+function preparePlate(canvas, image, width, height, effect, padding = 0) {
+  const cover = Math.max(width / image.naturalWidth, height / image.naturalHeight);
+  const density = Math.min(window.devicePixelRatio || 1, 1 / cover);
+  canvas.width = Math.ceil(width * density);
+  canvas.height = Math.ceil(height * density);
+  Object.assign(canvas.style, { width: `${width}px`, height: `${height}px`, left: `${-padding}px`, top: `${-padding}px` });
   const context = canvas.getContext('2d');
+  context.filter = effect(density);
+  const scale = Math.max(canvas.width / image.naturalWidth, canvas.height / image.naturalHeight);
+  const w = image.naturalWidth * scale, h = image.naturalHeight * scale;
   context.imageSmoothingQuality = 'high';
-  return [canvas, context];
-}
-
-function glint(color) {
-  const [canvas, context] = raster(32, 32);
-  const halo = context.createRadialGradient(16, 16, 0, 16, 16, 15);
-  halo.addColorStop(0, '#fff');
-  halo.addColorStop(.2, color);
-  halo.addColorStop(1, 'transparent');
-  context.fillStyle = halo;
-  context.fillRect(0, 0, 32, 32);
-  return canvas;
+  context.drawImage(image, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
 }
 
 export class NightSky {
@@ -55,11 +75,17 @@ export class NightSky {
     this.element = document.createElement('div');
     this.element.className = 'night-sky';
     this.element.setAttribute('aria-hidden', 'true');
-    this.canvas = document.createElement('canvas');
-    this.context = this.canvas.getContext('2d', { alpha: false });
-    this.element.append(this.canvas);
+    this.element.innerHTML = `
+      <div class="night-sky-plane"><canvas></canvas><div class="night-sky-haze"></div><canvas class="night-sky-moon"></canvas><div class="night-stars"></div></div>
+      <div class="night-sky-plane"><canvas></canvas></div>
+      <div class="night-sky-plane"><canvas></canvas></div>
+      <div class="night-sky-shade"></div><div class="night-sky-veil"></div>`;
     shell.prepend(this.element);
-    this.stars = makeStars();
+    this.planes = [...this.element.querySelectorAll('.night-sky-plane')];
+    this.plates = this.planes.map(plane => plane.firstElementChild);
+    this.moon = this.element.querySelector('.night-sky-moon');
+    this.starLayer = this.element.querySelector('.night-stars');
+    this.stars = makeStars(this.starLayer);
     this.motion = matchMedia('(prefers-reduced-motion: reduce)');
     this.x = this.y = this.targetX = this.targetY = 0;
     this.offsets = [0, 0, 0];
@@ -67,9 +93,9 @@ export class NightSky {
       if (event.pointerType === 'touch') return;
       this.targetX = Math.max(-1, Math.min(1, event.clientX / innerWidth * 2 - 1));
       this.targetY = Math.max(-1, Math.min(1, event.clientY / innerHeight * 2 - 1));
-      this.requestFrame(true);
+      this.requestFrame();
     };
-    this.onLeave = () => { this.targetX = this.targetY = 0; this.requestFrame(true); };
+    this.onLeave = () => { this.targetX = this.targetY = 0; this.requestFrame(); };
     this.onAvailability = () => this.syncMotion();
     this.resize = new ResizeObserver(() => this.requestFrame(true));
     this.resize.observe(this.element);
@@ -77,17 +103,20 @@ export class NightSky {
 
   apply(settings, accent, reduceMobile) {
     this.settings = settings;
-    this.accent = accent;
     this.reduceMobile = reduceMobile;
     this.filter = tint(accent, settings.theme);
     this.blur = settings.windowMaterial && settings.nightSkyBlur ? settings.nightSkyBlurStrength : 0;
     this.element.style.setProperty('--night-opacity', settings.nightSkyOpacity / 100);
+    this.element.style.setProperty('--star-blur', `${this.blur * .28}px`);
+    this.starLayer.classList.toggle('night-stars-softened', this.blur > 0);
+    this.starLayer.classList.toggle('night-stars-lit', settings.nightSkyStars);
     this.element.hidden = !settings.nightSkyEnabled || settings.nightSkyOpacity === 0;
-    this.shell.classList.toggle('night-sky-enabled', !this.element.hidden && !!this.images);
+    this.shell.classList.toggle('night-sky-enabled', !this.element.hidden && !!this.rasterKey);
     if (!this.element.hidden && !this.lifecycle) {
       this.lifecycle = new AbortController();
       const { signal } = this.lifecycle;
       document.addEventListener('visibilitychange', this.onAvailability, { signal });
+      window.addEventListener('resize', () => this.requestFrame(true), { signal });
       this.motion.addEventListener('change', this.onAvailability, { signal });
     } else if (this.element.hidden && this.lifecycle) {
       this.lifecycle.abort();
@@ -103,33 +132,41 @@ export class NightSky {
         if (!this.element.isConnected) return;
         this.images = images;
         this.requestFrame(true);
-      }).catch(() => { this.element.hidden = true; this.syncMotion(); });
+      }).catch(() => {
+        this.loading = null;
+        this.element.hidden = true;
+        this.syncMotion();
+      });
     }
     this.syncMotion();
   }
 
   syncMotion() {
     const available = !this.element.hidden && !document.hidden;
-    const moving = available && !this.reduceMobile && !this.motion.matches;
-    const parallax = moving && this.settings.nightSkyParallax;
-    this.moving = moving;
-    this.parallax = parallax;
-    if (parallax && !this.pointer) {
+    this.moving = available && !this.reduceMobile && !this.motion.matches;
+    this.parallax = this.moving && this.settings.nightSkyParallax;
+    this.element.classList.toggle('night-sky-parallax', this.parallax);
+    if (this.parallax && !this.pointer) {
       this.pointer = new AbortController();
       const { signal } = this.pointer;
       window.addEventListener('pointermove', this.onPointer, { passive: true, signal });
       document.documentElement.addEventListener('pointerleave', this.onLeave, { passive: true, signal });
       window.addEventListener('blur', this.onLeave, { signal });
-    } else if (!parallax && this.pointer) {
+    } else if (!this.parallax && this.pointer) {
       this.pointer.abort();
       this.pointer = null;
       this.x = this.y = this.targetX = this.targetY = 0;
     }
-    if (moving && this.settings.nightSkyStars) this.scheduleMeteor();
-    else {
-      clearTimeout(this.meteorTimer);
-      this.meteorTimer = null;
-      this.meteor = null;
+    const starlight = this.moving && this.settings.nightSkyStars;
+    if (starlight && !this.starlight) {
+      this.starlight = true;
+      const start = performance.now();
+      for (const star of this.stars) star.nextPulse = star.profile ? start + between(250, 10200) : Infinity;
+      this.scheduleStars();
+      this.scheduleMeteor();
+    } else if (!starlight && this.starlight) {
+      this.starlight = false;
+      this.stopStarlight();
     }
     if (available) this.requestFrame(true);
     else this.stopFrame();
@@ -140,6 +177,7 @@ export class NightSky {
     this.nextFrame = null;
     visualFrames.cancel(this.frame);
     this.frame = null;
+    this.element.classList.remove('night-sky-tracking');
   }
 
   requestFrame(soon = false) {
@@ -150,49 +188,28 @@ export class NightSky {
       this.nextFrame = null;
       this.frame = visualFrames.request(time => this.paint(time));
     };
-    if (soon) draw();
-    else {
-      const changing = this.meteor || Math.abs(this.targetX - this.x) + Math.abs(this.targetY - this.y) > .01;
-      const period = changing ? 33 : 55;
-      this.nextFrame = setTimeout(draw, Math.max(0, period - (performance.now() - this.lastFrame) - 6));
-    }
+    const interval = this.settings.windowMaterial ? 1000 / 30 : 1000 / 60;
+    const wait = interval - (performance.now() - (this.lastFrame ?? 0)) - 7;
+    if (soon || wait <= 0) draw();
+    else this.nextFrame = setTimeout(draw, wait);
   }
 
   prepare() {
-    const { clientWidth, clientHeight } = this.element;
-    if (!clientWidth || !clientHeight) return false;
-    const key = `${clientWidth}:${clientHeight}:${this.filter}:${this.blur}:${this.settings.accent}`;
+    const { clientWidth: width, clientHeight: height } = this.element;
+    if (!width || !height) return false;
+    const key = `${width}:${height}:${window.devicePixelRatio}:${this.filter}:${this.blur}`;
     if (key === this.rasterKey) return true;
+    // Crop at the display's pixel density, then move the already tinted textures.
+    const padding = Math.ceil(54 + this.blur * 1.8);
+    const effect = density => `${this.filter}${this.blur ? ` blur(${this.blur * density}px)` : ''}`;
+    this.plates.forEach((plate, index) => preparePlate(plate, this.images[index], width + padding * 2, height + padding * 2, effect, padding));
+    const moonWidth = Math.min(292, Math.max(166, width * .17));
+    const moonHeight = moonWidth * .96;
+    preparePlate(this.moon, this.images[3], moonWidth, moonHeight, density => `${effect(density)}${this.settings.theme === 'paper' ? ' invert(.82)' : ''}`);
+    const right = width < 900 ? width * .13 : Math.min(180, Math.max(78, width * .095));
+    this.moon.style.left = `${width - right - moonWidth / 2}px`;
+    this.moon.style.top = `${Math.min(184, Math.max(86, height * .17)) - moonHeight / 2}px`;
     this.rasterKey = key;
-    // Reuse the filtered rasters so movement never filters the viewport at every frame.
-    this.ratio = Math.min(1, Math.sqrt(375000 / (clientWidth * clientHeight)));
-    const { ratio, filter, blur } = this;
-    this.width = this.canvas.width = Math.round(clientWidth * ratio);
-    this.height = this.canvas.height = Math.round(clientHeight * ratio);
-    this.padding = Math.ceil((54 + blur * 1.4) * ratio);
-    const width = this.width + this.padding * 2, height = this.height + this.padding * 2;
-    const effect = `${filter}${blur ? ` blur(${blur * ratio}px)` : ''}`;
-    this.plates = this.images.slice(0, 3).map(image => {
-      const [canvas, context] = raster(width, height);
-      context.filter = effect;
-      const cover = Math.max(width / image.width, height / image.height);
-      const w = image.width * cover, h = image.height * cover;
-      context.drawImage(image, (width - w) / 2, (height - h) / 2, w, h);
-      return canvas;
-    });
-    const moonSize = Math.round(Math.min(292, Math.max(166, clientWidth * .17)) * ratio);
-    const [moon, moonContext] = raster(moonSize, Math.round(moonSize * .96));
-    moonContext.filter = `${effect}${this.settings.theme === 'paper' ? ' invert(.82)' : ''}`;
-    moonContext.drawImage(this.images[3], 0, 0, moon.width, moon.height);
-    this.moon = moon;
-    this.moonX = this.width - (clientWidth < 900 ? clientWidth * .13 : Math.min(180, Math.max(78, clientWidth * .095))) * ratio;
-    this.moonY = Math.min(184, Math.max(86, clientHeight * .17)) * ratio;
-    const { r, g, b } = this.accent;
-    this.glints = [glint(`rgba(${r * .42 + 148},${g * .36 + 148},${b * .36 + 146},.82)`), glint('#c2cfffaf')];
-    const context = this.context;
-    this.shade = context.createLinearGradient(0, 0, 0, this.height);
-    this.shade.addColorStop(.62, 'transparent');
-    this.shade.addColorStop(1, this.settings.theme === 'paper' ? 'rgba(255,248,230,.14)' : 'rgba(5,4,9,.25)');
     this.shell.classList.add('night-sky-enabled');
     return true;
   }
@@ -200,52 +217,44 @@ export class NightSky {
   paint(time) {
     this.frame = null;
     if (this.element.hidden || !this.prepare()) return;
-    const dt = Math.min(64, Math.max(0, time - (this.lastFrame ?? time)));
+    const elapsed = time - (this.lastFrame ?? time);
+    const dt = elapsed > 100 || elapsed <= 0 ? 16 : Math.min(64, elapsed);
     this.lastFrame = time;
     const amount = 1 - Math.exp(-dt / 112);
     this.x += (this.targetX - this.x) * amount;
     this.y += (this.targetY - this.y) * amount;
-    const context = this.context, ratio = this.ratio, strength = this.settings.nightSkyParallaxStrength / 100;
-    for (let index = 0; index < this.plates.length; index++) {
-      const sway = this.parallax ? Math.sin(time / (4300 + index * 430) + index * 2.3) : 0;
+    const tracking = this.parallax && Math.abs(this.targetX - this.x) + Math.abs(this.targetY - this.y) > .006;
+    if (!tracking) { this.x = this.targetX; this.y = this.targetY; }
+    this.element.classList.toggle('night-sky-tracking', tracking);
+    const strength = this.settings.nightSkyParallaxStrength / 100;
+    const density = window.devicePixelRatio || 1;
+    const pixel = value => tracking ? value : Math.round(value * density) / density;
+    this.planes.forEach((plane, index) => {
       const depth = depths[index] * strength;
-      const x = this.offsets[index] = -this.x * depth * ratio;
-      const y = -this.y * depth * .64 * ratio;
-      context.drawImage(this.plates[index], x + sway * 4 * ratio - this.padding, y + sway * 2 * ratio - this.padding);
-      if (index === 0) this.paintSky(time, x, y);
-    }
-    context.fillStyle = this.shade;
-    context.fillRect(0, 0, this.width, this.height);
-    if (this.moving && (this.parallax || this.settings.nightSkyStars)) this.requestFrame();
+      const x = this.offsets[index] = pixel(-this.x * depth);
+      const y = pixel(-this.y * depth * .64);
+      plane.style.translate = x || y ? `${x.toFixed(2)}px ${y.toFixed(2)}px` : 'none';
+    });
+    if (tracking) this.requestFrame();
   }
 
-  paintSky(time, dx, dy) {
-    const context = this.context, ratio = this.ratio;
-    const sway = this.parallax ? Math.sin(time / 3500) : 0;
-    context.save();
-    context.translate(this.moonX + dx + sway * 2 * ratio, this.moonY + dy - sway * 3 * ratio);
-    context.rotate(sway * .066);
-    context.drawImage(this.moon, -this.moon.width / 2, -this.moon.height / 2);
-    context.restore();
-    const glow = this.settings.nightSkyStars;
-    context.fillStyle = this.settings.theme === 'paper' ? '#fffcf7' : '#ece7ff';
-    for (const star of this.stars) {
-      const wave = this.moving && glow ? (Math.sin(time * star.speed + star.phase) + 1) / 2 : .34;
-      const x = star.x * this.width + dx, y = star.y * this.height + dy;
-      context.globalAlpha = star.light * (glow ? .4 + wave * .6 : .33);
-      const radius = star.radius * ratio;
-      if (glow && (star.flare || this.blur)) {
-        const size = (star.flare ? 13 : 4) * ratio + this.blur * ratio;
-        context.drawImage(this.glints[wave > .57 ? 1 : 0], x - size / 2, y - size / 2, size, size);
+  scheduleStars() {
+    const next = Math.min(...this.stars.map(star => star.nextPulse));
+    this.starTimer = setTimeout(() => {
+      const now = performance.now();
+      for (const star of this.stars) {
+        if (star.nextPulse > now) continue;
+        const { profile, node, resting } = star;
+        const duration = between(...profile.duration);
+        const strength = between(.74, 1);
+        const rest = { opacity: resting, scale: 1 };
+        const frames = profile.peaks.map(([offset, light, scale]) => ({ offset, opacity: light * strength, scale, easing: 'ease-in-out' }));
+        star.animation?.cancel();
+        star.animation = node.animate([{ ...rest, offset: 0, easing: 'ease-in-out' }, ...frames, { ...rest, offset: 1 }], { duration });
+        star.nextPulse = now + duration + between(...profile.rest);
       }
-      if (!this.blur) {
-        context.beginPath();
-        context.arc(x, y, radius, 0, Math.PI * 2);
-        context.fill();
-      }
-    }
-    context.globalAlpha = 1;
-    if (this.meteor) this.paintMeteor(time);
+      if (this.starlight) this.scheduleStars();
+    }, Math.max(0, next - performance.now()));
   }
 
   scheduleMeteor() {
@@ -253,49 +262,49 @@ export class NightSky {
     this.meteorTimer = setTimeout(() => {
       this.meteorTimer = null;
       this.shoot();
-    }, 115000 + Math.random() * 170000);
+    }, between(115000, 285000));
   }
 
   shoot() {
-    if (this.element.hidden || !this.settings.nightSkyStars || !this.moving || this.meteor) return;
-    this.meteor = { time: performance.now(), x: .17 + Math.random() * .49, y: .09 + Math.random() * .19, angle: .33 + Math.random() * .32 };
-    this.requestFrame(true);
+    if (!this.starlight || this.meteor) return;
+    clearTimeout(this.meteorTimer);
+    this.meteorTimer = null;
+    const meteor = document.createElement('i');
+    meteor.className = 'night-meteor';
+    meteor.innerHTML = '<i></i>';
+    const distance = Math.min(320, Math.max(130, this.element.clientWidth * .22));
+    const angle = between(.33, .65);
+    Object.assign(meteor.style, { left: `${between(17, 66)}%`, top: `${between(9, 27)}%`, rotate: `${angle}rad` });
+    meteor.style.setProperty('--meteor-tail', `${distance * .52}px`);
+    this.starLayer.append(meteor);
+    this.meteor = meteor;
+    const flight = meteor.animate([
+      { translate: '0 0', opacity: 0 }, { opacity: .93, offset: .19 }, { opacity: .74, offset: .55 },
+      { translate: `${distance * Math.cos(angle)}px ${distance * Math.sin(angle)}px`, opacity: 0 },
+    ], { duration: 1260, easing: 'cubic-bezier(.33,.15,.62,.95)', fill: 'both' });
+    flight.onfinish = () => {
+      if (this.meteor !== meteor) return;
+      this.meteor = null;
+      meteor.remove();
+      this.scheduleMeteor();
+    };
   }
 
-  paintMeteor(time) {
-    const progress = Math.max(0, (time - this.meteor.time) / 1260);
-    if (progress >= 1) { this.meteor = null; this.scheduleMeteor(); return; }
-    const { x, y, angle } = this.meteor, context = this.context, ratio = this.ratio;
-    const distance = Math.min(320 * ratio, Math.max(130 * ratio, this.width * .22));
-    const travelled = distance * (.24 * progress + .76 * progress * progress);
-    const tail = distance * (.07 + .44 * Math.sin(progress * Math.PI * .74));
-    context.save();
-    context.translate(x * this.width + travelled * Math.cos(angle), y * this.height + travelled * Math.sin(angle));
-    context.rotate(angle);
-    context.globalAlpha = Math.min(1, progress * 8) * Math.pow(1 - progress, .7);
-    const streak = context.createLinearGradient(-tail, 0, 0, 0);
-    streak.addColorStop(0, 'transparent');
-    streak.addColorStop(.65, '#9d8be182');
-    streak.addColorStop(.94, '#e4d6ffbd');
-    streak.addColorStop(1, '#fff8ff');
-    context.fillStyle = streak;
-    context.beginPath();
-    context.moveTo(-tail, 0);
-    context.quadraticCurveTo(-tail * .26, -1.8 * ratio, 0, -ratio);
-    context.quadraticCurveTo(ratio, 0, 0, ratio);
-    context.quadraticCurveTo(-tail * .36, ratio, -tail, 0);
-    context.fill();
-    const size = (13 + this.blur * .45) * ratio;
-    context.drawImage(this.glints[0], -size / 2, -size / 2, size, size);
-    context.restore();
+  stopStarlight() {
+    clearTimeout(this.starTimer);
+    clearTimeout(this.meteorTimer);
+    this.meteorTimer = null;
+    for (const star of this.stars) star.animation?.cancel();
+    this.meteor?.remove();
+    this.meteor = null;
   }
 
   destroy() {
     this.stopFrame();
+    this.stopStarlight();
     this.lifecycle?.abort();
     this.pointer?.abort();
     this.resize.disconnect();
-    clearTimeout(this.meteorTimer);
     this.element.remove();
   }
 }
