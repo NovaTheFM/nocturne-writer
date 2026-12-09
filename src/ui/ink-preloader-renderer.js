@@ -1,14 +1,13 @@
 import { createVisualFrames } from '../core/visual-frames.js';
 import { createInkParticleWave, inkParticleTargets, inkParticleVariation as variation, paintInkParticleWave } from './ink-particles.js';
 
-export function createInkRenderer(canvas, { archiveMode, startup, createCanvas, onFinish, onCanvasLost, inkFoot }) {
+export function createInkRenderer(canvas, { archiveMode, startup, createCanvas, onFinish, onCanvasLost }) {
   const context = canvas.getContext('2d', { alpha: true });
   if (!context || typeof Path2D !== 'function') return;
 
   const frames = createVisualFrames();
   const playbackRate = archiveMode ? 1 : 1.06;
   const writingRate = archiveMode ? 1 : 1.12;
-  const wellBase = 67;
   const listeners = new AbortController();
   const { signal } = listeners;
 
@@ -264,10 +263,6 @@ export function createInkRenderer(canvas, { archiveMode, startup, createCanvas, 
       : { width: 876, height: 570, top: -81, inkX: 153, inkY: 366, wordX: 156, wordY: 226, propScale: 1.12 };
     const scale = Math.min(width * (portrait ? .95 : .92) / scene.width, height * .88 / scene.height, 1.38);
     const stage = { ...scene, portrait, scale, x: (width - scene.width * scale) / 2, y: (height - scene.height * scale) / 2 - scene.top * scale };
-    if (inkFoot) {
-      stage.inkX = (inkFoot.x - stage.x) / scale;
-      stage.inkY = (inkFoot.y - stage.y) / scale - wellBase * stage.propScale;
-    }
     stage.motion = quillTracks(stage);
     return stage;
   }
@@ -800,7 +795,7 @@ export function createInkRenderer(canvas, { archiveMode, startup, createCanvas, 
   }
 
   function paintSurface({ inkX, inkY, propScale, scale }) {
-    const base = wellBase;
+    const base = 67;
     const floor = inkY + base * propScale;
     pool(inkX - 35, floor - 12, 184, 52, '#72529518');
     pool(inkX + 3 * propScale, floor + 1, 34 * propScale, 3.8 * propScale, '#050407b8');

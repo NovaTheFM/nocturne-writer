@@ -8,7 +8,7 @@ export const desks = [
     wall: ['#0a0711', '#171221', '#0b0a16'],
     top: ['#33283f', '#221a30', '#161020'], edge: ['#2d2339', '#100d16'], rim: '#a384bc',
     board: ['#62506b', '#3b2b47', '#201527'], paper: ['#51415e', '#372b46', '#292034'],
-    pose: { scale: .68, x: -130, y: -42 }, ink: [989, 607], bounds: [272, 150, 901, 542], stand: 'easel', sheet: 'fold', city: true,
+    bounds: [272, 150, 901, 542], stand: 'easel', sheet: 'fold', city: true,
   },
   {
     id: 'drafting', title: 'Лунный черновик',
@@ -16,7 +16,7 @@ export const desks = [
     wall: ['#0a0c17', '#191b32', '#0c0d1a'],
     top: ['#363950', '#22263f', '#19172a'], edge: ['#282b47', '#0f1020'], rim: '#9fafd8',
     board: ['#505477', '#30344f', '#231c30'], paper: ['#414960', '#354058', '#283145'],
-    pose: { scale: .76, x: 106, y: -14 }, ink: [369, 642], bounds: [475, 174, 1189, 535], stand: 'wedge', sheet: 'stack', city: false,
+    bounds: [475, 174, 1189, 535], stand: 'wedge', sheet: 'stack', city: false,
   },
   {
     id: 'archive', title: 'Открытый том',
@@ -24,7 +24,7 @@ export const desks = [
     wall: ['#110a17', '#25182c', '#0d0915'],
     top: ['#3c2b40', '#302039', '#211728'], edge: ['#38263e', '#140e1b'], rim: '#c097cd',
     board: ['#674b66', '#432f4e', '#281c33'], paper: ['#53465e', '#40344e', '#302641'],
-    pose: { scale: .64, x: 210, y: -4 }, ink: [555, 629], bounds: [654, 208, 1235, 532], stand: 'cradle', sheet: 'book', city: false,
+    bounds: [654, 208, 1235, 532], stand: 'cradle', sheet: 'book', city: false,
   },
 ];
 
