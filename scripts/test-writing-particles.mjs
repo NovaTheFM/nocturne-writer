@@ -39,13 +39,21 @@ async function observeParticles(selector = '.writing-particle-letter') {
 async function checkShatter(key, paragraph, remaining, count) {
   await observeParticles('.writing-particle-shatter');
   await page.keyboard.press(key);
-  assert.equal(await paragraph.textContent(), remaining);
   const evidence = await page.evaluate(() => window.particleEvidence);
+  assert.equal(await paragraph.textContent(), remaining);
   assert.equal(evidence.concurrent, count, JSON.stringify(evidence));
   assert.equal(evidence.painted, count > 0, JSON.stringify(evidence));
   assert.equal(evidence.hiddenGlyphs, 0, JSON.stringify(evidence));
   assert.equal(await page.locator('.writing-particle-shatter').count(), 0);
   return evidence;
+}
+
+async function selectParagraphText(paragraph, start, end = start) {
+  await paragraph.evaluate((element, { start, end }) => {
+    const editor = window.nocturneApp.nocturneEditor.get('primary');
+    const textStart = editor.view.posAtDOM(element, 0);
+    editor.commands.setTextSelection({ from: textStart + start, to: textStart + end });
+  }, { start, end });
 }
 
 try {
@@ -79,23 +87,38 @@ try {
   const manuscript = page.locator('.page-content-prosemirror[data-pane-id="primary"]');
   const paragraph = manuscript.locator('p').last();
   await paragraph.click();
+  await manuscript.evaluate(editor => {
+    window.firstTypedFrame = new Promise(resolve => {
+      editor.addEventListener('input', () => {
+        const enteredAt = performance.now();
+        requestAnimationFrame(() => resolve({
+          text: editor.lastElementChild.textContent,
+          hiddenGlyphs: CSS.highlights.get('nocturne-writing-particles')?.size || 0,
+          overlays: document.querySelectorAll('.writing-particle-letter').length,
+          afterInputMs: performance.now() - enteredAt,
+        }));
+      }, { once: true });
+    });
+  });
   await observeParticles();
   await page.keyboard.type('Nocturne', { delay: 20 });
   await page.screenshot({ path: resolve(output, 'letters-in-motion.png') });
+  const firstTypedFrame = await page.evaluate(() => window.firstTypedFrame);
+  assert.match(firstTypedFrame.text, /^N/u);
+  assert.equal(firstTypedFrame.hiddenGlyphs, 0, JSON.stringify(firstTypedFrame));
+  assert.equal(firstTypedFrame.overlays, 0, JSON.stringify(firstTypedFrame));
   const normal = await page.evaluate(() => window.particleEvidence);
-  assert.ok(normal.concurrent >= 2 && normal.hiddenGlyphs >= 2 && normal.painted, JSON.stringify(normal));
+  assert.ok(normal.concurrent >= 2 && normal.hiddenGlyphs === 0 && normal.painted, JSON.stringify(normal));
   assert.equal(await manuscript.locator('p').last().textContent(), 'Nocturne');
   assert.equal(await page.locator('.writing-particle-letter').count(), 0);
-  assert.equal(await page.evaluate(() => CSS.highlights.get('nocturne-writing-particles').size), 0);
-  results.push({ name: 'Letters assemble from particles, overlap during fast typing, and leave the manuscript intact', status: 'PASS', normal });
+  results.push({ name: 'Typed text is visible on the first frame while particles follow and overlap', status: 'PASS', firstTypedFrame, normal });
 
   const backward = await checkShatter('Backspace', paragraph, 'Nocturn', 1);
-  await page.keyboard.press('Home');
+  await selectParagraphText(paragraph, 0);
   const forward = await checkShatter('Delete', paragraph, 'octurn', 1);
-  await page.keyboard.press('Shift+ArrowRight');
-  await page.keyboard.press('Shift+ArrowRight');
+  await selectParagraphText(paragraph, 0, 2);
   const selected = await checkShatter('Delete', paragraph, 'turn', 2);
-  await page.keyboard.press('End');
+  await selectParagraphText(paragraph, 4);
   await checkShatter('Delete', paragraph, 'turn', 0);
   results.push({ name: 'Backspace, Delete, and selection removal draw particles for exactly the deleted letters', status: 'PASS', backward, forward, selected });
 
@@ -116,7 +139,7 @@ try {
   await observeParticles();
   await page.keyboard.insertText(' Луна');
   const rustCanvas = await page.evaluate(() => window.particleEvidence);
-  assert.ok(rustCanvas.concurrent >= 2 && rustCanvas.painted && rustCanvas.canvasBlocks >= 1, JSON.stringify(rustCanvas));
+  assert.ok(rustCanvas.concurrent >= 2 && rustCanvas.painted && rustCanvas.hiddenGlyphs === 0 && rustCanvas.canvasBlocks >= 1, JSON.stringify(rustCanvas));
   await canvas.waitFor({ state: 'visible' });
   assert.equal(await manuscript.locator('p').last().textContent(), 'Nocturne Луна');
   results.push({ name: 'Particle letters work with Rust, Canvas, pagination, and committed text input', status: 'PASS', rustCanvas });

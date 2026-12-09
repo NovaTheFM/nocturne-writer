@@ -6363,14 +6363,8 @@ body.theme-paper .mini-text-btn:hover {
   contain: strict;
 }
 
-::highlight(nocturne-writing-particles) {
-  color: transparent;
-  text-shadow: none;
-}
-
 @media print, (forced-colors: active), (prefers-reduced-motion: reduce) {
   .writing-particle-letter { display: none; }
-  ::highlight(nocturne-writing-particles) { color: currentColor; }
 }
 
 .anim-letter {

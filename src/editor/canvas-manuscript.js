@@ -1,5 +1,4 @@
 import { visualFrames } from '../core/visual-frames.js';
-import { writingParticlesHighlight } from '../ui/writing-particles.js';
 import { writingLayout } from './rust-writing-engine.js';
 
 const INK = 'nocturne-canvas-ink';
@@ -57,12 +56,11 @@ function lineOffsets(kernel, context, node, rects, style, range, first, last) {
     : kernel.lineStart(value.length, rects[index].top, bottomAt);
 }
 
-function blockRuns(kernel, context, element, top, bottom, origin, range, assembling) {
+function blockRuns(kernel, context, element, top, bottom, origin, range) {
   const document = element.ownerDocument, window = document.defaultView;
   const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
   const runs = [];
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if (assembling.has(node)) return [];
     const value = node.data;
     if (!value.trim()) continue;
     if (!TEXT.test(value)) return [];
@@ -203,16 +201,13 @@ class CanvasManuscript {
       else last = middle;
     }
     const range = document.createRange(), runs = [];
-    // The active block lets the browser reveal each glyph when its particles finish.
-    const assembling = new Set();
-    for (const glyph of window.CSS.highlights.get(writingParticlesHighlight) ?? []) assembling.add(glyph.startContainer);
     for (let index = first; index < this.blocks.length; index++) {
       const element = view.nodeDOM(this.blocks[index]);
       if (!(element instanceof window.HTMLElement)) continue;
       const box = element.getBoundingClientRect();
       if (box.top >= bottom) break;
       if (box.bottom > top && box.top < bottom && window.getComputedStyle(element).opacity === '1') {
-        runs.push(...blockRuns(kernel, context, element, top, bottom, left, range, assembling));
+        runs.push(...blockRuns(kernel, context, element, top, bottom, left, range));
       }
     }
 
