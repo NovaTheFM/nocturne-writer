@@ -60,7 +60,7 @@ import { legacyAstToHtml, plainTextFromTiptapJson, textToLegacyAst } from './edi
 import { aiIcon, iconSvg } from './ui/icons.js';
 import { manageModalFocus } from './ui/modal-focus.js';
 import { updateRangeMotion } from './ui/range-motion.js';
-import { clearWritingParticles, playWritingParticles } from './ui/writing-particles.js';
+import { captureWritingShatter, clearWritingParticles, playWritingParticles } from './ui/writing-particles.js';
 import Sortable from './vendor/sortablejs/sortable.complete.esm.js';
 import { fastdom } from './vendor/fastdom/fastdom.js';
 import { gsap, Flip } from './vendor/gsap/gsap-flip.bundle.js';
@@ -4173,6 +4173,7 @@ class NocturneWriter {
     document.addEventListener('paste', (event) => this.handlePaste(event));
     document.addEventListener('contextmenu', (event) => this.handleContextMenu(event));
     document.addEventListener('dblclick', (event) => this.handleDoubleClick(event));
+    document.addEventListener('keydown', (event) => this.queueWritingShatter(event), true);
     document.addEventListener('keydown', (event) => this.handleKeydown(event));
     document.addEventListener('keyup', (event) => this.handleKeyup(event));
     window.addEventListener('blur', () => {
@@ -6579,6 +6580,7 @@ class NocturneWriter {
   handleBeforeInput(event) {
     const editable = event.target.closest?.('.page-content');
     if (!editable) return;
+    this.queueWritingShatter(event);
     if (this.nocturneEditor?.getByElement(event.target)) {
       if (this.state.reviewMode === 'editor') event.preventDefault();
       return;
@@ -16885,8 +16887,33 @@ class NocturneWriter {
     return false;
   }
 
+  canAnimateWritingParticles() {
+    return this.state.settings.writingAnimation === 'particles' && this.state.reviewMode !== 'editor'
+      && !this.shouldReduceSurfaceMotion() && !window.matchMedia('(forced-colors: active)').matches;
+  }
+
+  queueWritingShatter(event) {
+    if (this.state.settings.writingAnimation !== 'particles' || event.isComposing || this.isComposing) return;
+    const fromKey = event.type === 'keydown';
+    const deletion = fromKey ? event.key : event.inputType;
+    if (fromKey ? !['Backspace', 'Delete'].includes(deletion) || document.getSelection()?.isCollapsed
+      : !/^delete(?:(?:Content|Word|SoftLine|HardLine)(?:Backward|Forward)|ByCut)$/u.test(deletion)) return;
+    const editable = event.target.closest?.('.page-content');
+    if (!editable || !this.isEditable(editable) || !this.canAnimateWritingParticles()) return;
+    const target = event.getTargetRanges?.()[0];
+    const shatter = captureWritingShatter(editable, target, deletion === 'Backspace' || deletion.endsWith('Backward'));
+    if (!shatter) return;
+    // ProseMirror can handle selected text on keydown without firing beforeinput.
+    this.pendingWritingShatter = shatter;
+    setTimeout(() => {
+      if (this.pendingWritingShatter !== shatter) return;
+      this.pendingWritingShatter = null;
+      if (this.canAnimateWritingParticles()) shatter();
+    }, 0);
+  }
+
   animateWritingParticles(editable, text) {
-    if (this.state.reviewMode === 'editor' || this.shouldReduceSurfaceMotion() || window.matchMedia('(forced-colors: active)').matches) return;
+    if (!this.canAnimateWritingParticles()) return;
     const view = this.state.settings.experimentalCanvasManuscript ? this.nocturneEditor.getByElement(editable)?.view : null;
     if (playWritingParticles(editable, text, view ? () => scheduleCanvasManuscript(view) : undefined) && view) {
       suspendCanvasManuscript(view);

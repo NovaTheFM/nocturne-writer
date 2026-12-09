@@ -15,13 +15,13 @@ const server = spawn(process.execPath, ['server.mjs'], { env: { ...process.env, 
 const results = [];
 let browser, page;
 
-async function observeTyping() {
-  await page.evaluate(() => {
+async function observeParticles(selector = '.writing-particle-letter') {
+  await page.evaluate(selector => {
     window.particleEvidence = new Promise(resolve => {
       const start = performance.now();
       const evidence = { concurrent: 0, hiddenGlyphs: 0, painted: false, canvasBlocks: 0 };
       const inspect = now => {
-        const letters = [...document.querySelectorAll('.writing-particle-letter')];
+        const letters = [...document.querySelectorAll(selector)];
         evidence.concurrent = Math.max(evidence.concurrent, letters.length);
         evidence.hiddenGlyphs = Math.max(evidence.hiddenGlyphs, CSS.highlights.get('nocturne-writing-particles')?.size || 0);
         if (letters.length && !evidence.painted) {
@@ -33,7 +33,19 @@ async function observeTyping() {
       };
       requestAnimationFrame(inspect);
     });
-  });
+  }, selector);
+}
+
+async function checkShatter(key, paragraph, remaining, count) {
+  await observeParticles('.writing-particle-shatter');
+  await page.keyboard.press(key);
+  assert.equal(await paragraph.textContent(), remaining);
+  const evidence = await page.evaluate(() => window.particleEvidence);
+  assert.equal(evidence.concurrent, count, JSON.stringify(evidence));
+  assert.equal(evidence.painted, count > 0, JSON.stringify(evidence));
+  assert.equal(evidence.hiddenGlyphs, 0, JSON.stringify(evidence));
+  assert.equal(await page.locator('.writing-particle-shatter').count(), 0);
+  return evidence;
 }
 
 try {
@@ -65,8 +77,9 @@ try {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
 
   const manuscript = page.locator('.page-content-prosemirror[data-pane-id="primary"]');
-  await manuscript.locator('p').last().click();
-  await observeTyping();
+  const paragraph = manuscript.locator('p').last();
+  await paragraph.click();
+  await observeParticles();
   await page.keyboard.type('Nocturne', { delay: 20 });
   await page.screenshot({ path: resolve(output, 'letters-in-motion.png') });
   const normal = await page.evaluate(() => window.particleEvidence);
@@ -76,18 +89,31 @@ try {
   assert.equal(await page.evaluate(() => CSS.highlights.get('nocturne-writing-particles').size), 0);
   results.push({ name: 'Letters assemble from particles, overlap during fast typing, and leave the manuscript intact', status: 'PASS', normal });
 
+  const backward = await checkShatter('Backspace', paragraph, 'Nocturn', 1);
+  await page.keyboard.press('Home');
+  const forward = await checkShatter('Delete', paragraph, 'octurn', 1);
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('Shift+ArrowRight');
+  const selected = await checkShatter('Delete', paragraph, 'turn', 2);
+  await page.keyboard.press('End');
+  await checkShatter('Delete', paragraph, 'turn', 0);
+  results.push({ name: 'Backspace, Delete, and selection removal draw particles for exactly the deleted letters', status: 'PASS', backward, forward, selected });
+
   await page.evaluate(async () => {
     const app = window.nocturneApp;
     Object.assign(app.state.settings, { experimentalRustWritingEngine: true, experimentalCanvasManuscript: true, autoPaginate: true, writerSyntax: false });
     await app.syncRustWritingEngine();
     await document.fonts.ready;
     app.applySettings();
+    const editor = app.nocturneEditor.get('primary');
+    editor.commands.setContent('<p>Первая строка остаётся на холсте.</p><p>Nocturne</p>');
+    editor.commands.focus('end');
     app.nocturneEditor.flushVisualPages('primary');
   });
   const canvas = page.locator('.visual-page-shell[data-pane-id="primary"] > .canvas-manuscript');
   await canvas.waitFor({ state: 'visible' });
   await page.keyboard.press('End');
-  await observeTyping();
+  await observeParticles();
   await page.keyboard.insertText(' Луна');
   const rustCanvas = await page.evaluate(() => window.particleEvidence);
   assert.ok(rustCanvas.concurrent >= 2 && rustCanvas.painted && rustCanvas.canvasBlocks >= 1, JSON.stringify(rustCanvas));
@@ -95,10 +121,15 @@ try {
   assert.equal(await manuscript.locator('p').last().textContent(), 'Nocturne Луна');
   results.push({ name: 'Particle letters work with Rust, Canvas, pagination, and committed text input', status: 'PASS', rustCanvas });
 
+  const canvasDeletion = await checkShatter('Backspace', paragraph, 'Nocturne Лун', 1);
+  assert.ok(canvasDeletion.canvasBlocks >= 1, JSON.stringify(canvasDeletion));
+  results.push({ name: 'A deleted letter scatters with Rust and Canvas active', status: 'PASS', canvasDeletion });
+
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.keyboard.insertText('!');
   assert.equal(await page.locator('.writing-particle-letter').count(), 0);
-  assert.equal(await manuscript.locator('p').last().textContent(), 'Nocturne Луна!');
+  assert.equal(await manuscript.locator('p').last().textContent(), 'Nocturne Лун!');
+  await checkShatter('Backspace', paragraph, 'Nocturne Лун', 0);
   assert.equal(await page.evaluate(async () => (await window.nocturneApp.db.get('settings', 'app')).value.writingAnimation), 'particles');
   results.push({ name: 'The choice persists and respects reduced motion', status: 'PASS' });
 
