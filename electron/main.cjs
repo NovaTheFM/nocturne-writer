@@ -20,7 +20,7 @@ ipcMain.handle('nocturne:interface-language', async (_event, locale) => {
   return true;
 });
 const devUrl = process.env.NOCTURNE_DEV_URL || process.env.ELECTRON_DEV_URL || '';
-const passedOptions = [...process.argv.slice(2), ...(process.env.NOCTURNE_STARTUP_FLAGS || '').split(/\s+/)];
+const passedOptions = [...process.argv.slice(1), ...(process.env.NOCTURNE_STARTUP_FLAGS || '').split(/\s+/)];
 const startupQuery = Object.fromEntries(['skip-preloader', 'auto-language-english', 'skip-tutorial']
   .filter(flag => passedOptions.includes(`--${flag}`))
   .map(flag => [flag, '1']));

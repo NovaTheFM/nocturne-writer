@@ -7,7 +7,7 @@ import { beginVisualResize, calculateVisualPages, disposeVisualPagination, paint
 import { NocturneWriterAnalysis, writerAnalysisKey } from './writer-analysis.js';
 import { paginationPluginKey } from './pagination-state.js';
 import { writingLayout, writingSmartInput } from './rust-writing-engine.js';
-import { canvasManuscriptAvailable, refreshCanvasManuscript, suspendCanvasManuscript, scheduleCanvasManuscript, syncCanvasTextOverlays } from './canvas-manuscript.js';
+import { canvasManuscriptAvailable, refreshCanvasManuscript, resumeCanvasManuscript, suspendCanvasManuscript, syncCanvasTextOverlays } from './canvas-manuscript.js';
 import { revealViewportSelection, viewportPaginationActive } from './viewport-pagination.js';
 import { normalizeTypoToken } from '../core/typos.js';
 import { uid, buildSummary, buildSummaryFromText } from '../core/utils.js';
@@ -721,7 +721,7 @@ export class NocturneEditorBridge {
       onSelectionUpdate: ({ editor: selectionEditor }) => {
         const instance = [...this.instances.values()].find((inst) => inst.editor === selectionEditor);
         if (instance) {
-          if (selectionEditor.state.selection.empty) scheduleCanvasManuscript(selectionEditor.view);
+          if (selectionEditor.state.selection.empty) resumeCanvasManuscript(selectionEditor.view);
           else suspendCanvasManuscript(selectionEditor.view);
           updateActivePageHighlight(selectionEditor, instance.pageShell);
           const settings = this.getSettings?.() || {};

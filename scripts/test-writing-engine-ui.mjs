@@ -116,6 +116,31 @@ async function canvasEvidence() {
       return { x, y: y + height / 2, height };
     });
   });
+  await canvas.evaluate(element => {
+    const probe = { ranges: [...CSS.highlights.get('nocturne-canvas-ink')], hiddenChanges: 0 };
+    probe.observer = new MutationObserver(records => { probe.hiddenChanges += records.length; });
+    probe.observer.observe(element, { attributes: true, attributeFilter: ['hidden'] });
+    window.clickInk = probe;
+  });
+  const clickInk = [];
+  for (const index of [10, 24, 5]) {
+    await page.mouse.move(points[index].x, points[index].y);
+    await page.mouse.down();
+    clickInk.push(await canvas.evaluate(async element => {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const ranges = CSS.highlights.get('nocturne-canvas-ink');
+      return { visible: !element.hidden, sameRanges: window.clickInk.ranges.every(range => ranges.has(range)) };
+    }));
+    await page.mouse.up();
+  }
+  assert.ok(clickInk.every(sample => sample.visible && sample.sameRanges), JSON.stringify(clickInk));
+  const hiddenChanges = await canvas.evaluate(() => {
+    const { observer, hiddenChanges } = window.clickInk;
+    observer.disconnect();
+    delete window.clickInk;
+    return hiddenChanges;
+  });
+  assert.equal(hiddenChanges, 0);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.evaluate(() => {
     const layer = window.nocturneApp.ensureNocturneSelectionLayer();
@@ -139,6 +164,7 @@ async function canvasEvidence() {
     const { x, y, height } = points[offset];
     await page.mouse.move(x, y + height * jitter);
     if (wait) await delay(wait);
+    if (wait >= 4) await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   }
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const sweep = await page.evaluate(() => {
@@ -239,7 +265,7 @@ async function canvasEvidence() {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await canvasMode(false);
   await canvas.waitFor({ state: 'detached' });
-  return { ...pixels, bufferedScroll, selectionFrames: sweep.length, fixedEdgeDrift: Math.max(...sweep.map(frame => Math.abs(frame.right - sweep[0].right))), switchFrame };
+  return { ...pixels, clickInk, bufferedScroll, selectionFrames: sweep.length, fixedEdgeDrift: Math.max(...sweep.map(frame => Math.abs(frame.right - sweep[0].right))), switchFrame };
 }
 
 const docContent = {
@@ -498,7 +524,8 @@ try {
   await chooseDefaultInterfaceLanguage(page);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.waitForFunction(() => window.nocturneApp.startupInteractionReady);
-  if (native) await page.locator('#whats-new-overlay [data-action="close-whats-new"]').click();
+  const unattendedStartup = await page.evaluate(() => document.documentElement.matches('[data-skip-preloader][data-auto-language-english][data-skip-tutorial]'));
+  if (native && !unattendedStartup) await page.locator('#whats-new-overlay [data-action="close-whats-new"]').click();
   assert.equal((await status(page)).enabled, false);
   assert.equal(assets.length, 0);
   const docId = await page.evaluate(async () => {

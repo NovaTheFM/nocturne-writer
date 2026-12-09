@@ -94,6 +94,21 @@ npm run dev          # starts dev server on http://localhost:5173
 
 Open `http://localhost:5173` in a browser.
 
+For editor and other development checks that start after onboarding, use the quick startup flags:
+
+```bash
+npm run dev -- --skip-preloader --auto-language-english --skip-tutorial
+npm run electron:start -- --skip-preloader --auto-language-english --skip-tutorial
+```
+
+Each flag applies to the current launch. The app still waits for its startup services. Together the flags also bypass the automatic Electron release and welcome popups. The same flags can be appended to `npm run electron:dev --` or passed to the unified tester:
+
+```bash
+node scripts/test-app.mjs --platform=desktop --only=writing-engine-browser,writing-engine-electron --artifacts=off --skip-preloader --auto-language-english --skip-tutorial
+```
+
+Use the ordinary launch for preloader, onboarding, tutorial, and release-dialog tests. Use a matching interface language for suites that target localized controls by name.
+
 Source syntax and pure document adapter checks (no vendor rebuild):
 ```bash
 npm run check

@@ -128,17 +128,16 @@ class CanvasManuscript {
     this.onPress = event => {
       if (event.button !== 0 || !event.isPrimary) return;
       this.selectionPointer = event.pointerId;
-      this.clear();
     };
     this.onRelease = event => {
       if (this.selectionPointer !== event.pointerId) return;
       this.selectionPointer = null;
-      this.schedule();
+      this.resume();
     };
     this.onSelection = () => {
-      if (!view.hasFocus() || this.selectionPointer != null) return;
+      if (!view.hasFocus()) return;
       const selection = this.document.getSelection();
-      if (selection?.isCollapsed && this.canvas.hidden) this.schedule();
+      if (selection?.isCollapsed) this.resume();
       else if (selection && !selection.isCollapsed && view.dom.contains(selection.anchorNode) && !this.canvas.hidden) this.clear();
     };
     this.onBlur = () => { this.selectionPointer = null; };
@@ -160,6 +159,10 @@ class CanvasManuscript {
       this.frame = 0;
       this.paint();
     });
+  }
+
+  resume() {
+    if (this.selectionPointer == null && !this.coversViewport()) this.schedule();
   }
 
   coversViewport() {
@@ -208,7 +211,6 @@ class CanvasManuscript {
     this.coveredByTextOverlays = this.hasTextOverlays();
     if (!kernel || !context || context.isContextLost?.() || !scroll || !pageShell.isConnected
       || view.isDestroyed || view.composing || document.fonts?.status === 'loading'
-      || this.selectionPointer != null
       || (view.hasFocus() && (!view.state.selection.empty || selection && !selection.isCollapsed && view.dom.contains(selection.anchorNode)))
       || this.coveredByTextOverlays || view.dom.closest('.sentence-focus-on, .lens-dialogues, .lens-descriptions')
       || document.body.classList.contains('resizing-workspace')
@@ -347,6 +349,10 @@ export function refreshCanvasManuscript(view, pageShell, enabled) {
 
 export function suspendCanvasManuscript(view) {
   surfaces.get(view)?.clear();
+}
+
+export function resumeCanvasManuscript(view) {
+  surfaces.get(view)?.resume();
 }
 
 export function scheduleCanvasManuscript(view) {

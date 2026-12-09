@@ -10,7 +10,10 @@ import { writeReports, reportStatus } from './qa/report.mjs';
 import { featureInventory, featureObservation } from './qa/feature-inventory.mjs';
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');process.chdir(root);
-const {values}=parseArgs({options:{platform:{type:'string',default:'all'},mode:{type:'string',default:'full'},artifacts:{type:'string',default:'auto'},'native-android':{type:'string',default:'auto'},trace:{type:'string',default:'failures'},seed:{type:'string',default:'20261004'},steps:{type:'string',default:'6'},repeat:{type:'string',default:'1'},only:{type:'string'},output:{type:'string'},'android-serial':{type:'string'},'fail-fast':{type:'boolean'},list:{type:'boolean'},help:{type:'boolean'}}});
+const startupOptions=['skip-preloader','auto-language-english','skip-tutorial'];
+const {values}=parseArgs({options:{platform:{type:'string',default:'all'},mode:{type:'string',default:'full'},artifacts:{type:'string',default:'auto'},'native-android':{type:'string',default:'auto'},trace:{type:'string',default:'failures'},seed:{type:'string',default:'20261004'},steps:{type:'string',default:'6'},repeat:{type:'string',default:'1'},only:{type:'string'},output:{type:'string'},'android-serial':{type:'string'},'fail-fast':{type:'boolean'},list:{type:'boolean'},help:{type:'boolean'},...Object.fromEntries(startupOptions.map(flag=>[flag,{type:'boolean'}]))}});
+const startupFlags=startupOptions.filter(flag=>values[flag]).map(flag=>`--${flag}`);
+const launchEnvironment=startupFlags.length ? {NOCTURNE_STARTUP_FLAGS:[process.env.NOCTURNE_STARTUP_FLAGS,...startupFlags].filter(Boolean).join(' ')} : {};
 if(values.help){console.log(`Nocturne App Tester
 node scripts/test-app.mjs [options]
   --platform=all|desktop|android     Target (default all)
@@ -23,6 +26,8 @@ node scripts/test-app.mjs [options]
   --repeat=NUMBER                  Repeat selected checks, 1..10
   --only=ID,ID --fail-fast --list  Selection and execution
   --output=PATH                    Reports inside this workspace
+  --skip-preloader --auto-language-english --skip-tutorial
+                                   Shortcuts for Browser and Electron startup
 No dependency installation, APK installation, app data clearing or network publication.`);process.exit(0);}
 for(const[key,allowed]of [['platform',['all','desktop','android']],['mode',['smoke','full']],['artifacts',['auto','required','off']],['native-android',['auto','required','off']],['trace',['failures','all','off']]])if(!allowed.includes(values[key]))throw new Error(`Invalid --${key}: ${values[key]}`);
 for(const[key,max]of [['steps',30],['repeat',10],['seed',4294967295]]){const number=Number(values[key]);if(!Number.isInteger(number)||number<(key==='seed'?0:1)||number>max)throw new Error(`Invalid --${key}`);values[key]=number;}
@@ -53,7 +58,7 @@ try {
 let interrupted=false,activeChild;
 const stop=()=>{interrupted=true;killOwnedProcess(activeChild);};process.once('SIGINT',stop);process.once('SIGTERM',stop);
 const commit=spawnSync('git',['rev-parse','--short','HEAD'],{encoding:'utf8',windowsHide:true}).stdout?.trim()||'unknown';
-const replay=['node scripts/test-app.mjs',`--platform=${values.platform}`,`--mode=${values.mode}`,`--seed=${values.seed}`,`--steps=${values.steps}`,`--repeat=${values.repeat}`,`--artifacts=${values.artifacts}`,`--native-android=${values['native-android']}`,`--trace=${values.trace}`,values.only?`--only=${values.only}`:'',values['android-serial']?`--android-serial=${values['android-serial']}`:'',values['fail-fast']?'--fail-fast':''].filter(Boolean).join(' ');
+const replay=['node scripts/test-app.mjs',`--platform=${values.platform}`,`--mode=${values.mode}`,`--seed=${values.seed}`,`--steps=${values.steps}`,`--repeat=${values.repeat}`,`--artifacts=${values.artifacts}`,`--native-android=${values['native-android']}`,`--trace=${values.trace}`,values.only?`--only=${values.only}`:'',values['android-serial']?`--android-serial=${values['android-serial']}`:'',values['fail-fast']?'--fail-fast':'',...startupFlags].filter(Boolean).join(' ');
 const report={startedAt:new Date().toISOString(),options,commit,environment:{node:process.version,platform:platform(),arch:arch(),cpus:cpus().length},status:'RUNNING',results:[],replay,diagnostics:DIAGNOSTIC_SCRIPTS};
 for(let iteration=1;iteration<=values.repeat;iteration++)for(const check of selected)report.results.push({...check,iteration,status:'PENDING'});
 const exists=async filename=>{try{await access(filename);return true;}catch{return false;}};
@@ -71,7 +76,7 @@ try{
     const started=Date.now();
     const instrument=check.executable===process.execPath&&(check.ports.length||check.id==='cross-platform-journey')&&check.id!=='pagination-performance';
     const execution={...check,timeout:check.id==='cross-platform-journey'?check.timeout+Math.max(0,values.steps-6)*profilesCount(values.platform,values.mode)*5000:check.timeout,args:instrument?['--import',pathToFileURL(join(root,'scripts/qa/observe-playwright.mjs')).href,...check.args]:check.args};
-    const result=await runCheck(execution,{root,directory:caseDirectory,onChild:child=>activeChild=child,env:{NOCTURNE_QA_DIR:caseDirectory,NOCTURNE_QA_SUITE:check.id,NOCTURNE_QA_PLATFORM:values.platform,NOCTURNE_QA_MODE:values.mode,NOCTURNE_QA_SEED:String(values.seed),NOCTURNE_QA_STEPS:String(values.steps),NOCTURNE_QA_TRACE:values.trace, ...(values['android-serial']?{NOCTURNE_ANDROID_SERIAL:values['android-serial']}:{})}});
+    const result=await runCheck(execution,{root,directory:caseDirectory,onChild:child=>activeChild=child,env:{...launchEnvironment,NOCTURNE_QA_DIR:caseDirectory,NOCTURNE_QA_SUITE:check.id,NOCTURNE_QA_PLATFORM:values.platform,NOCTURNE_QA_MODE:values.mode,NOCTURNE_QA_SEED:String(values.seed),NOCTURNE_QA_STEPS:String(values.steps),NOCTURNE_QA_TRACE:values.trace, ...(values['android-serial']?{NOCTURNE_ANDROID_SERIAL:values['android-serial']}:{})}});
     Object.assign(check,result);if(interrupted)check.status='CANCELLED';
     if(check.id==='native-android'&&await exists(join(caseDirectory,'results.json'))){const native=JSON.parse(await readFile(join(caseDirectory,'results.json'),'utf8'));if(native.status==='SKIP'){check.status='SKIP';check.reason=native.reason;}}
     const archived=await archiveEvidence(qaRoot,caseDirectory,started);
