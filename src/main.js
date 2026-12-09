@@ -478,7 +478,7 @@ class NocturneWriter {
     if (startupPreloaderSkipped && startupEnglish && startupTutorialSkipped) return;
 
     // Check if new version first run (specifically for Electron desktop users)
-    const currentVersion = '1.2.5';
+    const currentVersion = '1.2.6';
     const showWhatsNew = this.runtime.isElectron && this.state.settings.lastSeenVersion !== currentVersion;
     if (openedNativeFiles) {
       this.state.settings.lastSeenVersion = currentVersion;
@@ -23848,7 +23848,7 @@ ${raw}`;
       format: 'nocturnedump',
       version: 1,
       appName: 'Nocturne Writer',
-      appVersion: '1.2.5',
+      appVersion: '1.2.6',
       schemaVersion: 4,
       exportedAt: new Date().toISOString(),
       encrypted: !!this.state.settings.e2e,
@@ -24316,7 +24316,24 @@ ${raw}`;
             <h2 style="text-align: center; margin: 0 0 4px; font-size: 22px; color: var(--text-main); font-weight: 700;">Что нового</h2>
             <p style="text-align: center; margin: 0 0 20px; font-size: 13px; color: var(--text-muted, #a1a1aa);">Луна хочет рассказать вам о новинках!</p>
             <div class="whats-new-body" style="max-height: 280px; overflow-y: auto; padding-right: 8px; font-size: 14px; line-height: 1.6; color: var(--text-main);">
-              <p style="margin: 0 0 16px; font-weight: 600; color: var(--accent);">Версия 1.2.5</p>
+              <p style="margin: 0 0 16px; font-weight: 600; color: var(--accent);">Версия 1.2.6</p>
+
+              <p style="margin: 0 0 4px; font-weight: 600;">Редактор</p>
+              <ul style="margin: 0 0 16px; padding-left: 20px;">
+                <li>В длинных рукописях Rust + Canvas переиспользует отрисованный текст при прокрутке. Это сокращает число перерисовок.</li>
+                <li>При одиночном щелчке строки остаются на месте, а каретка ставится в выбранную точку.</li>
+              </ul>
+              <p style="margin: 0 0 4px; font-weight: 600;">Перетаскивание</p>
+              <ul style="margin: 0 0 16px; padding-left: 20px;">
+                <li>В левом списке глав предпросмотр сохраняется до посадки. Карточка плавно продолжает движение с точки отпускания.</li>
+                <li>В больших списках Базы знаний Rust рассчитывает место вставки разделителя. Анимация обновляется для карточек, которые сдвигаются.</li>
+              </ul>
+              <p style="margin: 0 0 4px; font-weight: 600;">Тестовый запуск</p>
+              <ul style="margin: 0 0 16px; padding-left: 20px;">
+                <li>Флаги запуска позволяют пропустить заставку и обучение и включить английский на время сессии.</li>
+              </ul>
+              <hr style="border: 0; border-top: 1px solid var(--border); margin: 20px 0;">
+              <p style="margin: 0 0 16px; font-weight: 600; color: var(--accent);">Версия 1.2.5 (архив)</p>
 
               <p style="margin: 0 0 4px; font-weight: 600;">Заставка и ночной фон</p>
               <ul style="margin: 0 0 16px; padding-left: 20px;">
