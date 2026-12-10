@@ -33,33 +33,7 @@ body.mobile-shell-active .night-sky-enabled .main-workspace::before { opacity: 0
   transition: opacity 230ms ease;
 }
 
-.night-stars-softened > :is(.night-star, .night-meteor) { filter: blur(var(--star-blur)); }
-.night-star {
-  position: absolute;
-  display: block;
-  width: var(--star-size);
-  aspect-ratio: 1;
-  translate: -50% -50%;
-  rotate: var(--star-angle);
-  --star-light: color-mix(in srgb, var(--star-tint) 76%, var(--accent));
-  background: radial-gradient(circle, #f8f4ff 0%, var(--star-light) 9%, transparent 32%);
-  opacity: calc(var(--star-rest) * .5);
-}
-.night-stars-lit .night-star {
-  background:
-    radial-gradient(circle, #fff 0%, var(--star-light) 11%, transparent 27%),
-    radial-gradient(circle, color-mix(in srgb, var(--star-light) 60%, transparent), transparent 67%);
-  opacity: var(--star-rest);
-}
-.night-stars-lit .night-star-bright::after {
-  content: '';
-  position: absolute;
-  inset: -24%;
-  background:
-    radial-gradient(ellipse 4% 51%, color-mix(in srgb, var(--star-light) 79%, transparent), transparent 99%),
-    radial-gradient(ellipse 42% 3%, color-mix(in srgb, var(--star-light) 65%, transparent), transparent 98%);
-}
-.theme-paper .night-star { --star-light: color-mix(in srgb, var(--accent) 55%, #efe3d9); }
+.night-stars-softened > .night-meteor { filter: blur(var(--star-blur)); }
 
 .night-meteor {
   position: absolute;

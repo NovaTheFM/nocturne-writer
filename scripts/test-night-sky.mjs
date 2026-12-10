@@ -86,14 +86,13 @@ try {
   }), [false, true, true]);
   const profiles = ['glow', 'flicker', 'flare', 'sleeper'];
   await page.waitForFunction(types => types.every(type => window.nocturneApp.nightSky.stars.some(star =>
-    star.node.dataset.profile === type && star.animation)), profiles);
+    star.kind === type && star.pulse)), profiles);
   const pulses = await page.evaluate(types => {
     const { stars } = window.nocturneApp.nightSky;
     return types.map(type => {
-      const star = stars.find(star => star.node.dataset.profile === type && star.animation);
-      return { type, duration: star.animation.effect.getTiming().duration,
-        points: star.animation.effect.getKeyframes().map(frame => Number(frame.opacity)),
-        pause: star.nextPulse - star.animation.startTime - star.animation.effect.getTiming().duration };
+      const star = stars.find(star => star.kind === type && star.pulse);
+      const { start, duration, frames } = star.pulse;
+      return { type, duration, points: frames.map(([, opacity]) => opacity), pause: performance.timeOrigin + star.nextPulse - start - duration };
     });
   }, profiles);
   assert.ok(new Set(pulses.map(pulse => pulse.points.length)).size >= 3, JSON.stringify(pulses));

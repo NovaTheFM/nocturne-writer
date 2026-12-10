@@ -1450,10 +1450,11 @@ body.resizing-workspace .note-card {
 }
 
 .editor-scroll-area {
+  --editor-scroll-inline-padding: 20px;
   flex: 1;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 80px 20px;
+  padding: 80px var(--editor-scroll-inline-padding);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1463,6 +1464,11 @@ body.resizing-workspace .note-card {
 }
 .editor-scroll-area.manuscript-scroll {
   will-change: scroll-position;
+}
+.editor-scroll-area.manuscript-native-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+  padding-inline-end: calc(var(--editor-scroll-inline-padding) - var(--manuscript-scrollbar-delta, 0px));
 }
 .page {
   width: 794px;

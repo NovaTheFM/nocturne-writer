@@ -275,9 +275,6 @@ class CanvasManuscript {
       });
     }
     const firstTile = Math.floor(start / tileHeight), lastTile = Math.ceil(end / tileHeight);
-    for (const index of this.tiles.keys()) {
-      if (index < firstTile || index >= lastTile) this.retireTile(index);
-    }
     const missing = [];
     for (let index = firstTile; index < lastTile; index++) {
       if (!this.tiles.has(index)) missing.push(index);
@@ -285,20 +282,26 @@ class CanvasManuscript {
     const distance = index => Math.max(visibleStart - (index + 1) * tileHeight, index * tileHeight - visibleEnd, 0);
     missing.sort((a, b) => distance(a) - distance(b));
     const batch = initial ? missing.length : 1;
-    for (const index of missing.slice(0, batch)) {
+    const pending = missing.slice(0, batch).map(index => {
       const top = Math.max(paperTop, index * tileHeight) / ratio - origin;
       const bottom = Math.min(paperBottom, (index + 1) * tileHeight) / ratio - origin;
-      this.paintTile(kernel, index, { top, bottom, left, right }, ratio, width,
-        localLeft, top - paper.top - pageShell.clientTop);
+      const runs = this.measureTile(kernel, { top, bottom, left, right });
+      return { index, runs, height: bottom - top, localTop: top - paper.top - pageShell.clientTop };
+    });
+    for (const index of this.tiles.keys()) {
+      if (index < firstTile || index >= lastTile) this.retireTile(index);
+    }
+    for (const { index, runs, height, localTop } of pending) {
+      this.paintTile(index, runs, height, ratio, width, localLeft, localTop);
     }
     layer.hidden = ![...this.tiles.values()].some(Boolean);
     this.band = missing.length <= batch ? band : null;
     if (!this.band) this.schedule();
   }
 
-  paintTile(kernel, tile, region, ratio, width, localLeft, localTop) {
+  measureTile(kernel, region) {
     const { top, bottom } = region;
-    const { context, layer, pageShell, document, view, window } = this;
+    const { context, document, view, window } = this;
     const bounds = index => view.nodeDOM(this.blocks[index])?.getBoundingClientRect?.();
     let first = 0, last = this.blocks.length;
     while (first < last) {
@@ -317,10 +320,14 @@ class CanvasManuscript {
         runs.push(...blockRuns(kernel, context, element, region, range, assembling));
       }
     }
+    return runs;
+  }
 
+  paintTile(tile, runs, rowHeight, ratio, width, localLeft, localTop) {
+    const { layer, pageShell, document, window } = this;
     this.tiles.set(tile, null);
     if (!runs.length) return;
-    const height = Math.ceil(Math.max(...runs.map(run => run.bottom), bottom - top) * ratio) + 2;
+    const height = Math.ceil(Math.max(...runs.map(run => run.bottom), rowHeight) * ratio) + 2;
     if (width * height > RASTER_PIXELS) return;
     const canvas = this.spareTile ?? document.createElement('canvas');
     this.spareTile = null;

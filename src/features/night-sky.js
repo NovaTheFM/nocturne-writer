@@ -1,4 +1,5 @@
 import { visualFrames } from '../core/visual-frames.js';
+import { createStarPulseRenderer, paintStar, starColor } from './night-sky-pulses.js';
 
 const assets = ['far', 'middle', 'close', 'moon'].map(name => new URL(`../assets/night-sky/${name}.webp`, import.meta.url).href);
 const depths = [7, 15, 28];
@@ -34,7 +35,7 @@ const profiles = {
   },
 };
 
-function makeStars(layer) {
+function makeStars() {
   let seed = 3617;
   const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
   const bright = [[.198, .167], [.252, .32], [.36, .127], [.42, .247], [.48, .403], [.574, .181], [.66, .095], [.685, .352], [.777, .166], [.805, .393], [.932, .443]];
@@ -50,13 +51,7 @@ function makeStars(layer) {
     const tone = random(), size = focal ? 13 + random() * 8 : 2.15 + Math.pow(random(), 1.9) * 5.5;
     const resting = kind === 'sleeper' ? .013 : focal ? .33 + random() * .28 : .16 + random() * .32;
     const tint = tone < .28 ? '#ffe5c2' : tone < .71 ? '#c2d0ff' : '#e7c6ff';
-    if (kind === 'steady') return { x, y, size, tint, resting };
-    const node = document.createElement('i');
-    node.className = `night-star${focal ? ' night-star-bright' : ''}`;
-    node.dataset.profile = kind;
-    node.style.cssText = `left:${x * 100}%;top:${y * 100}%;--star-size:${size}px;--star-angle:${-37 + tone * 69}deg;--star-rest:${resting};--star-tint:${tint}`;
-    layer.append(node);
-    return { node, profile: profiles[kind], resting };
+    return { x, y, size, tint, resting, kind, profile: profiles[kind], angle: (-37 + tone * 69) * Math.PI / 180, bright: !!focal };
   });
 }
 
@@ -73,24 +68,12 @@ function paintSteadyStars(canvas, stars, width, height, accent, paper, lit, blur
   }
   const context = source.getContext('2d');
   context.setTransform(ratio, 0, 0, ratio, 0, 0);
-  for (const { x, y, size, tint, resting } of stars) {
-    const cx = x * width, cy = y * height;
-    const extent = size * Math.SQRT1_2;
-    const color = paper ? `color-mix(in srgb, ${accent} 55%, #efe3d9)` : `color-mix(in srgb, ${tint} 76%, ${accent})`;
-    const light = context.createRadialGradient(cx, cy, 0, cx, cy, extent);
-    light.addColorStop(0, lit ? '#fff' : '#f8f4ff');
-    light.addColorStop(lit ? .11 : .09, color);
-    light.addColorStop(lit ? .27 : .32, 'transparent');
-    context.globalAlpha = lit ? resting : resting * .5;
-    if (lit) {
-      const halo = context.createRadialGradient(cx, cy, 0, cx, cy, extent * .67);
-      halo.addColorStop(0, `color-mix(in srgb, ${color} 60%, transparent)`);
-      halo.addColorStop(1, 'transparent');
-      context.fillStyle = halo;
-      context.fillRect(cx - size / 2, cy - size / 2, size, size);
-    }
-    context.fillStyle = light;
-    context.fillRect(cx - size / 2, cy - size / 2, size, size);
+  for (const star of stars) {
+    context.save();
+    context.translate(star.x * width, star.y * height);
+    context.globalAlpha = lit ? star.resting : star.resting * .5;
+    paintStar(context, star.size, starColor(star, accent, paper), lit, false);
+    context.restore();
   }
   if (blur) {
     const target = canvas.getContext('2d');
@@ -168,11 +151,12 @@ export class NightSky {
     this.plates = this.planes.map(plane => plane.firstElementChild);
     this.moon = this.element.querySelector('.night-sky-moon');
     this.starLayer = this.element.querySelector('.night-stars');
-    const stars = makeStars(this.starLayer);
+    const stars = makeStars();
     this.stars = stars.filter(star => star.profile);
     this.steadyStars = stars.filter(star => !star.profile);
     this.starPlate = document.createElement('canvas');
-    this.starLayer.prepend(this.starPlate);
+    this.pulsePlate = document.createElement('canvas');
+    this.starLayer.prepend(this.starPlate, this.pulsePlate);
     this.motion = matchMedia('(prefers-reduced-motion: reduce)');
     this.x = this.y = this.targetX = this.targetY = 0;
     this.offsets = [0, 0, 0];
@@ -188,6 +172,47 @@ export class NightSky {
     this.resize.observe(this.element);
   }
 
+  createPulseRenderer() {
+    if (!this.pulseWorkerUnavailable && this.pulsePlate.transferControlToOffscreen && typeof Worker === 'function') {
+      let worker, surface;
+      const replacePlate = () => {
+        const plate = document.createElement('canvas');
+        this.pulsePlate.replaceWith(plate);
+        this.pulsePlate = plate;
+        this.starKey = null;
+      };
+      try {
+        worker = new Worker(new URL('./night-sky-pulse-worker.js', import.meta.url), { type: 'module' });
+        surface = this.pulsePlate.transferControlToOffscreen();
+        const recover = () => {
+          if (this.pulseWorker !== worker) return;
+          worker.terminate();
+          this.pulseWorker = this.pulseRenderer = null;
+          this.pulseWorkerUnavailable = true;
+          replacePlate();
+          this.requestFrame(true);
+        };
+        this.pulseWorker = worker;
+        worker.addEventListener('error', recover, { once: true });
+        worker.addEventListener('message', recover, { once: true });
+        worker.postMessage({ method: 'init', args: [surface] }, [surface]);
+        const send = (method, ...args) => worker.postMessage({ method, args });
+        return {
+          configure: options => send('configure', options),
+          update: (index, pulse) => send('update', index, pulse),
+          reset: () => send('reset'),
+          dispose: () => worker.terminate(),
+        };
+      } catch {
+        worker?.terminate();
+        this.pulseWorker = null;
+        this.pulseWorkerUnavailable = true;
+        if (surface) replacePlate();
+      }
+    }
+    return createStarPulseRenderer(this.pulsePlate, () => document.createElement('canvas'));
+  }
+
   apply(settings, accent, reduceMobile) {
     this.settings = settings;
     this.reduceMobile = reduceMobile;
@@ -197,7 +222,6 @@ export class NightSky {
     this.element.style.setProperty('--night-opacity', settings.nightSkyOpacity / 100);
     this.element.style.setProperty('--star-blur', `${this.blur * .28}px`);
     this.starLayer.classList.toggle('night-stars-softened', this.blur > 0);
-    this.starLayer.classList.toggle('night-stars-lit', settings.nightSkyStars);
     this.element.hidden = !settings.nightSkyEnabled || settings.nightSkyOpacity === 0;
     this.shell.classList.toggle('night-sky-enabled', !this.element.hidden && !!this.rasterKey);
     if (!this.element.hidden && !this.lifecycle) {
@@ -249,7 +273,7 @@ export class NightSky {
     if (starlight && !this.starlight) {
       this.starlight = true;
       const start = performance.now();
-      for (const star of this.stars) star.nextPulse = star.profile ? start + between(250, 10200) : Infinity;
+      for (const star of this.stars) star.nextPulse = start + between(250, 10200);
       this.scheduleStars();
       this.scheduleMeteor();
     } else if (!starlight && this.starlight) {
@@ -310,12 +334,19 @@ export class NightSky {
   paint(time) {
     this.frame = null;
     if (this.element.hidden || !this.prepare()) return;
-    const starKey = `${this.rasterKey}:${this.starAccent}:${this.settings.theme}:${this.settings.nightSkyStars}`;
+    const interval = 1000 / (this.settings.windowMaterial ? 30 : 60);
+    const starKey = `${this.rasterKey}:${this.starAccent}:${this.settings.theme}:${this.settings.nightSkyStars}:${interval}`;
     if (this.starKey !== starKey) {
       const { clientWidth, clientHeight } = this.starLayer;
       if (clientWidth && clientHeight) {
-        paintSteadyStars(this.starPlate, this.steadyStars, clientWidth, clientHeight, this.starAccent,
-          this.settings.theme === 'paper', this.settings.nightSkyStars, this.blur * .28);
+        const paper = this.settings.theme === 'paper', lit = this.settings.nightSkyStars, blur = this.blur * .28;
+        paintSteadyStars(this.starPlate, this.steadyStars, clientWidth, clientHeight, this.starAccent, paper, lit, blur);
+        this.pulsePlate.style.height = `${Math.min(clientHeight, Math.ceil(clientHeight * .62 + 24 + blur * 6))}px`;
+        this.pulseRenderer ??= this.createPulseRenderer();
+        this.pulseRenderer.configure({
+          stars: this.stars, width: clientWidth, height: clientHeight, ratio: window.devicePixelRatio || 1,
+          accent: this.starAccent, paper, lit, blur, interval,
+        });
         this.starKey = starKey;
       }
     }
@@ -335,7 +366,8 @@ export class NightSky {
       const depth = depths[index] * strength;
       const x = this.offsets[index] = pixel(-this.x * depth);
       const y = pixel(-this.y * depth * .64);
-      plane.style.translate = x || y ? `${x.toFixed(2)}px ${y.toFixed(2)}px` : 'none';
+      const translation = x || y ? `${x.toFixed(2)}px ${y.toFixed(2)}px` : 'none';
+      if (plane.style.translate !== translation) plane.style.translate = translation;
     });
     if (tracking) this.requestFrame();
   }
@@ -344,16 +376,15 @@ export class NightSky {
     const next = Math.min(...this.stars.map(star => star.nextPulse));
     this.starTimer = setTimeout(() => {
       const now = performance.now();
-      for (const star of this.stars) {
+      for (const [index, star] of this.stars.entries()) {
         if (star.nextPulse > now) continue;
-        const { profile, node, resting } = star;
+        const { profile, resting } = star;
         const duration = between(...profile.duration);
         const strength = between(.74, 1);
-        const rest = { opacity: resting, scale: 1 };
-        const frames = profile.peaks.map(([offset, light, scale]) => ({ offset, opacity: light * strength, scale, easing: 'ease-in-out' }));
-        star.animation?.cancel();
-        star.animation = node.animate([{ ...rest, offset: 0, easing: 'ease-in-out' }, ...frames, { ...rest, offset: 1 }], { duration });
+        const peaks = profile.peaks.map(([offset, light, scale]) => [offset, light * strength, scale]);
+        star.pulse = { start: performance.timeOrigin + now, duration, frames: [[0, resting, 1], ...peaks, [1, resting, 1]] };
         star.nextPulse = now + duration + between(...profile.rest);
+        this.pulseRenderer?.update(index, star.pulse);
       }
       if (this.starlight) this.scheduleStars();
     }, Math.max(0, next - performance.now()));
@@ -396,7 +427,8 @@ export class NightSky {
     clearTimeout(this.starTimer);
     clearTimeout(this.meteorTimer);
     this.meteorTimer = null;
-    for (const star of this.stars) star.animation?.cancel();
+    for (const star of this.stars) star.pulse = null;
+    this.pulseRenderer?.reset();
     this.meteor?.remove();
     this.meteor = null;
   }
@@ -404,6 +436,8 @@ export class NightSky {
   destroy() {
     this.stopFrame();
     this.stopStarlight();
+    this.pulseRenderer?.dispose();
+    this.pulseWorker = this.pulseRenderer = null;
     this.lifecycle?.abort();
     this.pointer?.abort();
     this.resize.disconnect();
