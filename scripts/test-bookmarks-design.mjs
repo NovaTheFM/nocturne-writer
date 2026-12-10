@@ -147,6 +147,12 @@ try {
   }, { mobile });
   await check('manuscript popup retains trigger and popup during bookmark changes, with keyboard exit', async page => {
     const trigger = page.locator('.pane-bookmarks-btn');
+    assert.equal(await page.locator('#toolbar-bookmarks .pane-bookmarks-btn').count(), 1);
+    assert.equal(await page.locator('.workspace-pane.primary-pane > .workspace-pane-header').count(), 0);
+    await page.evaluate(() => window.nocturneApp.editDocForm(window.nocturneApp.getFocusedDoc().id));
+    await page.locator('#edit-doc-form [name="title"]').fill('Глава после переименования');
+    await page.locator('#edit-doc-form [type="submit"]').click();
+    await page.waitForFunction(() => document.querySelector('#toolbar-document strong')?.textContent === 'Глава после переименования');
     await page.evaluate(() => { window.savedTrigger = document.querySelector('.pane-bookmarks-btn'); window.savedPopup = window.nocturneApp.bookmarks.paneMenus.get('primary').dropdown; });
     await trigger.click();
     await page.waitForTimeout(220); await page.screenshot({ path: directory + '/manuscript-menu.png' });
@@ -157,10 +163,13 @@ try {
     assert.equal(await trigger.getAttribute('aria-expanded'),'false'); assert.equal(await trigger.evaluate(el => document.activeElement === el),true);
   });
   await check('mobile knowledge navigation persists on bookmark and search tabs; settings route works', async page => {
-    await seed(page); assert.equal(await page.locator('.mobile-lore-tabs [data-mobile-kb-tab]').count(),6);
+    await seed(page);
+    const tabs = () => page.locator('.mobile-lore-tabs [data-mobile-kb-tab]').evaluateAll(nodes => nodes.map(node => node.dataset.mobileKbTab));
+    const expected = ['characters', 'locations', 'timeline', 'notes', 'translator', 'workspaces', 'bookmarks', 'search'];
+    assert.deepEqual(await tabs(), expected);
     await page.locator('[data-mobile-kb-tab="search"]').click(); await page.locator('[data-mobile-kb-tab="bookmarks"]').click();
     await page.locator('[data-mobile-kb-tab="characters"]').click(); await page.locator('[data-mobile-kb-tab="bookmarks"]').click();
-    await page.waitForTimeout(600); assert.equal(await page.locator('.mobile-lore-tabs [data-mobile-kb-tab]').count(),6);
+    await page.waitForTimeout(600); assert.deepEqual(await tabs(), expected);
     assert.equal(await page.locator('.bookmark-manager').count(),1);
     assert.ok(await page.locator('.bookmark-scope-trigger').evaluate(el => el.getBoundingClientRect().height >= 44));
     await page.locator('.bookmark-scope-trigger').click();

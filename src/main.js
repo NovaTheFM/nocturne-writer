@@ -2073,16 +2073,8 @@ class NocturneWriter {
     }
     const isSecondary = paneId === 'secondary';
     const isSplit = this.state.workspace?.mode === 'split';
-    const title = this.paneTitle(pane);
-    const docForPane = pane?.docId ? this.resolveDocument(pane.docId, pane.loreId) : null;
-    const isNote = pane?.isNoteDoc || (docForPane && docForPane.isNoteDoc);
-    const folder = docForPane && !isNote && this.state.folders.find(item => item.id === docForPane.folderId);
-    const context = folder ? this.folderDisplayTitle(folder) : this.paneKindLabel(pane);
-    const icon = isNote ? 'bx-note' : pane?.type === 'document' ? 'bx-file' : 'bx-book-bookmark';
     const actionButtons = [];
-    if (isNote) {
-      actionButtons.push(ui`<button class="pill-btn exit-note-doc-btn" data-action="exit-note-doc" data-pane-id="${paneId}" title="${t('Закрыть запись и вернуться в базу знаний')}"><i class="bx bx-arrow-back"></i> <span>${t('Закрыть запись')}</span></button>`);
-    }
+    if (pane?.isNoteDoc || this.getDocForPane(paneId)?.isNoteDoc) actionButtons.push(this.paneNoteExitButton(paneId));
     if (isSplit) {
       actionButtons.push(ui('<button class="btn-icon" data-action="swap-panes" title="Поменять области местами"><i class="bx bx-transfer-alt"></i></button>'));
       if (isSecondary) {
@@ -2090,10 +2082,10 @@ class NocturneWriter {
       }
     }
     return `
-      <header class="workspace-pane-header">
-        <div class="pane-title-lockup"><i class="bx ${icon}" aria-hidden="true"></i><div><small>${escapeHtml(context)}</small><strong title="${escapeHtml(title)}">${escapeHtml(title)}</strong></div></div>
+      ${this.paneDocumentInToolbar(paneId) ? '' : `<header class="workspace-pane-header">
+        ${this.paneTitleMarkup(pane)}
         <div class="pane-header-actions">${actionButtons.join('')}</div>
-      </header>
+      </header>`}
       <div class="workspace-pane-body">
         ${this.renderPaneBody(paneId)}
       </div>
@@ -2101,6 +2093,49 @@ class NocturneWriter {
         <div><i class="bx bx-file-import"></i><span>${pane?.type ? t('Открыть здесь') : t('Открыть документ здесь')}</span></div>
       </div>
     `;
+  }
+
+  paneDocumentInToolbar(paneId) {
+    return paneId === 'primary' && this.state.workspace?.mode === 'single' && !!this.getDocForPane(paneId);
+  }
+
+  paneTitleMarkup(pane) {
+    const doc = pane?.type === 'document' ? this.getDocForPane(pane.id) : null;
+    const isNote = pane?.isNoteDoc || doc?.isNoteDoc;
+    const folder = doc && !isNote && this.state.folders.find(item => item.id === doc.folderId);
+    const context = folder ? this.folderDisplayTitle(folder) : this.paneKindLabel(pane);
+    const title = escapeHtml(this.paneTitle(pane));
+    const icon = isNote ? 'bx-note' : doc?.docType === 'book-chapter' ? 'bx-book-open' : pane?.type === 'document' ? 'bx-file' : 'bx-book-bookmark';
+    return `<div class="pane-title-lockup"><i class="bx ${icon}" aria-hidden="true"></i><div><small>${escapeHtml(context)}</small><strong title="${title}">${title}</strong></div></div>`;
+  }
+
+  paneNoteExitButton(paneId) {
+    return ui`<button class="pill-btn exit-note-doc-btn" data-action="exit-note-doc" data-pane-id="${paneId}" title="Закрыть запись и вернуться в базу знаний" aria-label="Закрыть запись"><i class="bx bx-arrow-back" aria-hidden="true"></i><span>Закрыть запись</span></button>`;
+  }
+
+  renderToolbarDocument() {
+    const context = document.getElementById('toolbar-document');
+    if (!context) return;
+    const pane = this.getPane('primary');
+    const show = this.paneDocumentInToolbar('primary');
+    const lastDocument = context.__toolbarDocument;
+    context.hidden = !show;
+    context.__toolbarDocument = show ? pane.docId : null;
+    if (!show) return;
+    const exit = pane.isNoteDoc || this.getDocForPane('primary')?.isNoteDoc ? this.paneNoteExitButton('primary') : '';
+    this.updateSurfaceHTML(context, `${exit}${this.paneTitleMarkup(pane)}`, { animate: false });
+    if (lastDocument && lastDocument !== pane.docId) this.runMotion(context.querySelector('strong'), [
+      { opacity: .55, transform: 'translateY(3px)' }, { opacity: 1, transform: 'translateY(0)' },
+    ], { channel: 'pane-title', duration: 260 });
+  }
+
+  renderWorkspaceHeader() {
+    this.renderToolbarDocument();
+    for (const pane of document.querySelectorAll('.workspace-pane:not([inert])')) {
+      const title = pane.querySelector(':scope > .workspace-pane-header .pane-title-lockup');
+      if (title) this.updateSurfaceRoot(title, this.paneTitleMarkup(this.getPane(pane.dataset.paneId)));
+    }
+    this.updateElectronTitlebarTitle();
   }
 
   renderPaneBody(paneId) {
@@ -2269,6 +2304,7 @@ class NocturneWriter {
     });
     const isDoc = this.getFocusedPane()?.type === 'document';
     document.querySelector('.toolbar-center')?.classList.toggle('toolbar-disabled', !isDoc);
+    this.renderToolbarDocument();
     if (!isDoc) {
       window.getSelection()?.removeAllRanges();
       const caret = document.getElementById('custom-caret');
@@ -3588,6 +3624,7 @@ class NocturneWriter {
         </aside>
         <main class="main-workspace">
           <header class="toolbar">
+            <div id="toolbar-document" class="toolbar-document" hidden></div>
             <div class="toolbar-left">
               <div class="dropdown-wrapper" id="kb-dropdown">
                 <button class="pill-btn kb-main-btn" data-action="toggle-kb-menu"><i class="bx bx-book-bookmark"></i> <span>База знаний</span> <i class="bx bx-chevron-down"></i></button>
@@ -3619,6 +3656,7 @@ class NocturneWriter {
               </div>
             </div>
             <div class="toolbar-right">
+              <div id="toolbar-bookmarks"></div>
               <div class="split-menu-wrap" id="split-menu-wrap">
                 <button class="tool-btn" data-action="toggle-split-menu" title="Разделение экрана (Split-screen)"><i class="bx bx-columns"></i></button>
               </div>
@@ -3959,11 +3997,15 @@ class NocturneWriter {
           const viewChanged = panel.__motionView !== view;
           this.mobilePanelScrollPositions ||= new Map();
           if (viewChanged && panel.__motionView) this.mobilePanelScrollPositions.set(panel.__motionView, panel.querySelector('.mobile-panel-body')?.scrollTop || 0);
-          this.updateSurfaceHTML(panel, this.renderMobilePanel(), { key: view });
-          if (viewChanged) {
+          const settingsChange = viewChanged && view.startsWith('settings:') && panel.__motionView?.startsWith('settings:');
+          const update = () => {
+            this.updateSurfaceHTML(panel, this.renderMobilePanel(), { key: view, animate: !settingsChange });
             const body = panel.querySelector('.mobile-panel-body');
-            if (body) body.scrollTop = this.mobilePanelScrollPositions.get(view) || 0;
-          }
+            if (viewChanged && body) body.scrollTop = this.mobilePanelScrollPositions.get(view) || 0;
+          };
+          if (settingsChange) this.animateViewChange(panel.querySelector(':scope > .mobile-panel-body'), update,
+            { direction: this.state.mobile.settingsTab ? 1 : -1, settings: true });
+          else update();
           panel.__syncMarkup = null;
         }
         this.setupMobileDocSortables();
@@ -9466,30 +9508,7 @@ class NocturneWriter {
           </div>
         </div>
         <div data-folder-id="${escapeHtml(folder.id)}" class="folder-docs ${collapsed ? 'collapsed' : ''}" ${collapsed ? 'inert' : ''}>
-        ${docs.map((doc) => {
-          const isBook = doc.docType === 'book-chapter';
-          const isNew = this.state.newlyCreatedId === doc.id;
-          const entranceClass = isNew ? ' new-doc-entrance' : '';
-          return ui`
-          <div class="doc-item ${isBook ? 'book-chapter-card' : ''} ${doc.id === this.state.activeDocId ? 'active' : ''} ${doc.pinned ? 'pinned' : ''}${entranceClass}" data-doc-id="${doc.id}" ${doc.id === this.state.activeDocId ? 'aria-current="true"' : ''}>
-            ${isBook ? `
-            <div class="book-chapter-header">
-              <span class="book-work-info"><i class="bx bx-library"></i> <span>${escapeHtml(doc.workTitle || t('Книга'))}${doc.volume ? ` · ${escapeHtml(doc.volume)}` : ''}</span></span>
-            </div>
-            ` : ''}
-            <div class="doc-title"><i class="bx ${isBook ? 'bx-book-open' : (doc.pinned ? 'bx-pin' : (doc.locked ? 'bx-lock' : 'bx-file'))}"></i> <span>${isBook && doc.chapterNumber ? `<span class="chapter-number">${escapeHtml(doc.chapterNumber)}</span>: ` : ''}${escapeHtml(doc.title)}</span></div>
-            <button class="doc-menu-btn" data-doc-menu="${doc.id}" title="Меню"><i class="bx bx-dots-vertical-rounded"></i></button>
-            <div class="doc-desc">${escapeHtml(doc.description || doc.summary || t('Без описания'))}</div>
-            ${isBook ? `
-            <div class="book-card-footer">
-              <span class="book-status-inline status-${this.statusSlug(doc.bookStatus)}">
-                <span class="status-dot"></span>
-                <span class="status-name">${escapeHtml(this.statusShortName(doc.bookStatus))}</span>
-              </span>
-            </div>
-            ` : ''}
-          </div>
-        `}).join('')}
+        ${docs.map(doc => this.desktopDocCard(doc)).join('')}
         ${this.folderEmptyState(folder.id, q)}
         </div>
       `;
@@ -9516,6 +9535,27 @@ class NocturneWriter {
 
     this.updateTitlebarLayout();
     if (this.isMobileLayout()) this.renderMobileShell();
+  }
+
+  desktopDocCard(doc) {
+    const isBook = doc.docType === 'book-chapter';
+    const active = doc.id === this.state.activeDocId;
+    const icon = doc.locked ? 'bx-lock' : doc.pinned ? 'bx-pin' : isBook ? 'bx-book-open' : 'bx-file';
+    const book = escapeHtml([doc.workTitle || t('Книга'), doc.volume].filter(Boolean).join(' · '));
+    const status = escapeHtml(this.statusShortName(doc.bookStatus));
+    const summary = isBook && [t('Пустая глава.'), 'Пустая глава.'].includes(doc.summary) ? '' : doc.summary;
+    return ui`
+      <div class="doc-item ${isBook ? 'book-chapter-card' : ''} ${active ? 'active' : ''} ${doc.pinned ? 'pinned' : ''}${this.state.newlyCreatedId === doc.id ? ' new-doc-entrance' : ''}" data-doc-id="${escapeHtml(doc.id)}"${active ? ' aria-current="true"' : ''}>
+        <div class="doc-title"><i class="bx ${icon}" aria-hidden="true"></i><span>${isBook && doc.chapterNumber ? `<span class="chapter-number">${escapeHtml(doc.chapterNumber)}</span>: ` : ''}${escapeHtml(doc.title)}</span></div>
+        <button class="doc-menu-btn" data-doc-menu="${escapeHtml(doc.id)}" title="Меню"><i class="bx bx-dots-vertical-rounded"></i></button>
+        <div class="doc-desc">${escapeHtml(doc.description || summary || (isBook ? '' : t('Без описания')))}</div>
+        ${isBook ? `<div class="book-chapter-meta">
+          <span title="${book}">${book}</span>
+          <span class="book-status-inline status-${this.statusSlug(doc.bookStatus)}" title="${status}">
+            <span class="status-dot"></span><span class="status-name">${status}</span>
+          </span>
+        </div>` : ''}
+      </div>`;
   }
 
   folderEmptyState(folderId, isSearch = false) {
@@ -9998,6 +10038,7 @@ class NocturneWriter {
           folder.title = title.slice(0, 80);
           folder.updatedAt = Date.now();
           await this.db.put('folders', folder);
+          this.renderWorkspaceHeader();
           this.toast(t('Папка переименована.'));
         } else {
           const now = Date.now();
@@ -10284,24 +10325,7 @@ class NocturneWriter {
     if (folderDocsEl && !this.isMobileLayout()) {
       const emptyState = folderDocsEl.querySelector('.doc-folder-empty');
 
-      const isBook = doc.docType === 'book-chapter';
-      const docHtml = ui`
-      <div class="doc-item ${isBook ? 'book-chapter-card' : ''} active new-doc-entrance" data-doc-id="${doc.id}" aria-current="true">
-        ${isBook ? `
-        <div class="book-chapter-header">
-          <span class="book-work-info"><i class="bx bx-library"></i> <span>${escapeHtml(doc.workTitle || t('Книга'))}${doc.volume ? ` · ${escapeHtml(doc.volume)}` : ''}</span></span>
-        </div>
-        ` : ''}
-        <div class="doc-title"><i class="bx ${isBook ? 'bx-book-open' : (doc.pinned ? 'bx-pin' : (doc.locked ? 'bx-lock' : 'bx-file'))}"></i> <span>${isBook && doc.chapterNumber ? `<span class="chapter-number">${escapeHtml(doc.chapterNumber)}</span>: ` : ''}${escapeHtml(doc.title)}</span></div>
-        <button class="doc-menu-btn" data-doc-menu="${doc.id}" title="Меню"><i class="bx bx-dots-vertical-rounded"></i></button>
-        <div class="doc-desc">${escapeHtml(doc.description || doc.summary || t('Без описания'))}</div>
-        ${isBook ? `
-        <div class="book-card-footer">
-          <span class="book-status-inline status-${this.statusSlug(doc.bookStatus)}">${escapeHtml(t(doc.bookStatus))}</span>
-        </div>
-        ` : ''}
-      </div>
-      `;
+      const docHtml = this.desktopDocCard(doc);
 
       document.querySelectorAll('.doc-item.active').forEach(el => el.classList.remove('active'));
 
@@ -11564,17 +11588,20 @@ class NocturneWriter {
 
   persistDocsDomOrder(zones) {
     const updates = [];
+    let movedOpenDocument = false;
     for (const zone of new Set(zones)) {
       const folderId = zone.dataset.folderId || zone.closest('.mobile-folder')?.dataset.folderId;
       if (!folderId) continue;
       [...zone.querySelectorAll(':scope > .doc-item[data-doc-id]')].forEach((item, order) => {
         const doc = this.state.docs.find((entry) => entry.id === item.dataset.docId);
         if (!doc || doc.folderId === folderId && doc.order === order) return;
+        if (doc.folderId !== folderId && this.paneIdForOpenDoc(doc.id)) movedOpenDocument = true;
         doc.folderId = folderId;
         doc.order = order;
         updates.push({ ...doc });
       });
     }
+    if (movedOpenDocument) this.renderWorkspaceHeader();
     const afterPrevious = this.chapterOrderWrites || Promise.resolve();
     const save = afterPrevious.catch(() => {}).then(() => Promise.all(updates.map(doc => this.db.put('docs', doc))));
     this.chapterOrderWrites = save;
@@ -13692,16 +13719,24 @@ class NocturneWriter {
     });
   }
 
-  animateViewChange(element, update, { direction = 1 } = {}) {
+  animateViewChange(element, update, { direction = 1, settings = false } = {}) {
     if (!element) { update(); return; }
     const ghost = element.__exitGhost;
     const previous = ghost?.isConnected && ghost.__nocturneMotions?.get('content')?.animation;
     const keep = previous && !this.shouldReduceSurfaceMotion()
       && Number(getComputedStyle(ghost).opacity) > Number(getComputedStyle(element).opacity);
-    const outgoing = keep ? previous : this.animateSurfaceContent(element, true, null, direction);
+    const outgoing = keep ? previous : this.animateSurfaceContent(element, true, null, direction, settings);
     update();
     if (!this.isSurfaceVisible(element)) return;
     const easing = 'cubic-bezier(.23, .08, .28, 1)';
+    if (settings) {
+      this.runMotion(element, [
+        { opacity: outgoing ? 0 : .65, transform: `translateY(${direction * 6}px)` },
+        { opacity: outgoing ? .12 : .8, offset: .23, transform: `translateY(${direction * 4}px)`, easing },
+        { opacity: 1, transform: 'translateY(0)' },
+      ], { channel: 'view', duration: 290, easing: 'linear', startFromCurrent: false });
+      return;
+    }
     const start = { opacity: outgoing ? 0 : .18, transform: `translateX(${direction * 9}px)` };
     const hold = keep ? Math.max(0, Math.min(.34, (previous.effect.getTiming().duration - Number(previous.currentTime) - 60) / 360)) : .34;
     const frames = outgoing && hold ? [start, { ...start, offset: hold, easing }] : [{ ...start, easing }];
@@ -13771,7 +13806,7 @@ class NocturneWriter {
     return { rect, font: style.font, color: style.color, opacity: style.opacity, clip: [top - rect.top, rect.right - right, rect.bottom - bottom, left - rect.left] };
   }
 
-  animateSurfaceContent(element, exiting = false, snapshot = null, direction = 0) {
+  animateSurfaceContent(element, exiting = false, snapshot = null, direction = 0, settings = false) {
     if (this.shouldReduceSurfaceMotion()) return;
     if (exiting && !snapshot) snapshot = this.captureSurfaceExit(element);
     if (exiting && !snapshot) return;
@@ -13786,12 +13821,15 @@ class NocturneWriter {
     }
     noteExit?.remove();
     let target = element;
+    let frame;
     if (exiting) {
-      element.__exitGhost?.remove();
+      const oldGhost = element.__exitGhost;
+      (oldGhost?.closest('.settings-transition') || oldGhost)?.remove();
       const rect = snapshot?.rect || element.getBoundingClientRect();
       if (!rect.width || !rect.height) return;
       target = element.cloneNode(true);
       const workspaceVisualAttributes = element.classList.contains('knowledge-workspace') ? new Set(['data-kw-miniature', 'data-kw-scrollable', 'data-kw-contained', 'data-layout-mode', 'data-kw-ordered-child', 'data-kw-opaque-release']) : new Set();
+      if (settings) workspaceVisualAttributes.add('data-rust-canvas-setting');
       for (const node of [target, ...target.querySelectorAll('*')]) {
         for (const attribute of [...node.attributes]) if (attribute.name === 'id' || attribute.name.startsWith('data-') && !workspaceVisualAttributes.has(attribute.name)) node.removeAttribute(attribute.name);
       }
@@ -13803,14 +13841,35 @@ class NocturneWriter {
       Object.assign(target.style, { left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px`, margin: '0', font: snapshot?.font || style.font, color: snapshot?.color || style.color, zIndex: String((parseInt(owner ? getComputedStyle(owner).zIndex : '100', 10) || 100) + 1), maxHeight: `${rect.height}px` });
       if (snapshot?.clip) target.style.clipPath = `inset(${snapshot.clip.map(value => `${Math.max(0, value)}px`).join(' ')})`;
       element.__exitGhost = target;
-      document.body.append(target);
+      if (settings) {
+        // Keep the outgoing settings inside their theme and control styles while clipping to the old viewport.
+        const parent = element.parentElement;
+        const bounds = parent.getBoundingClientRect();
+        const scale = bounds.width / parent.offsetWidth || 1;
+        const header = parent.querySelector(':scope > header');
+        const [clipTop, right, bottom, left] = snapshot.clip;
+        const top = Math.max(clipTop, (header?.getBoundingClientRect().bottom || rect.top) - rect.top);
+        if (top + bottom >= rect.height) { element.__exitGhost = null; return; }
+        frame = document.createElement('div');
+        frame.className = 'settings-transition';
+        frame.inert = true;
+        Object.assign(frame.style, {
+          left: `${(rect.left + left - bounds.left) / scale}px`, top: `${(rect.top + top - bounds.top) / scale}px`,
+          width: `${(rect.width - left - right) / scale}px`, height: `${(rect.height - top - bottom) / scale}px`,
+        });
+        Object.assign(target.style, { position: 'absolute', left: `${-left / scale}px`, top: `${-top / scale}px`,
+          width: `${rect.width / scale}px`, height: `${rect.height / scale}px`, maxHeight: 'none', clipPath: 'none', zIndex: 'auto' });
+        frame.append(target);
+        parent.append(frame);
+        target.scrollTop = element.scrollTop;
+      } else document.body.append(target);
       if (noteId) {
         target.dataset.floatingExit = noteId;
         target.querySelector('.floating-note-body').scrollTop = element.querySelector('.floating-note-body').scrollTop;
       }
     }
     let frames = exiting
-      ? [{ opacity, transform: 'translate(0, 0)' }, { opacity: 0, transform: direction ? `translateX(${-direction * 7}px)` : 'translateY(-4px)' }]
+      ? [{ opacity, transform: 'translate(0, 0)' }, { opacity: 0, transform: settings ? `translateY(${-direction * 5}px)` : direction ? `translateX(${-direction * 7}px)` : 'translateY(-4px)' }]
       : [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'translateY(0)' }];
     let options = exiting && direction ? { duration: 210, easing: 'cubic-bezier(.34, 0, .54, 1)' } : { duration: exiting ? 140 : 260 };
     if (noteId) {
@@ -13820,7 +13879,7 @@ class NocturneWriter {
       options = { duration: exiting ? 230 : 310, easing: exiting ? 'cubic-bezier(.34, 0, .54, 1)' : 'cubic-bezier(.23, .08, .28, 1)' };
     }
     const animation = this.runMotion(target, frames, options);
-    if (exiting) animation.finished.then(() => { target.remove(); if (element.__exitGhost === target) element.__exitGhost = null; });
+    if (exiting) animation.finished.then(() => { (frame || target).remove(); if (element.__exitGhost === target) element.__exitGhost = null; });
     return animation;
   }
 
@@ -13846,7 +13905,7 @@ class NocturneWriter {
       this.animateViewChange(content, () => {
         this.patchSurface(content, next.querySelector('.tab-content'), false, false);
         element.scrollTo({ top: 0, behavior: 'instant' });
-      }, { direction });
+      }, { direction, settings: true });
       return;
     }
     if (animate && resize && element.matches('.folder-docs, .mobile-folder-docs') && element.classList.contains('collapsed') !== next.classList.contains('collapsed')) {
@@ -13873,7 +13932,7 @@ class NocturneWriter {
       if (element !== focus && element.value !== next.value) element.value = next.value;
       if (element instanceof HTMLInputElement) element.checked = next.checked;
     }
-    const oldNodes = [...element.childNodes].filter(node => !node.classList?.contains('sortable-destination-preview'));
+    const oldNodes = [...element.childNodes].filter(node => !node.matches?.('.sortable-destination-preview, .settings-transition'));
     const nextNodes = [...next.childNodes];
     const oldKeys = oldNodes.map(node => this.surfaceNodeKey(node));
     const nextKeys = nextNodes.map(node => this.surfaceNodeKey(node));
@@ -14980,8 +15039,11 @@ class NocturneWriter {
           try { this.nocturneEditor.applyDocumentContent(noteDoc, { ast: noteDoc.ast, pmJson: noteDoc.pmJson, bookmarks: noteDoc.bookmarks }); }
           finally { if (!suppressed) this.history.suppressed.delete(docId); }
           for (const pane of Object.values(this.state.workspace?.panes || {})) if (pane.type === 'document' && pane.isNoteDoc && pane.docId === docId && pane.loreId === worldId) {
-            const title = document.querySelector(`[data-pane-id="${pane.id}"] > .workspace-pane-header strong`);
-            if (title) this.updateSurfaceHTML(title, escapeHtml(noteDoc.title));
+            if (this.paneDocumentInToolbar(pane.id)) this.renderToolbarDocument();
+            else {
+              const title = document.querySelector(`[data-pane-id="${pane.id}"] > .workspace-pane-header strong`);
+              if (title) this.updateSurfaceHTML(title, escapeHtml(noteDoc.title));
+            }
           }
           this.renderNotes(); this.bookmarks.refresh(); this.refreshSearchSession(); this.updateElectronTitlebarTitle();
         }
@@ -16147,68 +16209,54 @@ class NocturneWriter {
       [t('Локации'), this.state.lore.locations.length],
       [t('События'), this.timelineEventCount()],
       [t('Заметки'), this.notesCount()],
-      ['Review marks', this.state.reviewMarks.length],
+      [t('Редакторские правки'), this.state.reviewMarks.length],
       [t('Локальное хранилище'), this.formatBytes(this.storageApproxBytes())],
     ];
-    const action = (icon, label, dataAction, danger = false) => `<button class="pill-btn ${danger ? 'danger-btn' : ''}" data-action="${dataAction}"><i class="bx ${icon}"></i> ${label}</button>`;
-    return ui`
+    const { row, toggle } = this.settingsFields();
+    const action = (icon, label, name, { accessible = label, danger = false } = {}) =>
+      `<button type="button" class="pill-btn ${danger ? 'misc-remove' : ''}" data-action="${name}" aria-label="${escapeHtml(accessible)}" title="${escapeHtml(accessible)}"><i class="bx ${icon}" aria-hidden="true"></i><span>${escapeHtml(label)}</span></button>`;
+    const demos = [
+      ['docs', 'bx-file', t('Главы'), demoDocs, t('Добавить тестовые главы'), t('Удалить тестовые главы')],
+      ['lore', 'bx-book-bookmark', t('База знаний'), demoLore, t('Добавить тестовых персонажей и места'), t('Удалить тестовых персонажей и места')],
+      ['timeline', 'bx-git-commit', t('События'), demoTimeline, t('Добавить тестовые события таймлайна'), t('Удалить тестовые события таймлайна')],
+    ];
+    const demoActions = (name, add, remove) =>
+      `<div class="misc-row-actions">
+        ${action('bx-plus', t('Добавить'), `demo-add-${name}`, { accessible: add })}
+        ${action('bx-trash', '', `demo-remove-${name}`, { accessible: remove, danger: true })}
+      </div>`;
+    return `
       <div class="tab-content active misc-settings">
-        <section class="misc-card setting-row setting-row-switch">
-          <div class="setting-info"><span>Ускоренный прелоадер</span><small>Закрывает заставку, как только приложение готово к работе.</small></div>
-          <div class="setting-control"><button type="button" class="toggle ${this.state.settings.fastPreloader ? 'on' : ''}" data-setting="fastPreloader" data-kind="toggle" role="switch" aria-checked="${this.state.settings.fastPreloader}" aria-label="Ускоренный прелоадер"></button></div>
-        </section>
-        <section class="misc-card">
-          <div class="misc-card-head"><div><h3>Знакомство с Луной</h3><p>Путеводитель по основным и скрытым инструментам: от закладок и истории до сборки книги.</p></div></div>
-          <div class="misc-action-grid">${action('bx-moon', t('Пройти обучение'), 'start-tutorial')}</div>
-        </section>
-        <section class="misc-card">
-          <div class="misc-card-head">
-            <div>
-              <h3>Демо-контент</h3>
-              <p>Тестовые элементы создаются с маркировкой <code>isDemo</code> и удаляются только по этой маркировке.</p>
-            </div>
-            <span class="misc-chip">${demoDocs} глав · ${demoLore} БЗ · ${demoTimeline} событий</span>
-          </div>
-          <div class="misc-action-grid">
-            ${action('bx-file-plus', t('Добавить тестовые главы'), 'demo-add-docs')}
-            ${action('bx-trash', t('Удалить тестовые главы'), 'demo-remove-docs', true)}
-            ${action('bx-user-plus', t('Добавить тестовых персонажей и места'), 'demo-add-lore')}
-            ${action('bx-trash', t('Удалить тестовых персонажей и места'), 'demo-remove-lore', true)}
-            ${action('bx-git-commit', t('Добавить тестовые события таймлайна'), 'demo-add-timeline')}
-            ${action('bx-trash', t('Удалить тестовые события таймлайна'), 'demo-remove-timeline', true)}
-            ${action('bx-layer-plus', t('Добавить весь демо-набор'), 'demo-add-all')}
-            ${action('bx-trash', t('Удалить весь демо-набор'), 'demo-remove-all', true)}
-          </div>
-        </section>
-        <section class="misc-card misc-dev-card">
-          <div class="misc-card-head">
-            <div>
-              <h3 style="color: var(--text-main);">Сервисные действия</h3>
-              <p>Отладка и обслуживание. Блок можно удалить целиком без зависимости от демо-контента.</p>
+        ${this.settingsGroup(t('Запуск и обучение'), 'bx-moon', `
+          ${row(t('Ускоренный прелоадер'), t('Закрывает заставку, как только приложение готово к работе.'), toggle('fastPreloader', t('Ускоренный прелоадер')))}
+          ${row(t('Знакомство с Луной'), '', action('bx-play', t('Пройти обучение'), 'start-tutorial'))}
+          ${row(t('Что нового?'), '', action('bx-list-ul', t('Открыть'), 'show-whats-new'))}
+        `)}
+        ${this.settingsGroup(t('Демо-контент'), 'bx-layer', `
+          <div class="misc-demo-table">
+            ${demos.map(([name, icon, label, count, add, remove]) => `<div class="misc-demo-row">
+              <i class="bx ${icon}" aria-hidden="true"></i><span>${escapeHtml(label)}</span><span class="misc-count">${count}</span>
+              ${demoActions(name, add, remove)}
+            </div>`).join('')}
+            <div class="misc-demo-row misc-demo-total">
+              <i class="bx bx-layer-plus" aria-hidden="true"></i><strong>${t('Весь набор')}</strong><span class="misc-count">${demoDocs + demoLore + demoTimeline}</span>
+              ${demoActions('all', t('Добавить весь демо-набор'), t('Удалить весь демо-набор'))}
             </div>
           </div>
-          <div class="misc-action-grid compact">
-            ${action('bx-eraser', t('Очистить временные заметки'), 'clear-temp-notes', true)}
-            ${action('bx-comment-x', t('Очистить редакторские правки текущего документа'), 'clear-current-review-marks', true)}
+        `)}
+        ${this.settingsGroup(t('Сервисные действия'), 'bx-wrench', `
+          <div class="misc-service-actions">
+            ${action('bx-eraser', t('Очистить временные заметки'), 'clear-temp-notes', { danger: true })}
+            ${action('bx-comment-x', t('Очистить редакторские правки текущего документа'), 'clear-current-review-marks', { danger: true })}
             ${action('bx-show', t('Сбросить скрытые окна заметок'), 'reset-hidden-floating-notes')}
           </div>
-        </section>
-        <section class="misc-card">
-          <div class="misc-card-head">
-            <div>
-              <h3>Диагностика</h3>
-              <p>Краткое состояние локального проекта без отправки данных наружу.</p>
-            </div>
-          </div>
-          <div class="diagnostics-grid">
-            ${diagnostics.map(([label, value]) => `<div><span>${escapeHtml(label)}</span><strong>${escapeHtml(String(value))}</strong></div>`).join('')}
-          </div>
-        </section>
-      <div class="setting-row" style="border-top: 1px solid var(--border); padding-top: 16px; margin-top: 16px; justify-content: flex-start; gap: 16px;">
-        <button class="pill-btn" data-action="show-whats-new" style="min-width: 140px;"><i class="bx bx-info-circle"></i> Что нового?</button>
-      </div>
-</div>
-    `;
+        `)}
+        ${this.settingsGroup(t('Диагностика'), 'bx-pulse', `
+          <dl class="misc-diagnostics">
+            ${diagnostics.map(([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(String(value))}</dd></div>`).join('')}
+          </dl>
+        `)}
+      </div>`;
   }
 
   openTypoRuleForm(seedText = '', existing = null, options = {}) {

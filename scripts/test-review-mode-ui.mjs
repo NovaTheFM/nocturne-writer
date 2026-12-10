@@ -50,12 +50,13 @@ try {
   for (let i = 0; i < 60; i++) { try { if ((await fetch(url)).ok) break; } catch {} await new Promise(resolve => setTimeout(resolve, 100)); }
   browser = await chromium.launch({ headless: true });
   await check('all labels fit and both edge insets stay equal across modes, widths and themes', async page => {
+    await createManuscript(page);
     const samples = [];
     for (const theme of ['nocturne', 'paper']) {
       await page.evaluate(theme => { const a = window.nocturneApp; a.state.settings.theme = theme; a.applySettings(); }, theme);
-      for (const width of [1024, 1280, 1440, 1536, 1601, 1920]) {
+      for (const width of [1024, 1280, 1440, 1601, 1760, 1920]) {
         await page.setViewportSize({ width, height: 900 });
-        const toolbarHeight = width >= 1536 ? 57 : 90;
+        const toolbarHeight = width >= 1760 ? 57 : 90;
         await page.waitForFunction(height => document.querySelector('.toolbar').getBoundingClientRect().height === height, toolbarHeight);
         for (const mode of ['write', 'editor', 'finalization']) {
           await page.evaluate(mode => window.nocturneApp.setReviewMode(mode), mode);
@@ -84,7 +85,7 @@ try {
   });
   await check('compact toolbar retains equal mode insets and its compact height', async page => {
     await page.evaluate(() => document.body.classList.add('compact-toolbar'));
-    await page.setViewportSize({ width: 1601, height: 900 });
+    await page.setViewportSize({ width: 1760, height: 900 });
     await page.waitForFunction(() => document.querySelector('.toolbar').getBoundingClientRect().height === 51);
     const samples = [];
     for (const mode of ['editor', 'finalization', 'write']) {

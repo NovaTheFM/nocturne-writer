@@ -5,6 +5,9 @@ import { translatorMessages } from './translator.js';
 
 export const messages = {
   "Интерфейс": ["Інтерфейс", "Interface"],
+  "Запуск и обучение": ["Запуск і навчання", "Startup and tutorial"],
+  "Весь набор": ["Увесь набір", "Full set"],
+  "Редакторские правки": ["Редакторські правки", "Review marks"],
   "Шрифты и текст": ["Шрифти й текст", "Fonts and text"],
   "Тестовые функции и диагностика": ["Тестові функції та діагностика", "Testing and diagnostics"],
   "Цвет и тема": ["Колір і тема", "Color and theme"],

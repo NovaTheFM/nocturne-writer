@@ -616,13 +616,13 @@ export class BookmarkController {
     return [...source.values].sort(this.settings.bookmarkBehavior === 'time' ? (a, b) => a.createdAt - b.createdAt : this.settings.bookmarkBehavior === 'manual' ? (a, b) => a.order - b.order : (a, b) => bookmarkBounds(a).from - bookmarkBounds(b).from);
   }
   menu(paneId) {
-    const pane = document.querySelector(`.workspace-pane[data-pane-id="${CSS.escape(paneId)}"]`), source = this.paneSource(paneId), actions = pane?.querySelector('.pane-header-actions');
-    if (!actions) return;
+    const pane = document.querySelector(`.workspace-pane[data-pane-id="${CSS.escape(paneId)}"]`), source = this.paneSource(paneId);
+    const actions = this.app.paneDocumentInToolbar(paneId) ? document.getElementById('toolbar-bookmarks') : pane?.querySelector('.pane-header-actions');
     for (const [id, record] of this.paneMenus) if (!record.widget.isConnected || id === paneId && record.sourceKey !== source?.key) {
       if (this.openPaneMenuId === id) this.app.closeFloatingMenu('bookmarkPane', { animate: false });
       record.widget.remove(); record.dropdown.remove(); this.paneMenus.delete(id);
     }
-    if (!source) return;
+    if (!source || !actions) return;
     let record = this.paneMenus.get(paneId);
     if (!record) {
       const widget = document.createElement('div'); widget.className = 'pane-bookmarks-widget';
@@ -633,6 +633,7 @@ export class BookmarkController {
       actions.prepend(widget); document.getElementById('floating-menu-portal').append(dropdown);
     }
     const { widget, dropdown } = record, open = dropdown.classList.contains('active');
+    if (widget.parentElement !== actions) actions.prepend(widget);
     const values = this.sorted(source), activeId = this.app.state.activeBookmarkIdByPane?.[paneId], index = values.findIndex(value => value.id === activeId);
     this.app.updateSurfaceHTML(widget, ui`<button type="button" class="pane-bookmarks-btn" aria-expanded="${open}" aria-controls="pane-bookmarks-${paneId}" aria-label="Закладки: ${values.length}"><i class="bx bx-bookmark" aria-hidden="true"></i><span>Закладки</span><span class="bookmarks-count">${values.length}</span><i class="bx bx-chevron-down" aria-hidden="true"></i></button>`, { animate: false });
     this.app.updateSurfaceHTML(dropdown, ui`<div class="pane-bookmarks-header"><strong>Закладки</strong><span class="pane-bookmarks-position">${index < 0 ? '—' : index + 1} / ${values.length}</span><div class="pane-bookmarks-nav"><button type="button" class="pane-bookmarks-nav-btn" data-direction="-1" aria-label="Предыдущая закладка"${values.length ? '' : ' disabled'}><i class="bx bx-chevron-left"></i></button><button type="button" class="pane-bookmarks-nav-btn" data-direction="1" aria-label="Следующая закладка"${values.length ? '' : ' disabled'}><i class="bx bx-chevron-right"></i></button></div></div><div class="pane-bookmarks-list">${values.length ? values.map(value => ui`<div class="pane-bookmarks-item${value.id === activeId ? ' active' : ''}"><button type="button" class="pane-bookmarks-item-text" data-jump="${escapeHtml(value.id)}">${escapeHtml(titleOf(value))}</button><button type="button" class="pane-bookmarks-item-delete btn-icon" data-edit="${escapeHtml(value.id)}" aria-label="Изменить закладку"><i class="bx bx-pencil"></i></button><button type="button" class="pane-bookmarks-item-delete btn-icon" data-delete="${escapeHtml(value.id)}" aria-label="Удалить закладку"><i class="bx bx-trash"></i></button></div>`).join('') : ui('<p class="pane-bookmarks-empty">Выберите место в тексте, чтобы установить закладку.</p>')}</div><button type="button" class="pane-bookmarks-add"><i class="bx bx-plus"></i> Добавить в текущем месте</button>`);

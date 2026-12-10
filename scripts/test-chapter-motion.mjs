@@ -117,7 +117,7 @@ try {
     return result;
   });
 
-  for (const selected of [true, false]) await scenario(`A ${selected ? 'selected' : 'non-selected'} chapter keeps its destination through every frame of landing`, async (page, ids) => {
+  for (const selected of [true, false]) await scenario(`A ${selected ? 'selected document' : 'non-selected book chapter'} keeps its destination through every frame of landing`, async (page, ids) => {
     const card = id => page.locator(`#docs-container .doc-item[data-doc-id="${id}"]`);
     const folder = id => page.locator(`.folder-docs[data-folder-id="${id}"]`);
     const begin = async id => {
@@ -134,7 +134,15 @@ try {
       const targetFolder = await card(id).evaluate(node => node.parentElement.dataset.folderId);
       await page.waitForFunction(({ id, targetFolder }) => document.querySelector(`#docs-container [data-doc-id="${id}"]`)?.parentElement.dataset.folderId === targetFolder, { id: ids.first, targetFolder });
     };
-    if (!selected) await card(ids.second).locator('.doc-title').click();
+    if (!selected) {
+      await page.evaluate(id => {
+        const app = window.nocturneApp;
+        Object.assign(app.state.docs.find(doc => doc.id === id), { docType: 'book-chapter', workTitle: 'Ночной город', volume: 'Том I', chapterNumber: '5', bookStatus: 'На редакции' });
+        app.renderDocs();
+      }, ids.first);
+      assert.match(await card(ids.first).locator('.book-chapter-meta').textContent(), /Ночной город · Том I/);
+      await card(ids.second).locator('.doc-title').click();
+    }
     await page.evaluate(() => {
       const app = window.nocturneApp;
       app.state.settings.windowMaterial = true;
@@ -271,14 +279,21 @@ try {
     const result = await page.evaluate(async () => {
       const modal = document.querySelector('.settings-modal');
       const body = modal.querySelector('.settings-body > .tab-content');
+      const appearance = root => {
+        const heading = getComputedStyle(root.querySelector('.settings-group-heading'));
+        const group = getComputedStyle(root.querySelector('.settings-group'));
+        return [heading.fontFamily, heading.color, group.backgroundColor, group.borderRadius];
+      };
+      const beforeStyle = appearance(body);
       modal.querySelector('[data-settings-tab="editor"]').click();
       const before = body.__exitGhost;
+      const styled = modal.contains(before) && appearance(before).every((value, index) => value === beforeStyle[index]);
       modal.querySelector('[data-settings-tab="visual"]').click();
       const retained = before?.isConnected && before === body.__exitGhost;
       await before?.__nocturneMotions?.get('content')?.finished;
-      return { retained, remaining: document.querySelectorAll('.surface-exit-ghost.tab-content').length };
+      return { styled, retained, remaining: document.querySelectorAll('.surface-exit-ghost.tab-content').length };
     });
-    assert.deepEqual(result, { retained: true, remaining: 0 });
+    assert.deepEqual(result, { styled: true, retained: true, remaining: 0 });
     return result;
   });
 
