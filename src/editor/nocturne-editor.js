@@ -8,6 +8,7 @@ import { NocturneWriterAnalysis, writerAnalysisKey } from './writer-analysis.js'
 import { paginationPluginKey } from './pagination-state.js';
 import { writingLayout, writingSmartInput } from './rust-writing-engine.js';
 import { canvasManuscriptAvailable, refreshCanvasManuscript, resumeCanvasManuscript, suspendCanvasManuscript, syncCanvasTextOverlays } from './canvas-manuscript.js';
+import { bindManuscriptWheel } from './manuscript-scroll.js';
 import { revealViewportSelection, viewportPaginationActive } from './viewport-pagination.js';
 import { normalizeTypoToken } from '../core/typos.js';
 import { uid, buildSummary, buildSummaryFromText } from '../core/utils.js';
@@ -738,6 +739,11 @@ export class NocturneEditorBridge {
 
     const instance = { paneId, docId: doc.id, editor, host, pageShell, overlay };
     this.instances.set(paneId, instance);
+    const scroll = pageShell.closest('.editor-scroll-area');
+    if (scroll && !scroll.closest('.kw-window-body')) {
+      instance.wheel = new AbortController();
+      bindManuscriptWheel(scroll, instance.wheel.signal);
+    }
     if (this.getSettings?.()?.autoPaginate) paintInitialPaper(editor, pageShell);
     this.scheduleVisualPages(paneId);
     let measuredWidth = pageShell.getBoundingClientRect().width;
@@ -898,6 +904,7 @@ export class NocturneEditorBridge {
     this.visualPageRaf.delete(paneId);
     refreshCanvasManuscript(instance.editor.view, instance.pageShell, false);
     disposeVisualPagination(instance.editor);
+    instance.wheel?.abort();
     instance.pageShell.closest('.editor-scroll-area')?.removeEventListener('scroll', instance.onResizeScroll);
     instance.resizeObserver?.disconnect();
     document.fonts.removeEventListener('loadingdone', instance.onFontsLoaded);
@@ -1002,6 +1009,7 @@ export class NocturneEditorBridge {
     const settings = this.getSettings?.() || {};
     const canvas = settings.experimentalRustWritingEngine && settings.experimentalCanvasManuscript
       && !!writingLayout() && canvasManuscriptAvailable(instance.editor.view);
+    instance.pageShell.classList.toggle('canvas-manuscript-layout', canvas);
     calculateVisualPages({ editor: instance.editor, pageShell: instance.pageShell, overlay: instance.overlay, flexible: !settings.autoPaginate, motion: this.motion, canvas });
     refreshCanvasManuscript(instance.editor.view, instance.pageShell, canvas);
     this.onVisualPagesCalculated?.({ paneId, editor: instance.editor });

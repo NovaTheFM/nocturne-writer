@@ -202,7 +202,7 @@ async function canvasEvidence() {
         const resident = CSS.highlights.get('nocturne-canvas-ink');
         samples.push({
           moved: scroll.scrollTop - start,
-          sameInk: resident.size === ranges.length && ranges.every(range => resident.has(range)),
+          sameInk: ranges.every(range => resident.has(range)),
           covered: !canvas.hidden,
           drift: Math.abs(canvas.getBoundingClientRect().top - before.top + scroll.scrollTop - start),
         });
@@ -212,6 +212,32 @@ async function canvasEvidence() {
   });
   assert.ok(bufferedScroll.originalRanges > 0 && bufferedScroll.samples.every(sample =>
     sample.moved > 0 && sample.sameInk && sample.covered && sample.drift < 1), JSON.stringify(bufferedScroll));
+
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const wheelTarget = await manuscript.evaluate(element => {
+    const scroll = element.closest('.editor-scroll-area'), rect = scroll.getBoundingClientRect();
+    const ink = element.closest('.visual-page-shell').querySelector('.canvas-manuscript');
+    window.wheelProbe = { top: scroll.scrollTop, ink, tiles: [...ink.children], steps: [] };
+    window.wheelProbe.onScroll = () => window.wheelProbe.steps.push(scroll.scrollTop);
+    scroll.addEventListener('scroll', window.wheelProbe.onScroll);
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  });
+  await page.mouse.move(wheelTarget.x, wheelTarget.y);
+  for (const delta of [240, 720, -120]) await page.mouse.wheel(0, delta);
+  await page.waitForFunction(() => {
+    const { top, ink, tiles } = window.wheelProbe;
+    return Math.abs(ink.closest('.editor-scroll-area').scrollTop - top - 840) < 1
+      && [...ink.children].some(tile => !tiles.includes(tile));
+  });
+  const wheel = await manuscript.evaluate(element => {
+    const scroll = element.closest('.editor-scroll-area');
+    const { top, ink, tiles, steps, onScroll } = window.wheelProbe;
+    scroll.removeEventListener('scroll', onScroll);
+    delete window.wheelProbe;
+    return { moved: scroll.scrollTop - top, steps: steps.length, reused: [...ink.children].some(tile => tiles.includes(tile)) };
+  });
+  assert.ok(wheel.steps > 6 && wheel.reused && Math.abs(wheel.moved - 840) < 1, JSON.stringify(wheel));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
 
   await page.evaluate(() => {
     const view = window.nocturneApp.nocturneEditor.get('primary').view;
@@ -256,7 +282,7 @@ async function canvasEvidence() {
     const paper = document.querySelector('.primary-pane .page-sheet-bg');
     const stable = Number(getComputedStyle(paper).opacity);
     await new Promise(requestAnimationFrame);
-    const ink = document.querySelector('.primary-pane canvas.canvas-manuscript');
+    const ink = document.querySelector('.primary-pane .canvas-manuscript');
     const result = { stable, paper: Number(getComputedStyle(paper).opacity), ink: ink && !ink.hidden ? Number(getComputedStyle(ink).opacity) : null };
     app.selectDoc(original);
     return result;
@@ -265,7 +291,7 @@ async function canvasEvidence() {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await canvasMode(false);
   await canvas.waitFor({ state: 'detached' });
-  return { ...pixels, clickInk, bufferedScroll, selectionFrames: sweep.length, fixedEdgeDrift: Math.max(...sweep.map(frame => Math.abs(frame.right - sweep[0].right))), switchFrame };
+  return { ...pixels, clickInk, bufferedScroll, wheel, selectionFrames: sweep.length, fixedEdgeDrift: Math.max(...sweep.map(frame => Math.abs(frame.right - sweep[0].right))), switchFrame };
 }
 
 const docContent = {

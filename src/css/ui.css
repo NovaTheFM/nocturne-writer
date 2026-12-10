@@ -1461,6 +1461,9 @@ body.resizing-workspace .note-card {
   position: relative;
   contain: paint;
 }
+.editor-scroll-area.manuscript-scroll {
+  will-change: scroll-position;
+}
 .page {
   width: 794px;
   height: 1123px;
@@ -8967,8 +8970,16 @@ body.theme-paper .accent-preset.active {
 
 .canvas-manuscript {
   position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 1px;
   z-index: 1;
   pointer-events: none;
+}
+
+.canvas-manuscript-tile {
+  position: absolute;
   contain: strict;
 }
 
@@ -9016,6 +9027,10 @@ body.theme-paper .accent-preset.active {
 .page-content-prosemirror > blockquote {
   content-visibility: auto;
   contain-intrinsic-size: auto 2em;
+}
+
+.canvas-manuscript-layout :is(.page-sheet-bg, .page-content-prosemirror > p, .page-content-prosemirror > h2, .page-content-prosemirror > blockquote) {
+  content-visibility: visible;
 }
 
 .page-number-bg {

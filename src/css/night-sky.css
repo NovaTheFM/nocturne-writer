@@ -17,6 +17,7 @@ body.mobile-shell-active .night-sky-enabled .main-workspace::before { opacity: 0
 .night-sky { z-index: -1; overflow: hidden; }
 .night-sky[hidden] { display: none; }
 .night-sky-plane > canvas { display: block; position: absolute; }
+.night-stars > canvas { display: block; position: absolute; width: 100%; }
 .night-sky-tracking .night-sky-plane { will-change: translate; }
 .night-sky-parallax .night-sky-moon { animation: night-moon-sway 21s ease-in-out -10s infinite alternate; }
 @keyframes night-moon-sway {
@@ -32,7 +33,7 @@ body.mobile-shell-active .night-sky-enabled .main-workspace::before { opacity: 0
   transition: opacity 230ms ease;
 }
 
-.night-stars-softened { filter: blur(var(--star-blur)); }
+.night-stars-softened > :is(.night-star, .night-meteor) { filter: blur(var(--star-blur)); }
 .night-star {
   position: absolute;
   display: block;

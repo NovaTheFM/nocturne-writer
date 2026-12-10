@@ -4309,13 +4309,13 @@ class NocturneWriter {
     window.visualViewport?.addEventListener('scroll', () => this.mobileResizeDebounced());
     this.bindCapacitorBackButton();
     document.getElementById('workspace-stage').addEventListener('scroll', () => {
-      this.renderNocturneSelectionLayer();
-      this.updateCustomCaret();
-      this.hideEntityHoverCards();
+      if (this.selectionController?.active || getSelection()?.isCollapsed === false
+        || this.nocturneSelectionLayer?.classList.contains('active')) this.renderNocturneSelectionLayer();
+      if (this.activeEntityHoverKey || this.entityAnchorHovered || this.entityPopupHovered || this.entityPreviewHovered) this.hideEntityHoverCards();
       this.updateActiveFloatingMenuPosition();
-      this.closeContextMenu();
-      this.closeDocContextMenu();
-    }, true);
+      if (this.state.contextMenu || this._hoveredTypoKey) this.closeContextMenu();
+      if (this.activeFloatingMenuKey === 'doc') this.closeDocContextMenu();
+    }, { capture: true, passive: true });
     document.getElementById('docs-container')?.addEventListener('scroll', () => this.closeDocContextMenu(), true);
 
     // DOCX / KB file drag-and-drop import (Item 12)
@@ -16887,14 +16887,22 @@ class NocturneWriter {
     }
     const container = range.startContainer;
     const fontElement = container.nodeType === Node.ELEMENT_NODE ? container : container.parentElement;
+    const scrollContainer = activeEditable.closest('.editor-scroll-area, #workspace-stage, .workspace-pane') || activeEditable;
+    const scrollRect = scrollContainer.getBoundingClientRect();
+    const block = fontElement?.closest('[data-block-id]');
+    if (block && activeEditable.contains(block)) {
+      const box = block.getBoundingClientRect();
+      if (box.bottom < scrollRect.top - scrollRect.height || box.top > scrollRect.bottom + scrollRect.height) {
+        if (caret.style.display !== 'none') caret.style.display = 'none';
+        return;
+      }
+    }
     const fontSize = Math.max(4, parseFloat(getComputedStyle(fontElement || activeEditable).fontSize) || this.state.settings.fontSize);
     let rect = this.rangeRect(range);
     if (rect?.height > fontSize * 2) {
       rect = Array.from(range.getClientRects()).find(item => item.height > 0 && item.height <= fontSize * 2)
         || this.caretRectFromContext(range);
     }
-    const scrollContainer = activeEditable.closest('.editor-scroll-area, #workspace-stage, .workspace-pane') || activeEditable;
-    const scrollRect = scrollContainer.getBoundingClientRect();
     const visible = item => item && (item.left !== 0 || item.top !== 0)
       && item.height <= fontSize * 2
       && item.top >= scrollRect.top && item.bottom <= scrollRect.bottom
@@ -16935,11 +16943,21 @@ class NocturneWriter {
       } else {
         this._caretLoopRunning = false;
         this.caretLoopId = null;
-        this.checkCaretIdleStreakTrigger();
       }
     };
 
+    let lastActivity = 0, idleCheck = null;
+    const checkIdle = () => {
+      const remaining = 3000 - (Date.now() - lastActivity);
+      idleCheck = remaining > 0 ? setTimeout(checkIdle, remaining) : null;
+      if (idleCheck === null) this.checkCaretIdleStreakTrigger();
+    };
+    const recordActivity = () => {
+      lastActivity = Date.now();
+      if (idleCheck === null) idleCheck = setTimeout(checkIdle, 3000);
+    };
     const triggerActivity = () => {
+      recordActivity();
       this._lastCaretActivity = Date.now();
       if (!this._caretLoopRunning) {
         this._caretLoopRunning = true;
@@ -16949,7 +16967,9 @@ class NocturneWriter {
     };
 
     // DOM Mutation Observer to capture any programmatic updates (like AI typing, undo, paste)
-    const observer = new MutationObserver(triggerActivity);
+    const observer = new MutationObserver(records => {
+      if (records.some(({ target }) => !target.matches?.('.canvas-manuscript'))) triggerActivity();
+    });
     const editorEl = document.getElementById('app-shell');
     if (editorEl) {
       observer.observe(editorEl, { childList: true, subtree: true, characterData: true });
@@ -16958,7 +16978,15 @@ class NocturneWriter {
     // Standard event listeners
     document.addEventListener('selectionchange', triggerActivity, { passive: true });
     window.addEventListener('resize', triggerActivity, { passive: true });
-    document.addEventListener('scroll', triggerActivity, { capture: true, passive: true });
+    let scrollFrame = null;
+    document.addEventListener('scroll', () => {
+      recordActivity();
+      if (scrollFrame || this._caretLoopRunning) return;
+      scrollFrame = visualFrames.request(() => {
+        scrollFrame = null;
+        if (!this._caretLoopRunning) this.updateCustomCaret();
+      });
+    }, { capture: true, passive: true });
     document.addEventListener('input', triggerActivity, { passive: true });
     document.addEventListener('keydown', triggerActivity, { passive: true });
     document.addEventListener('keyup', triggerActivity, { passive: true });

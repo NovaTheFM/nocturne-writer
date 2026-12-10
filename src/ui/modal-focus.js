@@ -59,7 +59,9 @@ export function manageModalFocus({ onOverlayClose } = {}) {
     const initial = overlay.id === 'mobile-overlay' ? null : modal.querySelector('[autofocus], input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]), textarea, .nocturne-select-trigger');
     (focusWithinModal ? document.activeElement : initial || modal).focus({ preventScroll: true });
   };
-  const observer = new MutationObserver(update);
+  const observer = new MutationObserver(records => {
+    if (records.some(({ target }) => !target.matches?.('.canvas-manuscript'))) update();
+  });
   observer.observe(document.body, { attributes: true, attributeFilter: ['class'], childList: true, subtree: true });
   const onKeydown = event => {
     if ([' ', 'Enter'].includes(event.key) && event.target.matches('[role="switch"], [role="button"]:not(button)')) { event.preventDefault(); event.target.click(); return; }

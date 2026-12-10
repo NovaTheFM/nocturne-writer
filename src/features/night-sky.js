@@ -49,28 +49,84 @@ function makeStars(layer) {
     const kind = focal ? visibleProfiles[index] : x > .19 && y > .105 ? faint[index % 29] || 'steady' : 'steady';
     const tone = random(), size = focal ? 13 + random() * 8 : 2.15 + Math.pow(random(), 1.9) * 5.5;
     const resting = kind === 'sleeper' ? .013 : focal ? .33 + random() * .28 : .16 + random() * .32;
+    const tint = tone < .28 ? '#ffe5c2' : tone < .71 ? '#c2d0ff' : '#e7c6ff';
+    if (kind === 'steady') return { x, y, size, tint, resting };
     const node = document.createElement('i');
     node.className = `night-star${focal ? ' night-star-bright' : ''}`;
     node.dataset.profile = kind;
-    node.style.cssText = `left:${x * 100}%;top:${y * 100}%;--star-size:${size}px;--star-angle:${-37 + tone * 69}deg;--star-rest:${resting};--star-tint:${tone < .28 ? '#ffe5c2' : tone < .71 ? '#c2d0ff' : '#e7c6ff'}`;
+    node.style.cssText = `left:${x * 100}%;top:${y * 100}%;--star-size:${size}px;--star-angle:${-37 + tone * 69}deg;--star-rest:${resting};--star-tint:${tint}`;
     layer.append(node);
     return { node, profile: profiles[kind], resting };
   });
 }
 
-function preparePlate(canvas, image, width, height, effect, padding = 0, cleanSky = false) {
+function paintSteadyStars(canvas, stars, width, height, accent, paper, lit, blur) {
+  const ratio = window.devicePixelRatio || 1;
+  const paintedHeight = Math.min(height, Math.ceil(height * .62 + 12 + blur * 4));
+  canvas.width = Math.ceil(width * ratio);
+  canvas.height = Math.ceil(paintedHeight * ratio);
+  canvas.style.height = `${paintedHeight}px`;
+  const source = blur ? document.createElement('canvas') : canvas;
+  if (blur) {
+    source.width = canvas.width;
+    source.height = canvas.height;
+  }
+  const context = source.getContext('2d');
+  context.setTransform(ratio, 0, 0, ratio, 0, 0);
+  for (const { x, y, size, tint, resting } of stars) {
+    const cx = x * width, cy = y * height;
+    const extent = size * Math.SQRT1_2;
+    const color = paper ? `color-mix(in srgb, ${accent} 55%, #efe3d9)` : `color-mix(in srgb, ${tint} 76%, ${accent})`;
+    const light = context.createRadialGradient(cx, cy, 0, cx, cy, extent);
+    light.addColorStop(0, lit ? '#fff' : '#f8f4ff');
+    light.addColorStop(lit ? .11 : .09, color);
+    light.addColorStop(lit ? .27 : .32, 'transparent');
+    context.globalAlpha = lit ? resting : resting * .5;
+    if (lit) {
+      const halo = context.createRadialGradient(cx, cy, 0, cx, cy, extent * .67);
+      halo.addColorStop(0, `color-mix(in srgb, ${color} 60%, transparent)`);
+      halo.addColorStop(1, 'transparent');
+      context.fillStyle = halo;
+      context.fillRect(cx - size / 2, cy - size / 2, size, size);
+    }
+    context.fillStyle = light;
+    context.fillRect(cx - size / 2, cy - size / 2, size, size);
+  }
+  if (blur) {
+    const target = canvas.getContext('2d');
+    target.filter = `blur(${blur * ratio}px)`;
+    target.drawImage(source, 0, 0);
+  }
+}
+
+function preparePlate(canvas, image, width, height, effect, padding = 0, cleanSky = false, blur = 0) {
   const cover = Math.max(width / image.naturalWidth, height / image.naturalHeight);
   const density = Math.min(window.devicePixelRatio || 1, 1 / cover);
-  canvas.width = Math.ceil(width * density);
-  canvas.height = Math.ceil(height * density);
-  Object.assign(canvas.style, { width: `${width}px`, height: `${height}px`, left: `${-padding}px`, top: `${-padding}px` });
+  const rasterWidth = Math.ceil(width * density), rasterHeight = Math.ceil(height * density);
+  const scale = Math.max(rasterWidth / image.naturalWidth, rasterHeight / image.naturalHeight);
+  const w = image.naturalWidth * scale, h = image.naturalHeight * scale;
+  const imageTop = (rasterHeight - h) / 2;
+  // The two landscape overlays are clear above the horizon except for near-transparent compression noise.
+  const trim = padding && !cleanSky ? Math.max(0, Math.floor(imageTop + h * .60 - blur * density * 4)) : 0;
+  const top = imageTop - trim;
+  canvas.width = rasterWidth;
+  canvas.height = rasterHeight - trim;
+  const trimCss = trim * height / rasterHeight;
+  Object.assign(canvas.style, { width: `${width}px`, height: `${height - trimCss}px`, left: `${-padding}px`, top: `${trimCss - padding}px` });
   const context = canvas.getContext('2d');
   context.filter = effect(density);
-  const scale = Math.max(canvas.width / image.naturalWidth, canvas.height / image.naturalHeight);
-  const w = image.naturalWidth * scale, h = image.naturalHeight * scale;
   context.imageSmoothingQuality = 'high';
-  const top = (canvas.height - h) / 2;
   context.drawImage(image, (canvas.width - w) / 2, top, w, h);
+  if (trim) {
+    const edge = Math.max(1, Math.round(16 * density));
+    const fade = context.createLinearGradient(0, 0, 0, edge);
+    fade.addColorStop(0, 'transparent');
+    fade.addColorStop(1, '#fff');
+    context.filter = 'none';
+    context.globalCompositeOperation = 'destination-in';
+    context.fillStyle = fade;
+    context.fillRect(0, 0, canvas.width, canvas.height);
+  }
   if (!cleanSky) return;
 
   context.filter = 'none';
@@ -112,7 +168,11 @@ export class NightSky {
     this.plates = this.planes.map(plane => plane.firstElementChild);
     this.moon = this.element.querySelector('.night-sky-moon');
     this.starLayer = this.element.querySelector('.night-stars');
-    this.stars = makeStars(this.starLayer);
+    const stars = makeStars(this.starLayer);
+    this.stars = stars.filter(star => star.profile);
+    this.steadyStars = stars.filter(star => !star.profile);
+    this.starPlate = document.createElement('canvas');
+    this.starLayer.prepend(this.starPlate);
     this.motion = matchMedia('(prefers-reduced-motion: reduce)');
     this.x = this.y = this.targetX = this.targetY = 0;
     this.offsets = [0, 0, 0];
@@ -131,6 +191,7 @@ export class NightSky {
   apply(settings, accent, reduceMobile) {
     this.settings = settings;
     this.reduceMobile = reduceMobile;
+    this.starAccent = `rgb(${accent.r} ${accent.g} ${accent.b})`;
     this.filter = tint(accent, settings.theme);
     this.blur = settings.windowMaterial && settings.nightSkyBlur ? settings.nightSkyBlurStrength : 0;
     this.element.style.setProperty('--night-opacity', settings.nightSkyOpacity / 100);
@@ -229,7 +290,8 @@ export class NightSky {
     // Crop at the display's pixel density, then move the already tinted textures.
     const padding = Math.ceil(54 + this.blur * 1.8);
     const effect = density => `${this.filter}${this.blur ? ` blur(${this.blur * density}px)` : ''}`;
-    this.plates.forEach((plate, index) => preparePlate(plate, this.images[index], width + padding * 2, height + padding * 2, effect, padding, index === 0));
+    this.plates.forEach((plate, index) => preparePlate(plate, this.images[index], width + padding * 2, height + padding * 2,
+      effect, padding, index === 0, this.blur));
     const chrome = [...this.shell.querySelectorAll('.toolbar, .mobile-topbar')].find(node => node.offsetHeight > 0);
     const chromeBottom = chrome ? chrome.getBoundingClientRect().bottom - this.element.getBoundingClientRect().top : 0;
     this.starLayer.style.top = `${Math.min(height * .42, chromeBottom + 44)}px`;
@@ -248,6 +310,15 @@ export class NightSky {
   paint(time) {
     this.frame = null;
     if (this.element.hidden || !this.prepare()) return;
+    const starKey = `${this.rasterKey}:${this.starAccent}:${this.settings.theme}:${this.settings.nightSkyStars}`;
+    if (this.starKey !== starKey) {
+      const { clientWidth, clientHeight } = this.starLayer;
+      if (clientWidth && clientHeight) {
+        paintSteadyStars(this.starPlate, this.steadyStars, clientWidth, clientHeight, this.starAccent,
+          this.settings.theme === 'paper', this.settings.nightSkyStars, this.blur * .28);
+        this.starKey = starKey;
+      }
+    }
     const elapsed = time - (this.lastFrame ?? time);
     const dt = elapsed > 100 || elapsed <= 0 ? 16 : Math.min(64, elapsed);
     this.lastFrame = time;

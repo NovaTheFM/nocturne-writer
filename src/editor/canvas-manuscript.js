@@ -6,6 +6,7 @@ const INK = 'nocturne-canvas-ink';
 const TEXT = /^[\u0020-\u007e\u0400-\u052f\u2010-\u203a]+$/u;
 const OVERSCAN = 640;
 const RASTER_PIXELS = 12_000_000;
+const TILE_HEIGHT = 256;
 const surfaces = new WeakMap();
 
 function applyFont(context, style) {
@@ -83,11 +84,11 @@ function blockRuns(kernel, context, element, { top, bottom, left, right }, range
         rects.push({ left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, height: rect.height, width: rect.width });
       }
     }
-    // Keep partially covered lines in the DOM if scrolling exposes them before the next paint.
+    // Give a line to the tile containing its top, even if its descenders extend past the tile edge.
     const first = rects.findIndex(rect => rect.top >= top);
-    if (first < 0 || rects[first].bottom > bottom) continue;
+    if (first < 0 || rects[first].top >= bottom) continue;
     let last = first + 1;
-    while (last < rects.length && rects[last].bottom <= bottom) last++;
+    while (last < rects.length && rects[last].top < bottom) last++;
     const offset = lineOffsets(kernel, context, node, rects, style, range, first, last);
     let start = offset(first);
     for (let index = first; index < last; index++) {
@@ -99,7 +100,7 @@ function blockRuns(kernel, context, element, { top, bottom, left, right }, range
         const ascent = metrics.fontBoundingBoxAscent;
         if (!Number.isFinite(ascent) || Math.abs(rect.height - ascent - metrics.fontBoundingBoxDescent) > .5
           || Math.abs(rect.width - metrics.width) > .5) return [];
-        runs.push({ node, style, start, end, text, x: rect.left - left, y: rect.top - top + ascent });
+        runs.push({ node, style, start, end, text, x: rect.left - left, y: rect.top - top + ascent, bottom: rect.bottom - top });
       }
       start = end;
     }
@@ -114,12 +115,12 @@ class CanvasManuscript {
     this.document = view.dom.ownerDocument;
     this.window = this.document.defaultView;
     this.scroll = pageShell.closest('.editor-scroll-area');
-    this.canvas = this.document.createElement('canvas');
-    this.canvas.className = 'canvas-manuscript';
-    this.canvas.setAttribute('aria-hidden', 'true');
-    this.canvas.hidden = true;
-    this.context = this.canvas.getContext('2d');
-    this.ranges = [];
+    this.layer = this.document.createElement('div');
+    this.layer.className = 'canvas-manuscript';
+    this.layer.setAttribute('aria-hidden', 'true');
+    this.layer.hidden = true;
+    this.context = this.document.createElement('canvas').getContext('2d');
+    this.tiles = new Map();
     this.onScroll = () => {
       if (this.selectionPointer != null || this.view.composing) return;
       if (!this.coversViewport()) this.schedule();
@@ -138,7 +139,7 @@ class CanvasManuscript {
       if (!view.hasFocus()) return;
       const selection = this.document.getSelection();
       if (selection?.isCollapsed) this.resume();
-      else if (selection && !selection.isCollapsed && view.dom.contains(selection.anchorNode) && !this.canvas.hidden) this.clear();
+      else if (selection && !selection.isCollapsed && view.dom.contains(selection.anchorNode) && !this.layer.hidden) this.clear();
     };
     this.onBlur = () => { this.selectionPointer = null; };
     view.dom.addEventListener('pointerdown', this.onPress, { capture: true, passive: true });
@@ -148,13 +149,13 @@ class CanvasManuscript {
     this.window.addEventListener('blur', this.onBlur);
     this.onLoss = () => this.clear();
     this.onRestore = () => this.schedule();
-    this.canvas.addEventListener('contextlost', this.onLoss);
-    this.canvas.addEventListener('contextrestored', this.onRestore);
+    this.context?.canvas.addEventListener('contextlost', this.onLoss);
+    this.context?.canvas.addEventListener('contextrestored', this.onRestore);
     this.document.fonts?.addEventListener('loading', this.onLoss);
   }
 
   schedule() {
-    if (this.frame) return;
+    if (this.frame || this.view.isDestroyed) return;
     this.frame = visualFrames.request(() => {
       this.frame = 0;
       this.paint();
@@ -175,14 +176,22 @@ class CanvasManuscript {
       && Math.min(band.paperBottom, top + band.viewportHeight + band.guard) <= band.bottom;
   }
 
-  clear(hide = true) {
+  retireTile(index) {
     const ink = this.window.CSS.highlights.get(INK);
-    for (const range of this.ranges) ink?.delete(range);
-    this.ranges.length = 0;
-    if (hide) {
-      this.band = null;
-      this.canvas.hidden = true;
+    const tile = this.tiles.get(index);
+    for (const range of tile?.ranges ?? []) ink?.delete(range);
+    if (tile) {
+      tile.canvas.remove();
+      this.spareTile ??= tile.canvas;
     }
+    this.tiles.delete(index);
+  }
+
+  clear() {
+    for (const index of this.tiles.keys()) this.retireTile(index);
+    this.band = null;
+    this.geometry = null;
+    this.layer.hidden = true;
   }
 
   hasTextOverlays() {
@@ -204,8 +213,9 @@ class CanvasManuscript {
     else this.schedule();
   }
 
-  paint() {
-    const { context, canvas, pageShell, document, view, scroll, window } = this;
+  paint(initial = false) {
+    const { context, layer, pageShell, document, view, scroll, window } = this;
+    if (!initial && this.selectionPointer != null) return;
     const kernel = writingLayout();
     const selection = document.getSelection();
     this.coveredByTextOverlays = this.hasTextOverlays();
@@ -232,23 +242,29 @@ class CanvasManuscript {
     const width = Math.ceil((right - left) * ratio);
     const available = Math.floor(RASTER_PIXELS / width) / ratio - (visibleBottom - visibleTop) - 2 / ratio;
     const overscan = Math.max(0, Math.min(OVERSCAN, available / 2));
-    const top = Math.floor(Math.max(paper.top, viewport.top - overscan) * ratio) / ratio;
-    const bottom = Math.min(paper.bottom, viewport.bottom + overscan);
-    const height = Math.ceil((bottom - top) * ratio);
-    const region = { top, bottom, left, right };
-    // Use coordinates in the scrollable content so the bitmap can move with the paper.
     const origin = scroll.scrollTop - viewport.top;
+    const paperTop = Math.floor((paper.top + origin) * ratio);
+    const paperBottom = Math.ceil((paper.bottom + origin) * ratio);
+    const visibleStart = (visibleTop + origin) * ratio;
+    const visibleEnd = (visibleBottom + origin) * ratio;
+    const start = Math.max(paperTop, Math.floor(visibleStart - overscan * ratio));
+    const end = Math.min(paperBottom, Math.ceil(visibleEnd + overscan * ratio));
+    const tileHeight = Math.min(Math.round(TILE_HEIGHT * ratio), Math.floor(RASTER_PIXELS / width / 12));
     const band = {
-      ratio, top: top + origin, bottom: bottom + origin, paperTop: paper.top + origin, paperBottom: paper.bottom + origin,
+      ratio, top: start / ratio, bottom: end / ratio, paperTop: paper.top + origin, paperBottom: paper.bottom + origin,
       viewportHeight: viewport.height, guard: Math.min(80, overscan / 3),
       scrollLeft: scroll.scrollLeft, clientWidth: scroll.clientWidth, clientHeight: scroll.clientHeight,
     };
-    if (width * height > RASTER_PIXELS) {
+    if (tileHeight < 16 || available < 0) {
       this.clear();
       this.band = band;
       return;
     }
 
+    const localLeft = left - paper.left - pageShell.clientLeft;
+    const geometry = [paperTop, paperBottom, ratio, width, right - left, localLeft, band.scrollLeft, tileHeight].join(':');
+    if (initial || this.doc !== view.state.doc || this.geometry !== geometry) this.clear();
+    this.geometry = geometry;
     if (this.doc !== view.state.doc) {
       this.doc = view.state.doc;
       this.blocks = [];
@@ -258,6 +274,31 @@ class CanvasManuscript {
         return false;
       });
     }
+    const firstTile = Math.floor(start / tileHeight), lastTile = Math.ceil(end / tileHeight);
+    for (const index of this.tiles.keys()) {
+      if (index < firstTile || index >= lastTile) this.retireTile(index);
+    }
+    const missing = [];
+    for (let index = firstTile; index < lastTile; index++) {
+      if (!this.tiles.has(index)) missing.push(index);
+    }
+    const distance = index => Math.max(visibleStart - (index + 1) * tileHeight, index * tileHeight - visibleEnd, 0);
+    missing.sort((a, b) => distance(a) - distance(b));
+    const batch = initial ? missing.length : 1;
+    for (const index of missing.slice(0, batch)) {
+      const top = Math.max(paperTop, index * tileHeight) / ratio - origin;
+      const bottom = Math.min(paperBottom, (index + 1) * tileHeight) / ratio - origin;
+      this.paintTile(kernel, index, { top, bottom, left, right }, ratio, width,
+        localLeft, top - paper.top - pageShell.clientTop);
+    }
+    layer.hidden = ![...this.tiles.values()].some(Boolean);
+    this.band = missing.length <= batch ? band : null;
+    if (!this.band) this.schedule();
+  }
+
+  paintTile(kernel, tile, region, ratio, width, localLeft, localTop) {
+    const { top, bottom } = region;
+    const { context, layer, pageShell, document, view, window } = this;
     const bounds = index => view.nodeDOM(this.blocks[index])?.getBoundingClientRect?.();
     let first = 0, last = this.blocks.length;
     while (first < last) {
@@ -277,14 +318,15 @@ class CanvasManuscript {
       }
     }
 
-    if (!runs.length) {
-      this.clear();
-      this.band = band;
-      return;
-    }
-    const localLeft = left - paper.left - pageShell.clientLeft;
-    const localTop = top - paper.top - pageShell.clientTop;
-    this.clear(false);
+    this.tiles.set(tile, null);
+    if (!runs.length) return;
+    const height = Math.ceil(Math.max(...runs.map(run => run.bottom), bottom - top) * ratio) + 2;
+    if (width * height > RASTER_PIXELS) return;
+    const canvas = this.spareTile ?? document.createElement('canvas');
+    this.spareTile = null;
+    const paint = canvas.getContext('2d');
+    if (!paint || paint.isContextLost?.()) return;
+    canvas.className = 'canvas-manuscript-tile';
     if (canvas.width !== width) canvas.width = width;
     if (canvas.height !== height) canvas.height = height;
     Object.assign(canvas.style, {
@@ -293,26 +335,29 @@ class CanvasManuscript {
       width: `${width / ratio}px`,
       height: `${height / ratio}px`,
     });
-    context.setTransform(ratio, 0, 0, ratio, 0, 0);
-    context.clearRect(0, 0, width / ratio, height / ratio);
-    if (canvas.parentNode !== pageShell) pageShell.append(canvas);
-    const ink = window.CSS.highlights.get(INK) ?? new window.Highlight();
+    paint.setTransform(ratio, 0, 0, ratio, 0, 0);
+    paint.clearRect(0, 0, width / ratio, height / ratio);
+    let ink = window.CSS.highlights.get(INK);
+    if (!ink) window.CSS.highlights.set(INK, ink = new window.Highlight());
+    const ranges = [];
     let previousStyle;
     for (const { node, style, start, end, text, x, y } of runs) {
       if (style !== previousStyle) {
-        applyFont(context, style);
+        applyFont(paint, style);
         previousStyle = style;
       }
-      context.fillText(text, x, y);
+      paint.fillText(text, x, y);
       const hidden = document.createRange();
       hidden.setStart(node, start);
       hidden.setEnd(node, end);
-      this.ranges.push(hidden);
+      ranges.push(hidden);
       ink.add(hidden);
     }
-    window.CSS.highlights.set(INK, ink);
-    canvas.hidden = false;
-    this.band = band;
+    canvas.addEventListener('contextlost', this.onLoss);
+    canvas.addEventListener('contextrestored', this.onRestore);
+    layer.append(canvas);
+    if (layer.parentNode !== pageShell) pageShell.append(layer);
+    this.tiles.set(tile, { canvas, ranges });
   }
 
   destroy() {
@@ -325,7 +370,10 @@ class CanvasManuscript {
     this.document.removeEventListener('selectionchange', this.onSelection);
     this.window.removeEventListener('blur', this.onBlur);
     this.document.fonts?.removeEventListener('loading', this.onLoss);
-    this.canvas.remove();
+    this.context?.canvas.removeEventListener('contextlost', this.onLoss);
+    this.context?.canvas.removeEventListener('contextrestored', this.onRestore);
+    this.spareTile = null;
+    this.layer.remove();
   }
 }
 
@@ -344,7 +392,7 @@ export function refreshCanvasManuscript(view, pageShell, enabled) {
   if (!canvasManuscriptAvailable(view)) return;
   const surface = current ?? new CanvasManuscript(view, pageShell);
   surfaces.set(view, surface);
-  surface.paint();
+  surface.paint(true);
 }
 
 export function suspendCanvasManuscript(view) {

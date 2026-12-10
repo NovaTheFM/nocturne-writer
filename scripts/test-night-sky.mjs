@@ -64,7 +64,7 @@ try {
     });
     const moon = sky.moon.getBoundingClientRect(), shell = sky.shell.getBoundingClientRect();
     const toolbar = sky.shell.querySelector('.toolbar').getBoundingClientRect();
-    return { upperSky, stars: sky.stars.length, starsTop: sky.starLayer.getBoundingClientRect().top,
+    return { upperSky, stars: sky.stars.length + sky.steadyStars.length, starsTop: sky.starLayer.getBoundingClientRect().top,
       moonTop: moon.top, toolbar: toolbar.bottom, right: shell.right - moon.right, bottom: shell.bottom - moon.bottom };
   });
   assert.ok(skyDetail.upperSky.every(contrast => contrast <= 2), JSON.stringify(skyDetail));
