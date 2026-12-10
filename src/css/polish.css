@@ -412,7 +412,7 @@ body > .doc-item.chapter-drag-card.active {
   .toolbar-right .pill-btn { transition: padding 220ms ease, gap 220ms ease, background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease; }
   .toolbar-right .pill-btn > span:not(.inline-svg-icon-ai) { max-width: 88px; opacity: 1; white-space: nowrap; transition: max-width 280ms cubic-bezier(.16, 1, .3, 1), opacity 180ms ease; }
 }
-@media (min-width: 901px) and (max-width: 1600px) {
+@container writing-surface (max-width: 1450px) {
   .toolbar-right .pill-btn > span:not(.inline-svg-icon-ai) { display: inline-block; max-width: 0; overflow: hidden; opacity: 0; }
   .toolbar-right .pill-btn { min-width: 32px; min-height: 32px; padding: 6px; gap: 0; justify-content: center; }
 }

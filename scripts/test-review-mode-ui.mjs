@@ -40,6 +40,12 @@ async function createManuscript(page) {
     window.modeOriginalEditor = editor;
   });
 }
+async function settleModeTrigger(page) {
+  await page.waitForFunction(() => {
+    const trigger = document.querySelector('.review-mode-trigger');
+    return !trigger.style.width && !trigger.getAnimations({ subtree: true }).some(animation => animation.playState === 'running');
+  });
+}
 try {
   for (let i = 0; i < 60; i++) { try { if ((await fetch(url)).ok) break; } catch {} await new Promise(resolve => setTimeout(resolve, 100)); }
   browser = await chromium.launch({ headless: true });
@@ -47,21 +53,28 @@ try {
     const samples = [];
     for (const theme of ['nocturne', 'paper']) {
       await page.evaluate(theme => { const a = window.nocturneApp; a.state.settings.theme = theme; a.applySettings(); }, theme);
-      for (const width of [1024, 1280, 1440, 1920]) {
+      for (const width of [1024, 1280, 1440, 1536, 1601, 1920]) {
         await page.setViewportSize({ width, height: 900 });
+        const toolbarHeight = width >= 1536 ? 57 : 90;
+        await page.waitForFunction(height => document.querySelector('.toolbar').getBoundingClientRect().height === height, toolbarHeight);
         for (const mode of ['write', 'editor', 'finalization']) {
           await page.evaluate(mode => window.nocturneApp.setReviewMode(mode), mode);
-          await page.waitForFunction(() => { const trigger=document.querySelector('.review-mode-trigger'); return !trigger.getAnimations({subtree:true}).some(animation=>animation.playState==='running') && !trigger.style.width; });
+          await settleModeTrigger(page);
           const sample = await page.evaluate(() => {
             const button = document.querySelector('.review-mode-trigger'), label = button.querySelector('.review-mode-trigger-label');
             const [icon, chevron] = button.querySelectorAll('i'), b = button.getBoundingClientRect(), text = label.getBoundingClientRect();
             const range = document.createRange(); range.selectNodeContents(label);
-            return { left: icon.getBoundingClientRect().left - b.left, right: b.right - chevron.getBoundingClientRect().right, chevronGap: chevron.getBoundingClientRect().left - text.right, iconGap: text.left - icon.getBoundingClientRect().right, label: text.width, glyphs: range.getBoundingClientRect().width, overflow: document.documentElement.scrollWidth > innerWidth + 1, height: document.querySelector('.toolbar').getBoundingClientRect().height };
+            const toolbar = document.querySelector('.toolbar');
+            const writing = toolbar.querySelector('.toolbar-center').getBoundingClientRect();
+            const lastNavigation = b.right;
+            const firstUtility = toolbar.querySelector('.toolbar-right button').getBoundingClientRect().left;
+            return { left: icon.getBoundingClientRect().left - b.left, right: b.right - chevron.getBoundingClientRect().right, chevronGap: chevron.getBoundingClientRect().left - text.right, iconGap: text.left - icon.getBoundingClientRect().right, label: text.width, glyphs: range.getBoundingClientRect().width, overflow: document.documentElement.scrollWidth > innerWidth + 1, height: toolbar.getBoundingClientRect().height, gaps: [writing.left - lastNavigation, firstUtility - writing.right] };
           });
           assert.ok(sample.label >= sample.glyphs - .1, JSON.stringify(sample));
           assert.ok(Math.abs(sample.left - 14) < .1 && Math.abs(sample.right - 14) < .1, JSON.stringify(sample));
           assert.ok(Math.abs(sample.chevronGap - 8) < 1 && Math.abs(sample.iconGap - 8) < .1, JSON.stringify(sample));
-          assert.equal(sample.overflow, false); assert.equal(sample.height, 90);
+          assert.equal(sample.overflow, false); assert.equal(sample.height, toolbarHeight);
+          if (toolbarHeight === 57) assert.ok(sample.gaps.every(gap => gap > 0), JSON.stringify(sample));
           samples.push({ theme, width, mode, ...sample });
         }
       }
@@ -69,16 +82,20 @@ try {
     }
     return samples;
   });
-  await check('compact toolbar retains equal mode insets and its original height', async page => {
+  await check('compact toolbar retains equal mode insets and its compact height', async page => {
     await page.evaluate(() => document.body.classList.add('compact-toolbar'));
+    await page.setViewportSize({ width: 1601, height: 900 });
+    await page.waitForFunction(() => document.querySelector('.toolbar').getBoundingClientRect().height === 51);
     const samples = [];
     for (const mode of ['editor', 'finalization', 'write']) {
-      await page.evaluate(mode => window.nocturneApp.setReviewMode(mode), mode); await page.waitForTimeout(450);
+      await page.evaluate(mode => window.nocturneApp.setReviewMode(mode), mode);
+      await settleModeTrigger(page);
       const result = await page.evaluate(() => {
         const trigger = document.querySelector('.review-mode-trigger'), rect = trigger.getBoundingClientRect(), icons = trigger.querySelectorAll('i');
         return { left: icons[0].getBoundingClientRect().left - rect.left, right: rect.right - icons[1].getBoundingClientRect().right, height: document.querySelector('.toolbar').offsetHeight };
       });
-      assert.equal(result.left, 14); assert.equal(result.right, 14); assert.equal(result.height, 82); samples.push(result);
+      assert.ok(Math.abs(result.left - 14) < .1 && Math.abs(result.right - 14) < .1, JSON.stringify(result));
+      assert.equal(result.height, 51); samples.push(result);
     }
     return samples;
   });
@@ -92,10 +109,10 @@ try {
           const a = window.nocturneApp; a.state.settings.theme = theme; a.applySettings();
           document.body.classList.toggle('compact-toolbar', compact);
         }, { theme, compact });
-        await page.waitForTimeout(450);
+        await page.waitForFunction(height => document.querySelector('.toolbar').getBoundingClientRect().height === height, compact ? 82 : 90);
         const clip = await page.evaluate(() => {
           const toolbar = document.querySelector('.toolbar'), rect = toolbar.getBoundingClientRect(), style = getComputedStyle(toolbar);
-          return { x: Math.ceil(rect.left + parseFloat(style.paddingLeft) + 4), y: rect.top + parseFloat(style.gridTemplateRows), width: 48, height: 1 };
+          return { x: Math.ceil(rect.left + parseFloat(style.paddingLeft) + 4), y: rect.bottom - 1, width: 48, height: 1 };
         });
         const baseline = await page.screenshot({ clip });
         const background = await page.screenshot({ clip: { ...clip, y: clip.y - 2 } });
@@ -224,9 +241,12 @@ try {
         jumps.push(Math.abs(before - search.getBoundingClientRect().left));
         await new Promise(resolve => setTimeout(resolve, 70));
       }
-      await new Promise(resolve => setTimeout(resolve, 500));
       const slot = document.getElementById('review-toolbar-slot'), trigger = document.querySelector('.review-mode-trigger');
       const toolbar = document.querySelector('.toolbar-center');
+      const end = performance.now() + 1000;
+      while ((toolbar.__reviewModeTransition || trigger.querySelector('.review-mode-trigger-content').__reviewModeTransition) && performance.now() < end) {
+        await new Promise(requestAnimationFrame);
+      }
       return { jumps, mode: a.state.reviewMode, ghosts: document.querySelectorAll('.surface-exit-ghost').length, flipping: document.querySelectorAll('.toolbar .is-flipping').length, width: trigger.style.width, height: trigger.style.height, empty: slot.children.length === 0 && slot.offsetWidth === 0, text: a.nocturneEditor.get('primary').getText(), same: a.nocturneEditor.get('primary') === window.modeOriginalEditor, visualMode: toolbar.dataset.toolbarReviewMode, label: trigger.querySelector('.review-mode-trigger-label').textContent, inert: toolbar.inert, retained: !!toolbar.__reviewModeTransition || !!trigger.querySelector('.review-mode-trigger-content').__reviewModeTransition };
     });
     assert.ok(result.jumps.every(jump => jump < 2), JSON.stringify(result));

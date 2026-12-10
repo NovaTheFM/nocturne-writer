@@ -54,9 +54,9 @@ export function validateWorkflowSettings(settings) {
   return settings;
 }
 
-export function workflowSettingsContent(app, tab) {
+export function workflowSettingsContent(app, items) {
   const settings = app.state.settings;
-  return workflowSettings.filter(item => item.tab === tab).map(item => {
+  return items.map(item => {
     let control = '';
     if (item.type === 'select') control = app.renderSettingsSelect(item.key, item.options).replace('data-setting-select-toggle ', `data-setting-select-toggle aria-label="${escapeHtml(item.label)}" `);
     if (item.type === 'toggle') control = `<button type="button" class="toggle ${settings[item.key] ? 'on' : ''}" data-setting="${item.key}" data-kind="toggle" role="switch" aria-label="${escapeHtml(item.label)}" aria-checked="${!!settings[item.key]}"></button>`;

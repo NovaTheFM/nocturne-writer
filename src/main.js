@@ -2074,10 +2074,11 @@ class NocturneWriter {
     const isSecondary = paneId === 'secondary';
     const isSplit = this.state.workspace?.mode === 'split';
     const title = this.paneTitle(pane);
-    const kind = this.paneKindLabel(pane);
-    
     const docForPane = pane?.docId ? this.resolveDocument(pane.docId, pane.loreId) : null;
     const isNote = pane?.isNoteDoc || (docForPane && docForPane.isNoteDoc);
+    const folder = docForPane && !isNote && this.state.folders.find(item => item.id === docForPane.folderId);
+    const context = folder ? this.folderDisplayTitle(folder) : this.paneKindLabel(pane);
+    const icon = isNote ? 'bx-note' : pane?.type === 'document' ? 'bx-file' : 'bx-book-bookmark';
     const actionButtons = [];
     if (isNote) {
       actionButtons.push(ui`<button class="pill-btn exit-note-doc-btn" data-action="exit-note-doc" data-pane-id="${paneId}" title="${t('Закрыть запись и вернуться в базу знаний')}"><i class="bx bx-arrow-back"></i> <span>${t('Закрыть запись')}</span></button>`);
@@ -2090,7 +2091,7 @@ class NocturneWriter {
     }
     return `
       <header class="workspace-pane-header">
-        <div><small>${kind}</small><strong>${escapeHtml(title)}</strong></div>
+        <div class="pane-title-lockup"><i class="bx ${icon}" aria-hidden="true"></i><div><small>${escapeHtml(context)}</small><strong title="${escapeHtml(title)}">${escapeHtml(title)}</strong></div></div>
         <div class="pane-header-actions">${actionButtons.join('')}</div>
       </header>
       <div class="workspace-pane-body">
@@ -2806,33 +2807,20 @@ class NocturneWriter {
   }
 
   renderMobileSettings() {
-    const tabs = [
-      ['history', 'bx-history', t('История и восстановление'), t('Версии, условия сохранения и лимиты')],
-      ['manuscript-search', 'bx-search-alt', t('Поиск рукописи'), t('Слова, псевдонимы, фильтры и результаты')],
-      ['workspace-controls', 'bx-mouse', t('Управление рабочей областью'), t('Мышь, масштабирование и плавность')],
-      ['visual', 'bx-palette', t('Оформление'), t('Темы, акцент и каретка')],
-      ['background', 'bx-moon', t('Фон'), t('Ночное небо, параллакс и звёзды')],
-      ['editor', 'bx-text', t('Микро-типографика'), t('Шрифты интерфейса и рукописи, интервалы')],
-      ['bookmarks', 'bx-bookmark', t('Закладки'), t('Привязка, отображение и история')],
-      ['focus', 'bx-target-lock', t('Концентрация'), t('Дзен, страницы и фокус на тексте')],
-      ['review', 'bx-edit-alt', t('Редактура'), t('Пометки и проверка рукописи')],
-      ['dictionary', 'bx-book-content', t('Словарь'), t('Исключения и исправления')],
-      ['macros', 'bx-keyboard', t('Макросы'), t('Свои текстовые сокращения')],
-      ['formatting', 'bx-list-check', t('Автозамена'), t('Правила автоматического оформления')],
-      ['ai', 'nocturne-ai', t('Ассистент'), t('Модели, персоны и контекст мира')],
-      ['data', 'bx-shield-quarter', t('Сохранение и защита'), t('Копии, история и шифрование')],
-      ['export', 'bx-export', t('Экспорт'), t('Параметры PDF и DOCX')],
-      ['misc', 'bx-slider-alt', t('Дополнительно'), t('Цель дня, спринты и поведение')],
-    ];
+    const groups = this.settingsNavigation();
     const active = this.state.mobile.settingsTab;
     if (!active) {
       return `
-        ${this.mobilePanelHeader(t('Настройки'), t('Выберите раздел'))}
-        <div class="mobile-panel-body mobile-menu-groups">
-          ${tabs.map(([id, icon, label, note]) => this.mobileMenuRow(icon, label, note, '', `data-mobile-settings-tab="${id}"`)).join('')}
+        ${this.mobilePanelHeader(t('Настройки'))}
+        <div class="mobile-panel-body mobile-menu-groups settings-mobile-index">
+          ${this.mobileMenuRow('bx-search', t('Поиск настроек'), '', '', 'data-mobile-settings-tab="search"')}
+          ${groups.map(([label, tabs]) => `<section class="mobile-menu-group">
+            <h3>${escapeHtml(label)}</h3>
+            ${tabs.map(([id, icon, label]) => this.mobileMenuRow(icon, label, '', '', `data-mobile-settings-tab="${id}"`)).join('')}
+          </section>`).join('')}
         </div>`;
     }
-    const label = tabs.find(([id]) => id === active)?.[2] || t('Настройки');
+    const label = active === 'search' ? t('Поиск настроек') : groups.flatMap(([, tabs]) => tabs).find(([id]) => id === active)?.[2] || t('Настройки');
     const content = document.createElement('template');
     content.innerHTML = this.settingsContent(active).replace('tab-content active', 'tab-content active mobile-settings-tab-content');
     content.content.querySelectorAll('[id]').forEach(element => { element.dataset.settingsId = element.id; element.id = `mobile-settings-${element.id}`; });
@@ -2846,7 +2834,7 @@ class NocturneWriter {
     return ui`
       <header class="mobile-panel-header">
         <button class="mobile-icon-btn" data-action="mobile-settings-back" aria-label="Назад"><i class="bx bx-left-arrow-alt"></i></button>
-        <div><h2>${escapeHtml(label)}</h2><p>Настройки применяются сразу</p></div>
+        <div><h2>${escapeHtml(label)}</h2></div>
         <button class="mobile-icon-btn" data-action="mobile-close-all" aria-label="Закрыть"><i class="bx bx-x"></i></button>
       </header>
       <div class="mobile-panel-body mobile-settings-content">${content.innerHTML}</div>`;
@@ -3607,9 +3595,8 @@ class NocturneWriter {
               <div class="dropdown-wrapper review-mode-dropdown" id="review-mode-dropdown">
                 <button class="pill-btn review-mode-trigger" type="button" data-action="toggle-review-mode-menu" aria-label="Режим работы: Письмо" aria-haspopup="menu" aria-controls="review-mode-menu" aria-expanded="false"><span class="review-mode-trigger-content"><i class="bx bx-pen review-mode-trigger-icon" aria-hidden="true"></i><span class="review-mode-trigger-label">Письмо</span></span><i class="bx bx-chevron-down review-mode-trigger-chevron" aria-hidden="true"></i></button>
               </div>
-              <div class="save-indicator" id="save-indicator" aria-live="polite"></div>
             </div>
-            <div class="toolbar-center">
+            <div class="toolbar-center" role="group" aria-label="Инструменты письма">
               <div class="toolbar-history">
                 <button class="tool-btn" data-command="undo" title="Отменить" aria-label="Отменить"><i class="bx bx-undo"></i></button>
                 <button class="tool-btn" data-command="redo" title="Повторить" aria-label="Повторить"><i class="bx bx-redo"></i></button>
@@ -3642,6 +3629,7 @@ class NocturneWriter {
               <button class="pill-btn" data-action="import-doc" aria-label="Импорт" title="Импорт"><i class="bx bx-import"></i> <span>Импорт</span></button>
               <button class="pill-btn" data-action="toggle-notes" aria-label="Заметки" title="Заметки"><i class="bx bx-notepad"></i> <span>Заметки</span></button>
               <button class="pill-btn ai-btn" data-action="toggle-ai" aria-label="Ассистент" title="Ассистент">${aiIcon('toolbar-ai-svg')} <span>Ассистент</span></button>
+              <div class="save-indicator" id="save-indicator" aria-live="polite"></div>
               <input id="import-input" type="file" accept=".txt,.md,.html,.htm,.docx,.pdf,.nocturned,.nocturnedump,application/json" multiple hidden>
             </div>
           </header>
@@ -9433,6 +9421,10 @@ class NocturneWriter {
 
     if (!searchWrap || !scrollEl) {
       container.innerHTML = ui`
+        <div class="documents-heading">
+          <h2>Документы</h2>
+          <button type="button" class="btn-icon documents-create" data-action="new-doc" title="Новая глава" aria-label="Новая глава"><i class="bx bx-plus"></i></button>
+        </div>
         <div class="doc-search-wrap">
           <div class="doc-search-field">
             <i class="bx bx-search"></i>
@@ -9465,6 +9457,7 @@ class NocturneWriter {
           <button type="button" class="section-title-left" data-action="toggle-folder" data-folder="${folder.id}" aria-expanded="${!collapsed}">
             <i class="bx bx-chevron-down folder-chevron" aria-hidden="true"></i>
             <span>${escapeHtml(this.folderDisplayTitle(folder))}</span>
+            <span class="folder-doc-count">${docs.length}</span>
           </button>
           <div class="folder-actions">
             <button class="btn-icon" data-action="new-doc" data-folder-id="${escapeHtml(folder.id)}" title="Новый документ"><i class="bx bx-plus"></i></button>
@@ -13840,16 +13833,20 @@ class NocturneWriter {
     if (animate && element.matches('.history-document-view') && element.dataset.historyView !== next.dataset.historyView) {
       this.animateViewChange(element, () => this.patchSurface(element, next, false, false)); return;
     }
-    const settingsChanged = element.matches('.settings-body') && element.querySelector('.settings-header h2')?.textContent !== next.querySelector('.settings-header h2')?.textContent;
+    const settingsChanged = element.matches('.settings-body') && element.dataset.settingsPage !== next.dataset.settingsPage;
     if (animate && settingsChanged) {
       const header = element.querySelector('.settings-header'), content = element.querySelector('.tab-content');
+      const order = ['search', ...this.settingsNavigation().flatMap(([, tabs]) => tabs.map(([id]) => id))];
+      const direction = order.indexOf(next.dataset.settingsPage) < order.indexOf(element.dataset.settingsPage) ? -1 : 1;
+      element.dataset.settingsPage = next.dataset.settingsPage;
       this.closeSettingsSelects();
       this.patchSurface(header, next.querySelector('.settings-header'), false, false);
-      this.runMotion(header.querySelector('h2'), [{ opacity: .55 }, { opacity: 1 }], { channel: 'settings-title', duration: 180 });
+      this.runMotion(header.querySelector('.settings-heading-copy'), [{ opacity: .65, transform: 'translateY(3px)' },
+        { opacity: 1, transform: 'translateY(0)' }], { channel: 'settings-title', duration: 220 });
       this.animateViewChange(content, () => {
         this.patchSurface(content, next.querySelector('.tab-content'), false, false);
         element.scrollTo({ top: 0, behavior: 'instant' });
-      });
+      }, { direction });
       return;
     }
     if (animate && resize && element.matches('.folder-docs, .mobile-folder-docs') && element.classList.contains('collapsed') !== next.classList.contains('collapsed')) {
@@ -15794,23 +15791,22 @@ class NocturneWriter {
 
   reviewSettingsContent() {
     const mode = this.state.reviewMode || 'write';
-    const modeCard = (id, title, text, icon) => `<button class="review-mode-card ${mode === id ? 'active' : ''}" data-review-mode="${id}">
+    const modeCard = (id, title, text, icon) => `<button type="button" class="review-mode-card ${mode === id ? 'active' : ''}" data-review-mode="${id}" aria-pressed="${mode === id}">
       <i class="bx ${icon}"></i>
       <strong>${title}</strong>
       <span>${text}</span>
     </button>`;
     return ui`
       <div class="tab-content active review-settings">
-        <p class="settings-tab-desc" style="color: var(--text-muted); font-size: 14px; margin-bottom: 20px; line-height: 1.5;">Выберите, как документ ведёт себя сейчас: свободное письмо, редакторская разметка или финальная обработка правок.</p>
-        <div class="review-mode-grid">
+        ${this.settingsGroup(t('Режим работы'), 'bx-edit-alt', `<div class="review-mode-grid">
           ${modeCard('write', t('Письмо'), t('Обычное редактирование текста.'), 'bx-pen')}
           ${modeCard('editor', t('Редактор'), t('Текст защищён, доступны комментарии, пометки и предложения.'), 'bx-comment-edit')}
           ${modeCard('finalization', t('Финализация'), t('Текст редактируется, видны правки и навигация по ним.'), 'bx-check-double')}
-        </div>
-        <div class="setting-row setting-row-switch">
+        </div>`)}
+        ${this.settingsGroup(t('Пакет правок .nocturned'), 'bx-git-pull-request', ui`<div class="setting-row setting-row-switch">
           <div class="setting-info"><span>Экспортировать .nocturned рядом с DOCX</span><small>Если у документа есть редакторские правки, рядом с DOCX скачивается JSON-файл обмена правками.</small></div>
           <div class="setting-control"><button type="button" class="toggle ${this.state.exportNocturned ? 'on' : ''}" data-action="toggle-nocturned-export" data-kind="toggle" role="switch" aria-checked="${this.state.exportNocturned}" aria-label="Экспортировать .nocturned рядом с DOCX"></button></div>
-        </div>
+        </div>`)}
       </div>
     `;
   }
@@ -16157,7 +16153,6 @@ class NocturneWriter {
     const action = (icon, label, dataAction, danger = false) => `<button class="pill-btn ${danger ? 'danger-btn' : ''}" data-action="${dataAction}"><i class="bx ${icon}"></i> ${label}</button>`;
     return ui`
       <div class="tab-content active misc-settings">
-        <p class="settings-section-note">Сервисные, тестовые и редкие функции.</p>
         <section class="misc-card setting-row setting-row-switch">
           <div class="setting-info"><span>Ускоренный прелоадер</span><small>Закрывает заставку, как только приложение готово к работе.</small></div>
           <div class="setting-control"><button type="button" class="toggle ${this.state.settings.fastPreloader ? 'on' : ''}" data-setting="fastPreloader" data-kind="toggle" role="switch" aria-checked="${this.state.settings.fastPreloader}" aria-label="Ускоренный прелоадер"></button></div>
@@ -20885,52 +20880,86 @@ class NocturneWriter {
     return this.settingsSurfaceRoot().querySelector(`[data-settings-id="${CSS.escape(id)}"], #${CSS.escape(id)}`);
   }
 
+  settingsNavigation() {
+    return [
+      [t('Интерфейс'), [
+        ['visual', 'bx-palette', t('Визуал и UI'), t('Темы, акцент и каретка')],
+        ['background', 'bx-moon', t('Фон'), t('Ночное небо, параллакс и звёзды')],
+        ['workspace-controls', 'bx-mouse', t('Управление рабочей областью'), t('Мышь, масштабирование и плавность')],
+      ]],
+      [t('Рукопись'), [
+        ['editor', 'bx-text', t('Шрифты и текст'), t('Шрифты интерфейса и рукописи, интервалы')],
+        ['focus', 'bx-target-lock', t('Фокус и продуктивность'), t('Дзен, страницы и фокус на тексте')],
+        ['formatting', 'bx-paint-roll', t('Разделители / Автоформат'), t('Правила автоматического оформления')],
+        ['macros', 'bx-code-alt', t('Макросы'), t('Свои текстовые сокращения')],
+        ['bookmarks', 'bx-bookmark', t('Закладки'), t('Привязка, отображение и история')],
+        ['manuscript-search', 'bx-search-alt', t('Поиск рукописи'), t('Слова, псевдонимы, фильтры и результаты')],
+      ]],
+      [t('Инструменты письма'), [
+        ['dictionary', 'bx-book-content', t('Словарь ошибок'), t('Исключения и исправления')],
+        ['review', 'bx-edit-alt', t('Редактура'), t('Пометки и проверка рукописи')],
+        ['ai', 'bx-bot', t('Продвинутый ИИ'), t('Модели, персоны и контекст мира')],
+      ]],
+      [t('Сохранение и защита'), [
+        ['history', 'bx-history', t('История и восстановление'), t('Версии, условия сохранения и лимиты')],
+        ['data', 'bx-shield-quarter', t('Данные'), t('Копии, история и шифрование')],
+        ['export', 'bx-export', t('Экспорт'), t('Параметры PDF и DOCX')],
+        ['misc', 'bx-slider-alt', t('Дополнительно'), t('Тестовые функции и диагностика')],
+      ]],
+    ];
+  }
+
+  settingsGroup(label, icon, content) {
+    return `<section class="settings-group" data-surface-key="settings-group-${icon}">
+      <h3 class="settings-group-heading"><i class="bx ${icon}" aria-hidden="true"></i><span>${escapeHtml(label)}</span></h3>
+      <div class="settings-group-controls">${content}</div>
+    </section>`;
+  }
+
   renderSettings() {
     if (this.isMobileLayout()) { this.renderMobileShell(); return; }
-    const tabs = [
-      ['search', 'bx-search', t('Поиск настроек')],
-      ['history', 'bx-history', t('История и восстановление')],
-      ['manuscript-search', 'bx-search-alt', t('Поиск рукописи')],
-      ['workspace-controls', 'bx-mouse', t('Управление рабочей областью')],
-      ['visual', 'bx-palette', t('Визуал и UI')],
-      ['background', 'bx-moon', t('Фон')],
-      ['editor', 'bx-text', t('Микро-типографика')],
-      ['dictionary', 'bx-book-content', t('Словарь ошибок')],
-      ['review', 'bx-edit-alt', t('Редактура')],
-      ['bookmarks', 'bx-bookmark', t('Закладки')],
-      ['focus', 'bx-target-lock', t('Фокус и продуктивность')],
-      ['macros', 'bx-code-alt', t('Макросы')],
-      ['formatting', 'bx-paint-roll', t('Разделители / Автоформат')],
-      ['ai', 'bx-bot', t('Продвинутый ИИ')],
-      ['data', 'bx-shield-quarter', t('Данные')],
-      ['export', 'bx-export', t('Экспорт')],
-      ['misc', 'bx-slider-alt', t('Прочее')],
-    ];
     const active = this.state.activeSettingsTab;
-    this.presentOverlay(document.getElementById('settings-overlay'), ui`
+    const groups = this.settingsNavigation();
+    const group = groups.find(([, tabs]) => tabs.some(([id]) => id === active));
+    const search = ['search', 'bx-search', t('Поиск настроек')];
+    const [, icon, title] = group?.[1].find(([id]) => id === active) || search;
+    const navButton = ([id, icon, label]) => `<button type="button" class="settings-tab ${active === id ? 'active' : ''}" data-settings-tab="${id}"${active === id ? ' aria-current="page"' : ''}><i class="bx ${icon}" aria-hidden="true"></i><span>${escapeHtml(label)}</span></button>`;
+    const overlay = document.getElementById('settings-overlay');
+    const navigating = !overlay.classList.contains('active') || overlay.querySelector('.settings-body')?.dataset.settingsPage !== active;
+    this.presentOverlay(overlay, ui`
       <div class="settings-modal">
         <aside class="settings-sidebar">
-          <div class="settings-sidebar-title">Настройки</div>
-          ${tabs.map(([id, icon, label]) => `<div class="settings-tab ${active === id ? 'active' : ''}" data-settings-tab="${id}"><i class="bx ${icon}"></i> ${label}</div>`).join('')}
+          <div class="settings-sidebar-head">
+            <div class="settings-sidebar-title"><i class="bx bx-cog" aria-hidden="true"></i><span>Настройки</span></div>
+            ${navButton(search)}
+          </div>
+          <nav class="settings-nav-list" aria-label="Настройки">
+            ${groups.map(([label, tabs], index) => `<section class="settings-nav-group" data-surface-key="settings-nav-${index}">
+              <h3>${escapeHtml(label)}</h3>${tabs.map(navButton).join('')}
+            </section>`).join('')}
+          </nav>
         </aside>
-        <main class="settings-body">
-          <div class="settings-header"><h2>${tabs.find(([id]) => id === active)?.[2] || t('Настройки')}</h2><button class="btn-icon" data-action="close-settings"><i class="bx bx-x"></i></button></div>
+        <main class="settings-body" data-settings-page="${active}">
+          <header class="settings-header">
+            <span class="settings-section-icon"><i class="bx ${icon}" aria-hidden="true"></i></span>
+            <div class="settings-heading-copy">${group ? `<div class="settings-section-label">${escapeHtml(group[0])}</div>` : ''}<h2>${escapeHtml(title)}</h2></div>
+            <button type="button" class="btn-icon" data-action="close-settings" aria-label="Закрыть" title="Закрыть"><i class="bx bx-x"></i></button>
+          </header>
           ${this.settingsContent(active)}
         </main>
       </div>
     `);
+    if (navigating) overlay.querySelector('.settings-nav-list .settings-tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
     this.updateRangeControls();
     this.updateAccentPickerControls();
     if (active === 'search') {
-      setTimeout(() => {
+      requestAnimationFrame(() => {
         const field = document.getElementById('settings-search-field');
-        if (field) {
-          field.focus();
-          const val = field.value;
-          field.value = '';
-          field.value = val;
+        if (field && this.state.activeSettingsTab === 'search' && field.closest('#settings-overlay.active')) {
+          field.focus({ preventScroll: true });
+          field.setSelectionRange(field.value.length, field.value.length);
         }
-      }, 0);
+      });
     }
   }
 
@@ -21078,100 +21107,143 @@ class NocturneWriter {
     ].map(item => ({ tab: 'background', ...item }));
   }
 
-  settingsContent(tab) {
-    if (['history', 'manuscript-search', 'workspace-controls'].includes(tab)) return `<div class="tab-content active workflow-settings">${workflowSettingsContent(this, tab)}${tab === 'workspace-controls' ? `<button class="pill-btn" data-action="reset-workspace-controls">${t('Вернуть стандартные значения')}</button>` : ''}</div>`;
+  settingsFields() {
     const s = this.state.settings;
-    const refreshRate = this.supportsRefreshRateMatching ? this.refreshRateSetting() : null;
-    const writingAnimation = this.writingAnimationSetting();
     const row = (label, note, control, detail = '') => `<div class="setting-row ${/class="toggle /.test(control) ? 'setting-row-switch' : ''}"><div class="setting-info"><span>${label}${note ? `<i class="bx bx-info-circle info-icon" tabindex="0" data-tip="${escapeHtml(note)}"></i>` : ''}</span>${note ? `<small>${note}${detail}</small>` : ''}</div><div class="setting-control">${control}</div></div>`;
     const toggle = (key, label = '') => `<button type="button" class="toggle ${s[key] ? 'on' : ''}" data-setting="${key}" data-kind="toggle" role="switch" aria-checked="${!!s[key]}"${label ? ` aria-label="${escapeHtml(label)}"` : ''}${key === 'nightSkyBlur' && !s.windowMaterial ? ' disabled' : ''}></button>`;
     const range = (key, min, max, step = 1, suffix = '') => `<div class="range-field" data-range-field><input class="range-control" type="range" min="${min}" max="${max}" step="${step}" value="${s[key]}" data-setting="${key}" data-suffix="${escapeHtml(suffix)}"><input class="range-value-input" type="text" inputmode="${step < 1 ? 'decimal' : 'numeric'}" value="${s[key]}${suffix}" data-setting-input="${key}" data-suffix="${escapeHtml(suffix)}" data-min="${min}" data-max="${max}" data-step="${step}"></div>`;
     const select = (key, options) => this.renderSettingsSelect(key, options);
     const input = (key, type = 'text') => `<input class="form-control" type="${type}" value="${escapeHtml(s[key] || '')}" data-setting="${key}">`;
-    if (tab === 'background') return `<div class="tab-content active night-sky-settings">${this.backgroundSettings().map(item =>
-      row(item.label, item.note, item.type === 'toggle'
-        ? toggle(item.key, item.label)
-        : range(item.key, item.min, item.max, item.step, item.suffix))).join('')}</div>`;
+    return { row, toggle, range, select, input };
+  }
+
+  settingsContent(tab) {
+    const workflowGroups = {
+      'workspace-controls': [['Профиль управления', 'bx-mouse', 1], ['Скорость движения', 'bx-tachometer', 2], ['Плавность', 'bx-pulse', 2]],
+      'manuscript-search': [['Совпадения', 'bx-search-alt', 4], ['Результаты', 'bx-list-ul', 3]],
+      history: [['Просмотр версий', 'bx-history', 2], ['Рост текста', 'bx-trending-up', 3], ['Большие правки', 'bx-edit-alt', 3],
+        ['По таймеру', 'bx-timer', 4], ['Восстановление', 'bx-undo', 3]],
+    }[tab];
+    if (workflowGroups) {
+      const items = workflowSettings.filter(item => item.tab === tab);
+      const sections = workflowGroups.map(([label, icon, count]) => this.settingsGroup(t(label), icon, workflowSettingsContent(this, items.splice(0, count))));
+      if (items.length) sections.push(this.settingsGroup(t('Другое'), 'bx-slider-alt', workflowSettingsContent(this, items)));
+      return `<div class="tab-content active workflow-settings">${sections.join('')}${tab === 'workspace-controls' ? `<button class="pill-btn" data-action="reset-workspace-controls">${t('Вернуть стандартные значения')}</button>` : ''}</div>`;
+    }
+    const s = this.state.settings;
+    const { row, toggle, range, select, input } = this.settingsFields();
+    const refreshRate = this.supportsRefreshRateMatching ? this.refreshRateSetting() : null;
+    const writingAnimation = this.writingAnimationSetting();
+    const group = (label, icon, rows) => this.settingsGroup(t(label), icon, rows);
+    if (tab === 'background') {
+      const controls = this.backgroundSettings().map(item =>
+        row(item.label, item.note, item.type === 'toggle' ? toggle(item.key, item.label) : range(item.key, item.min, item.max, item.step, item.suffix)));
+      return `<div class="tab-content active night-sky-settings">
+        ${group('Ночное небо', 'bx-moon', controls.slice(0, 3).join(''))}
+        ${group('Движение и прозрачность', 'bx-adjust', controls.slice(3).join(''))}
+      </div>`;
+    }
     const content = {
-      visual: `
+      visual: () => `
         <div class="tab-content active">
-          ${row(t('Язык интерфейса'), t('Язык меню и уведомлений. Язык рукописи и проверки текста не меняется.'), select('interfaceLanguage', LANGUAGE_OPTIONS))}
-          ${row(t('Тема оформления'), t('Задаёт фон, поверхности, основной текст и полосы прокрутки. Nocturne Adaptive подстраивает палитру под акцент.'), select('theme', [['nocturne', 'Nocturne Dark'], ['adaptive', 'Nocturne Adaptive'], ['blazing', 'Blazing Black'], ['midnight', 'Deep Midnight'], ['paper', 'Paper Light'], ['matrix', 'Cyberpunk Matrix'], ['lavender', 'Lavender Bloom'], ['crimson', 'Crimson Flame']]))}
-          ${row(t('Кастомный акцентный цвет'), t('Задаёт цвет активных элементов, каретки, выделения и свечения.'), this.renderAccentColorControl())}
-          ${row(this.isMobileLayout() ? t('Прозрачность панелей') : t('Прозрачность окна / Blur'), this.isMobileLayout() ? t('Лёгкое размытие фона под меню и панелями.') : t('В веб-версии включает CSS-материал; desktop bridge сможет подключить Mica/Vibrancy.'), toggle('windowMaterial'))}
-          ${refreshRate ? row(refreshRate.label, refreshRate.note, toggle(refreshRate.key, refreshRate.label), this.renderRefreshRateOutput()) : ''}
-          ${row(t('Свечение курсора'), t('Добавляет мягкую подсветку вокруг позиции ввода, чтобы легче держать фокус на строке.'), toggle('cursorGlow'))}
-          ${row(t('Стиль каретки'), t('Выберите форму курсора ввода: тонкая линия, блок или нижнее подчёркивание.'), select('caretStyle', [['line', t('Тонкая линия')], ['block', t('Блок')], ['underline', t('Подчеркивание')]]))}
-          ${row(t('Скорость мигания'), t('Интервал мигания кастомной каретки в миллисекундах.'), range('caretBlink', 250, 1400, 10, 'ms'))}
-          ${row(t('Плавное дыхание каретки'), t('Добавляет еле заметную анимацию каретки вместо резкого мигания.'), toggle('caretBreath'))}
-          ${row(t('Уровень контрастности текста'), t('Поднимает или снижает яркость текста на странице, не меняя тему целиком.'), range('textContrast', 45, 100, 1, '%'))}
-          ${row(t('Компактный вид'), t('Настройте плотность отдельных частей интерфейса.'), ui`<button class="pill-btn" data-action="open-compact-settings"><i class="bx bx-slider-alt"></i> Настроить</button>`)}
-          ${row(t('Режим пишущей машинки'), t('Держит активную строку вертикально по центру экрана — как в профессиональных редакторах.'), toggle('typewriterMode'))}
-          ${(this.isAndroidRuntime() || this.isCapacitorRuntime()) ? row(t('Уменьшить анимации на телефоне'), t('По умолчанию мобильные анимации включены. Включите это только если устройство заметно тормозит.'), toggle('reduceMobileAnimations')) : ''}
-          ${this.isMobileLayout() ? '' : row(t('Горячие клавиши'), t('Открывает справку по реально доступным сочетаниям клавиш.'), ui`<button class="pill-btn" data-action="open-shortcuts"><i class="bx bx-keyboard"></i> Показать</button>`)}
+          ${group('Цвет и тема', 'bx-palette', `
+            ${row(t('Тема оформления'), t('Задаёт фон, поверхности, основной текст и полосы прокрутки. Nocturne Adaptive подстраивает палитру под акцент.'), select('theme', [['nocturne', 'Nocturne Dark'], ['adaptive', 'Nocturne Adaptive'], ['blazing', 'Blazing Black'], ['midnight', 'Deep Midnight'], ['paper', 'Paper Light'], ['matrix', 'Cyberpunk Matrix'], ['lavender', 'Lavender Bloom'], ['crimson', 'Crimson Flame']]))}
+            ${row(t('Кастомный акцентный цвет'), t('Задаёт цвет активных элементов, каретки, выделения и свечения.'), this.renderAccentColorControl())}
+            ${row(this.isMobileLayout() ? t('Прозрачность панелей') : t('Прозрачность окна / Blur'), this.isMobileLayout() ? t('Лёгкое размытие фона под меню и панелями.') : t('В веб-версии включает CSS-материал; desktop bridge сможет подключить Mica/Vibrancy.'), toggle('windowMaterial'))}
+          `)}
+          ${group('Интерфейс', 'bx-slider-alt', `
+            ${row(t('Язык интерфейса'), t('Язык меню и уведомлений. Язык рукописи и проверки текста не меняется.'), select('interfaceLanguage', LANGUAGE_OPTIONS))}
+            ${row(t('Компактный вид'), t('Настройте плотность отдельных частей интерфейса.'), ui`<button class="pill-btn" data-action="open-compact-settings"><i class="bx bx-slider-alt"></i> Настроить</button>`)}
+            ${refreshRate ? row(refreshRate.label, refreshRate.note, toggle(refreshRate.key, refreshRate.label), this.renderRefreshRateOutput()) : ''}
+            ${(this.isAndroidRuntime() || this.isCapacitorRuntime()) ? row(t('Уменьшить анимации на телефоне'), t('По умолчанию мобильные анимации включены. Включите это только если устройство заметно тормозит.'), toggle('reduceMobileAnimations')) : ''}
+            ${this.isMobileLayout() ? '' : row(t('Горячие клавиши'), t('Открывает справку по реально доступным сочетаниям клавиш.'), ui`<button class="pill-btn" data-action="open-shortcuts"><i class="bx bx-keyboard"></i> Показать</button>`)}
+          `)}
+          ${group('Каретка', 'bx-text', `
+            ${row(t('Стиль каретки'), t('Выберите форму курсора ввода: тонкая линия, блок или нижнее подчёркивание.'), select('caretStyle', [['line', t('Тонкая линия')], ['block', t('Блок')], ['underline', t('Подчеркивание')]]))}
+            ${row(t('Плавное дыхание каретки'), t('Добавляет еле заметную анимацию каретки вместо резкого мигания.'), toggle('caretBreath'))}
+            ${row(t('Скорость мигания'), t('Интервал мигания кастомной каретки в миллисекундах.'), range('caretBlink', 250, 1400, 10, 'ms'))}
+            ${row(t('Свечение курсора'), t('Добавляет мягкую подсветку вокруг позиции ввода, чтобы легче держать фокус на строке.'), toggle('cursorGlow'))}
+          `)}
         </div>`,
-      editor: ui`
+      editor: () => ui`
         <div class="tab-content active">
-          ${row(t('Rust в редакторе · эксперимент'), t('Набор, операции с абзацами и пагинация на Rust. Можно отключить во время работы.'), ui`<button type="button" class="toggle ${s.experimentalRustWritingEngine ? 'on' : ''}" data-setting="experimentalRustWritingEngine" data-kind="toggle" role="switch" aria-label="${t('Rust в редакторе · эксперимент')}" aria-checked="${s.experimentalRustWritingEngine}"></button>`)}
-          <div data-rust-canvas-setting ${s.experimentalRustWritingEngine ? '' : 'hidden'}>
-            ${row(t('Canvas в рукописи'), t('Экспериментальная отрисовка текста в режиме Rust.'), ui`<button type="button" class="toggle ${s.experimentalCanvasManuscript ? 'on' : ''}" data-setting="experimentalCanvasManuscript" data-kind="toggle" role="switch" aria-label="${t('Canvas в рукописи')}" aria-checked="${s.experimentalCanvasManuscript}"></button>`)}
-          </div>
-          ${row(t('Шрифт интерфейса'), t('Меняет шрифт меню, панелей и заметок. Рукопись использует свой шрифт.'), select('uiFontFamily', this.fontOptions(true)))}
-          ${row(t('Шрифт рукописи'), t('Меняет семейство шрифта только в рабочей рукописи, не в интерфейсе.'), select('fontFamily', this.fontOptions()))}
-          <div class="setting-row">
-            <div class="setting-info">
-              <span>Добавить свой шрифт <i class="bx bx-info-circle info-icon" tabindex="0" data-tip="Загрузите файл шрифта .woff2, .woff, .ttf или .otf."></i></span>
-              <small>Загруженные шрифты доступны для интерфейса и рукописи.</small>
-            </div>
-            <div class="setting-control">
-              <label class="pill-btn file-upload-label" style="cursor: pointer; display: inline-flex; align-items: center; gap: 6px; user-select: none;">
-                <i class="bx bx-upload"></i> Выбрать файл
-                <input type="file" id="custom-font-uploader" accept=".woff2,.woff,.ttf,.otf" style="display: none;">
-              </label>
-            </div>
-          </div>
-          ${(s.customFonts || []).length ? ui`
-            <div class="setting-row" style="flex-direction: column; align-items: stretch; gap: 6px;">
-              <div style="font-size: 11px; text-transform: uppercase; color: var(--text-muted); letter-spacing: 0.5px;">Загруженные шрифты</div>
-              <div style="display: flex; flex-direction: column; gap: 6px;">
-                ${(s.customFonts || []).map((f, idx) => ui`
-                  <div style="display: flex; justify-content: space-between; align-items: center; background: rgba(var(--accent-rgb), 0.05); border: 1px solid rgba(var(--accent-rgb), 0.15); padding: 6px 12px; border-radius: 6px;">
-                    <span style="font-family: ${escapeHtml(JSON.stringify(f.name))}, sans-serif; font-size: 13px;">${escapeHtml(f.name)}</span>
-                    <button class="btn-icon" data-action="delete-custom-font" data-font-idx="${idx}" title="Удалить" style="color: var(--accent);"><i class="bx bx-trash"></i></button>
-                  </div>
-                `).join('')}
-              </div>
-            </div>
-          ` : ''}
-          ${row(t('Размер шрифта'), t('Базовый размер текста на странице редактора.'), range('fontSize', 14, 26, 1, 'px'))}
-          ${row(t('Межстрочный интервал'), t('Высота строки. Большие значения дают больше воздуха для вычитки.'), range('lineHeight', 1.35, 2.25, .05))}
-          ${row(t('Межбуквенный интервал'), t('Дополнительный трекинг между буквами для комфортного чтения.'), range('letterSpacing', 0, 1.8, .1, 'px'))}
-          ${row(t('Отступ между абзацами'), t('Вертикальный интервал после абзаца в em относительно текущего шрифта.'), range('paragraphSpacing', .25, 2.2, .05, 'em'))}
-          ${row(t('Абзацный отступ'), t('Добавляет красную строку в прозе вместо разделения только вертикальным отступом.'), toggle('paragraphIndent'))}
-          ${row(t('Умная пунктуация'), t('Заменяет --, ..., прямые кавычки на типографские символы.'), toggle('smartPunctuation'))}
-          ${row(t('Подсветка синтаксиса писателя'), t('Диалоги и мысли получают отдельный визуальный слой.'), toggle('writerSyntax'))}
-          ${row(t('Ритм чтения'), t('Длинные предложения подсвечиваются красным, короткие зеленым.'), toggle('readability'))}
-          ${row(t('Проверка частых ошибок'), t('Локальная точечная проверка распространённых опечаток и неправильных написаний без браузерной волнистой мясорубки. Имена, фамилии и названия из Базы знаний не считаются ошибками.'), toggle('strictSpellcheck'))}
-          ${row(t('Типографская сетка'), t('Показывает ритмическую направляющую строк для оценки вертикального набора.'), toggle('baselineGrid'))}
+          ${group('Шрифты', 'bx-font-family', ui`
+            ${row(t('Шрифт рукописи'), t('Меняет семейство шрифта только в рабочей рукописи, не в интерфейсе.'), select('fontFamily', this.fontOptions()))}
+            ${row(t('Шрифт интерфейса'), t('Меняет шрифт меню, панелей и заметок. Рукопись использует свой шрифт.'), select('uiFontFamily', this.fontOptions(true)))}
+            <div class="setting-row">
+                        <div class="setting-info">
+                          <span>Добавить свой шрифт <i class="bx bx-info-circle info-icon" tabindex="0" data-tip="Загрузите файл шрифта .woff2, .woff, .ttf или .otf."></i></span>
+                          <small>Загруженные шрифты доступны для интерфейса и рукописи.</small>
+                        </div>
+                        <div class="setting-control">
+                          <label class="pill-btn file-upload-label" style="cursor: pointer; display: inline-flex; align-items: center; gap: 6px; user-select: none;">
+                            <i class="bx bx-upload"></i> Выбрать файл
+                            <input type="file" id="custom-font-uploader" accept=".woff2,.woff,.ttf,.otf" style="display: none;">
+                          </label>
+                        </div>
+                      </div>
+                      ${(s.customFonts || []).length ? ui`
+                        <div class="setting-row" style="flex-direction: column; align-items: stretch; gap: 6px;">
+                          <div style="font-size: 11px; text-transform: uppercase; color: var(--text-muted); letter-spacing: 0.5px;">Загруженные шрифты</div>
+                          <div style="display: flex; flex-direction: column; gap: 6px;">
+                            ${(s.customFonts || []).map((f, idx) => ui`
+                              <div style="display: flex; justify-content: space-between; align-items: center; background: rgba(var(--accent-rgb), 0.05); border: 1px solid rgba(var(--accent-rgb), 0.15); padding: 6px 12px; border-radius: 6px;">
+                                <span style="font-family: ${escapeHtml(JSON.stringify(f.name))}, sans-serif; font-size: 13px;">${escapeHtml(f.name)}</span>
+                                <button class="btn-icon" data-action="delete-custom-font" data-font-idx="${idx}" title="Удалить" style="color: var(--accent);"><i class="bx bx-trash"></i></button>
+                              </div>
+                            `).join('')}
+                          </div>
+                        </div>
+                      ` : ''}
+          `)}
+          ${group('Разметка страницы', 'bx-align-left', `
+            ${row(t('Размер шрифта'), t('Базовый размер текста на странице редактора.'), range('fontSize', 14, 26, 1, 'px'))}
+            ${row(t('Межстрочный интервал'), t('Высота строки. Большие значения дают больше воздуха для вычитки.'), range('lineHeight', 1.35, 2.25, .05))}
+            ${row(t('Межбуквенный интервал'), t('Дополнительный трекинг между буквами для комфортного чтения.'), range('letterSpacing', 0, 1.8, .1, 'px'))}
+            ${row(t('Абзацный отступ'), t('Добавляет красную строку в прозе вместо разделения только вертикальным отступом.'), toggle('paragraphIndent'))}
+            ${row(t('Отступ между абзацами'), t('Вертикальный интервал после абзаца в em относительно текущего шрифта.'), range('paragraphSpacing', .25, 2.2, .05, 'em'))}
+            ${row(t('Типографская сетка'), t('Показывает ритмическую направляющую строк для оценки вертикального набора.'), toggle('baselineGrid'))}
+            ${row(t('Уровень контрастности текста'), t('Поднимает или снижает яркость текста на странице, не меняя тему целиком.'), range('textContrast', 45, 100, 1, '%'))}
+          `)}
+          ${group('Чтение и пометки', 'bx-book-reader', `
+            ${row(t('Умная пунктуация'), t('Заменяет --, ..., прямые кавычки на типографские символы.'), toggle('smartPunctuation'))}
+            ${row(t('Подсветка синтаксиса писателя'), t('Диалоги и мысли получают отдельный визуальный слой.'), toggle('writerSyntax'))}
+            ${row(t('Ритм чтения'), t('Длинные предложения подсвечиваются красным, короткие зеленым.'), toggle('readability'))}
+          `)}
+          ${group('Движок редактора', 'bx-chip', `
+            ${row(t('Rust в редакторе · эксперимент'), t('Набор, операции с абзацами и пагинация на Rust. Можно отключить во время работы.'), ui`<button type="button" class="toggle ${s.experimentalRustWritingEngine ? 'on' : ''}" data-setting="experimentalRustWritingEngine" data-kind="toggle" role="switch" aria-label="${t('Rust в редакторе · эксперимент')}" aria-checked="${s.experimentalRustWritingEngine}"></button>`)}
+                      <div data-rust-canvas-setting ${s.experimentalRustWritingEngine ? '' : 'hidden'}>
+                        ${row(t('Canvas в рукописи'), t('Экспериментальная отрисовка текста в режиме Rust.'), ui`<button type="button" class="toggle ${s.experimentalCanvasManuscript ? 'on' : ''}" data-setting="experimentalCanvasManuscript" data-kind="toggle" role="switch" aria-label="${t('Canvas в рукописи')}" aria-checked="${s.experimentalCanvasManuscript}"></button>`)}
+                      </div>
+          `)}
         </div>`,
-      dictionary: this.dictionarySettingsContent(),
-      review: this.reviewSettingsContent(),
-      misc: this.miscSettingsContent(),
-      focus: `
+      dictionary: () => this.dictionarySettingsContent(),
+      review: () => this.reviewSettingsContent(),
+      misc: () => this.miscSettingsContent(),
+      focus: () => `
         <div class="tab-content active">
-          ${row(t('Показывать кнопку «Дзен» в верхней панели'), t('Добавляет кнопку быстрого входа в режим концентрации. При выключении кнопка скрывается из toolbar.'), toggle('showZenButton'))}
-          ${row(t('Фокус на предложении / абзаце'), t('Приглушает соседний текст и помогает вычитывать текущий фрагмент.'), toggle('sentenceFocus'))}
-          ${row(t('Пагинация MS Word'), t('Показывает текст на отдельных листах с полями. Содержимое и экспорт не меняются. По умолчанию выключена.'), toggle('autoPaginate'))}
-          ${row(t('Линейки страниц'), t('Показывает тонкие направляющие полей и рабочей области страницы.'), toggle('showPageRulers'))}
-          ${row(writingAnimation.label, writingAnimation.note, select(writingAnimation.key, writingAnimation.options))}
-          ${row(t('Дневная цель слов'), t('Количество слов, к которому стремится дневной прогресс в нижней части sidebar.'), range('dailyGoal', 100, 10000, 100))}
-                              ${row(t('Show, Don’t Tell анализатор'), t('Локально подсвечивает слабые слова и места, где фразу можно показать действием.'), toggle('showDontTell'))}
-          ${row(t('Фокус-линза'), t('Позволяет временно выделить диалоги или описания и приглушить остальной текст.'), select('dialogueLens', [['off', t('Выключено')], ['dialogues', t('Только диалоги')], ['descriptions', t('Только описания')]]))}
+          ${group('Концентрация', 'bx-target-lock', `
+            ${row(t('Показывать кнопку «Дзен» в верхней панели'), t('Добавляет кнопку быстрого входа в режим концентрации. При выключении кнопка скрывается из toolbar.'), toggle('showZenButton'))}
+            ${row(t('Фокус на предложении / абзаце'), t('Приглушает соседний текст и помогает вычитывать текущий фрагмент.'), toggle('sentenceFocus'))}
+            ${row(t('Режим пишущей машинки'), t('Держит активную строку вертикально по центру экрана — как в профессиональных редакторах.'), toggle('typewriterMode'))}
+            ${row(t('Фокус-линза'), t('Позволяет временно выделить диалоги или описания и приглушить остальной текст.'), select('dialogueLens', [['off', t('Выключено')], ['dialogues', t('Только диалоги')], ['descriptions', t('Только описания')]]))}
+            ${row(writingAnimation.label, writingAnimation.note, select(writingAnimation.key, writingAnimation.options))}
+          `)}
+          ${group('Вид страницы', 'bx-file', `
+            ${row(t('Пагинация MS Word'), t('Показывает текст на отдельных листах с полями. Содержимое и экспорт не меняются. По умолчанию выключена.'), toggle('autoPaginate'))}
+            ${row(t('Линейки страниц'), t('Показывает тонкие направляющие полей и рабочей области страницы.'), toggle('showPageRulers'))}
+          `)}
+          ${group('Цель дня', 'bx-timer', `
+            ${row(t('Дневная цель слов'), t('Количество слов, к которому стремится дневной прогресс в нижней части sidebar.'), range('dailyGoal', 100, 10000, 100))}
+          `)}
+          ${group('Анализ текста', 'bx-analyse', `
+            ${row(t('Show, Don’t Tell анализатор'), t('Локально подсвечивает слабые слова и места, где фразу можно показать действием.'), toggle('showDontTell'))}
+          `)}
         </div>`,
-      ai: ui`
+      ai: () => ui`
         <div class="tab-content active">
           ${this.aiPresetsContent()}
-          <div class="setting-group-title">Провайдер</div>
+          ${group('Провайдер', 'bx-server', `
           ${row(t('Провайдер модели'), t('Режим «Не настроен» ничего не генерирует. Для локальной модели используйте Ollama, для облачных провайдеров укажите endpoint, model и ключ.'), select('aiProvider', [
             ['local', t('Не настроен / без генерации')],
             ['ollama', 'Ollama'],
@@ -21187,22 +21259,23 @@ class NocturneWriter {
             ${row(t('Модель'), t('Идентификатор модели, который понимает выбранный провайдер.'), input('aiModel'))}
           `}
           ${row(t('Проверка подключения'), t('Отправляет минимальный тестовый запрос текущему провайдеру.'), ui`<button class="pill-btn" data-action="test-ai-connection"><i class="bx bx-plug"></i> Проверить подключение</button>`)}
+          `)}
           
-          <div class="custom-providers-section" style="margin: 12px 0 24px 0; padding: 16px; border: 1px solid rgba(255,255,255,0.08); background: rgba(255,255,255,0.02); border-radius: 8px;">
-            <div class="custom-providers-header" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-              <span style="font-weight: 500;">Пользовательские провайдеры</span>
+          <div class="custom-providers-section">
+            <div class="custom-providers-header">
+              <strong>Пользовательские провайдеры</strong>
               <button class="pill-btn ai-btn" data-action="new-custom-provider"><i class="bx bx-plus"></i> Добавить</button>
             </div>
-            <div class="custom-providers-list" style="display: flex; flex-direction: column; gap: 8px;">
+            <div class="custom-providers-list">
               ${(s.customAiProviders || []).length === 0 ? ui`
-                <p style="color: var(--text-muted); font-size: 0.9em; margin: 0;">Вы можете добавить собственные эндпоинты моделей (например, LM Studio, DeepSeek или локальные API).</p>
+                <p>Вы можете добавить собственные эндпоинты моделей (например, LM Studio, DeepSeek или локальные API).</p>
               ` : (s.customAiProviders || []).map(p => ui`
-                <div class="custom-provider-item" style="display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: rgba(0,0,0,0.2); border-radius: 6px; border: 1px solid rgba(255,255,255,0.04);">
-                  <div class="custom-provider-info" style="min-width: 0; flex: 1;">
-                    <strong style="display: block; font-size: 0.95em; text-overflow: ellipsis; overflow: hidden; white-space: nowrap;">${escapeHtml(p.name)}</strong>
-                    <span style="font-size: 0.8em; color: var(--text-muted); display: block; text-overflow: ellipsis; overflow: hidden; white-space: nowrap;">Format: ${p.apiFormat} | Model: ${escapeHtml(p.model)}</span>
+                <div class="custom-provider-item">
+                  <div class="custom-provider-info">
+                    <strong>${escapeHtml(p.name)}</strong>
+                    <span>Format: ${p.apiFormat} | Model: ${escapeHtml(p.model)}</span>
                   </div>
-                  <div class="custom-provider-actions" style="display: flex; gap: 6px; flex-shrink: 0; margin-left: 12px;">
+                  <div class="custom-provider-actions">
                     <button class="mini-icon-btn" data-action="edit-custom-provider" data-provider-id="${p.id}" title="Редактировать"><i class="bx bx-pencil"></i></button>
                     <button class="mini-icon-btn danger-btn" data-action="delete-custom-provider" data-provider-id="${p.id}" title="Удалить"><i class="bx bx-trash"></i></button>
                   </div>
@@ -21211,28 +21284,30 @@ class NocturneWriter {
             </div>
           </div>
 
-          <div class="setting-group-title">Поведение</div>
+          ${group('Поведение', 'bx-slider-alt', `
           ${row(t('Персона редактора'), '', select('aiPersona', [
             ['critic', t('Злой критик')],
             ['muse', t('Муза')],
             ['coauthor', t('Соавтор')],
             ...(s.customAiPersonas || []).map(p => [p.id, p.name])
           ]))}
-          <div class="custom-personas-section" style="margin: 12px 0 24px 0; padding: 16px; border: 1px solid rgba(255,255,255,0.08); background: rgba(255,255,255,0.02); border-radius: 8px;">
-            <div class="custom-personas-header" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-              <span style="font-weight: 500;">Персональные ИИ-соавторы</span>
+          ${row(t('Креативность'), t('Температура запроса: ниже — предсказуемее, выше — свободнее формулировки.'), range('aiTemperature', 0, 1.4, .05))}
+          `)}
+          <div class="custom-personas-section">
+            <div class="custom-personas-header">
+              <strong>Персональные ИИ-соавторы</strong>
               <button class="pill-btn ai-btn" data-action="new-custom-persona"><i class="bx bx-plus"></i> Создать</button>
             </div>
-            <div class="custom-personas-list" style="display: flex; flex-direction: column; gap: 8px;">
+            <div class="custom-personas-list">
               ${(s.customAiPersonas || []).length === 0 ? ui`
-                <p style="color: var(--text-muted); font-size: 0.9em; margin: 0;">Вы можете создать собственную персону с уникальной системной инструкцией.</p>
+                <p>Вы можете создать собственную персону с уникальной системной инструкцией.</p>
               ` : (s.customAiPersonas || []).map(p => ui`
-                <div class="custom-persona-item" style="display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: rgba(0,0,0,0.2); border-radius: 6px; border: 1px solid rgba(255,255,255,0.04);">
-                  <div class="custom-persona-info" style="min-width: 0; flex: 1;">
-                    <strong style="display: block; font-size: 0.95em; text-overflow: ellipsis; overflow: hidden; white-space: nowrap;">${escapeHtml(p.name)}</strong>
-                    <span style="font-size: 0.8em; color: var(--text-muted); display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden;" title="${escapeHtml(p.prompt)}">${escapeHtml(p.prompt)}</span>
+                <div class="custom-persona-item">
+                  <div class="custom-persona-info">
+                    <strong>${escapeHtml(p.name)}</strong>
+                    <span title="${escapeHtml(p.prompt)}">${escapeHtml(p.prompt)}</span>
                   </div>
-                  <div class="custom-persona-actions" style="display: flex; gap: 6px; flex-shrink: 0; margin-left: 12px;">
+                  <div class="custom-persona-actions">
                     <button class="mini-icon-btn" data-action="edit-custom-persona" data-persona-id="${p.id}" title="Редактировать"><i class="bx bx-pencil"></i></button>
                     <button class="mini-icon-btn danger-btn" data-action="delete-custom-persona" data-persona-id="${p.id}" title="Удалить"><i class="bx bx-trash"></i></button>
                   </div>
@@ -21240,7 +21315,7 @@ class NocturneWriter {
               `).join('')}
             </div>
           </div>
-          ${row(t('Креативность'), t('Температура запроса: ниже — предсказуемее, выше — свободнее формулировки.'), range('aiTemperature', 0, 1.4, .05))}
+          ${group('Контекст базы знаний', 'bx-book-bookmark', `
           ${row(t('Контекст базы знаний'), t('Передаёт ассистенту релевантных персонажей, локации, таймлайн, сабтаймлайны и заметки как справочный контекст, не вставляя его в документ.'), toggle('aiKnowledgeContext'))}
           ${row(t('Правила мира'), t('Ограничения лора, которые учитывает ассистент.'), ui`<button class="pill-btn" data-action="edit-world-rules"><i class="bx bx-book-content"></i> Открыть правила</button>`)}
           ${row(t('Группы контекста'), t('Можно отключить отдельные части контекста для более коротких запросов.'), `
@@ -21254,24 +21329,31 @@ class NocturneWriter {
           ${row(t('Строгость хранителя лора'), t('Насколько жёстко локальная проверка реагирует на противоречия с Базой знаний.'), range('loreStrictness', 0, 100, 1, '%'))}
           ${row(t('Реакция на конфликт лора'), t('Soft только подсказывает, warn предупреждает, hard может блокировать сохранение проблемного абзаца.'), select('loreReaction', [['soft', t('Подсказать')], ['warn', t('Предупредить')], ['hard', t('Блокировать сохранение абзаца')]]))}
           ${row(t('Тональность сцены'), t('Показывает локальную кривую эмоциональной напряжённости по последним предложениям сцены.'), toggle('sentimentTimeline'))}
+          `)}
         </div>`,
-      data: ui`
+      data: () => ui`
         <div class="tab-content active">
-          ${row(t('Живое сохранение'), t('Сохраняет черновик после каждого изменения в локальную базу. При перезапуске восстанавливает последнюю сохранённую фразу.'), toggle('liveSave'))}
-          ${row(t('Интервал автосохранения'), t('Как часто фоновый autosave подтверждает состояние документов в локальной базе.'), range('autosaveMinutes', 1, 15, 1, t(' мин')))}
-          ${row(t('История текста'), t('Создайте снимок перед большой правкой. Восстановление возвращает текст и заметки.'), ui`<button class="pill-btn ai-btn" data-action="manual-snapshot"><i class="bx bx-camera"></i> Создать снимок</button><button class="pill-btn" data-action="show-history">История</button>`)}
-          ${row(t('Резервные копии'), t('Последние 20 копий. В приложении сохраняются в отдельную папку; в браузере папку нужно подключить.'), ui`<button class="pill-btn" data-action="open-backups">Копии и восстановление</button>`)}
-          ${row(t('Автоматические копии'), t('Создаёт копию проекта с интервалом автосохранения.'), toggle('automaticBackups'))}
-          ${row(t('Корзина'), t('Документы, объекты базы знаний, закладки и другие удалённые данные можно восстановить.'), ui`<button class="pill-btn" data-action="open-trash">Открыть корзину</button>`)}
-          ${row(t('Конфликты синхронизации'), t('Сравните версии после одновременной работы на ПК и телефоне.'), ui`<button class="pill-btn" data-action="open-sync-conflicts">Сравнить версии</button>`)}
-          ${this.runtime.isElectron ? row(t('История в Git'), t('Дополнительно сохраняет версии проекта на этом компьютере.'), toggle('gitVersioning')) : ''}
-          ${row(t('Сквозное шифрование'), t('AES-GCM для содержимого документов перед записью в IndexedDB.'), toggle('e2e'))}
-          ${row(t('Мастер-пароль сессии'), t('Используется для расшифровки в текущей сессии и не отправляется наружу.'), ui`<input class="form-control" type="password" id="session-password" value="${escapeHtml(this.state.sessionPassword)}"><button class="pill-btn" data-action="save-password">Применить</button>`)}
-          ${row(t('Сбросить настройки'), t('Возвращает все настройки интерфейса, текста, ИИ и экспорта к базовым значениям. Документы не удаляются.'), ui`<button class="pill-btn" data-action="reset-settings">Сбросить настройки</button>`)}
-          <section class="misc-card" style="margin-top: 24px; border: 1px solid rgba(239, 68, 68, 0.2); background: rgba(239, 68, 68, 0.02); padding: 18px 24px; border-radius: 8px;">
-            <div class="misc-card-head" style="margin-bottom: 18px;">
+          ${group('Сохранение', 'bx-save', `
+            ${row(t('Живое сохранение'), t('Сохраняет черновик после каждого изменения в локальную базу. При перезапуске восстанавливает последнюю сохранённую фразу.'), toggle('liveSave'))}
+            ${row(t('Интервал автосохранения'), t('Как часто фоновый autosave подтверждает состояние документов в локальной базе.'), range('autosaveMinutes', 1, 15, 1, t(' мин')))}
+            ${row(t('История текста'), t('Создайте снимок перед большой правкой. Восстановление возвращает текст и заметки.'), ui`<button class="pill-btn ai-btn" data-action="manual-snapshot"><i class="bx bx-camera"></i> Создать снимок</button><button class="pill-btn" data-action="show-history">История</button>`)}
+            ${this.runtime.isElectron ? row(t('История в Git'), t('Дополнительно сохраняет версии проекта на этом компьютере.'), toggle('gitVersioning')) : ''}
+          `)}
+          ${group('Восстановление', 'bx-history', `
+            ${row(t('Резервные копии'), t('Последние 20 копий. В приложении сохраняются в отдельную папку; в браузере папку нужно подключить.'), ui`<button class="pill-btn" data-action="open-backups">Копии и восстановление</button>`)}
+            ${row(t('Автоматические копии'), t('Создаёт копию проекта с интервалом автосохранения.'), toggle('automaticBackups'))}
+            ${row(t('Корзина'), t('Документы, объекты базы знаний, закладки и другие удалённые данные можно восстановить.'), ui`<button class="pill-btn" data-action="open-trash">Открыть корзину</button>`)}
+            ${row(t('Конфликты синхронизации'), t('Сравните версии после одновременной работы на ПК и телефоне.'), ui`<button class="pill-btn" data-action="open-sync-conflicts">Сравнить версии</button>`)}
+          `)}
+          ${group('Шифрование', 'bx-lock-alt', `
+            ${row(t('Сквозное шифрование'), t('AES-GCM для содержимого документов перед записью в IndexedDB.'), toggle('e2e'))}
+            ${row(t('Мастер-пароль сессии'), t('Используется для расшифровки в текущей сессии и не отправляется наружу.'), ui`<input class="form-control" type="password" id="session-password" value="${escapeHtml(this.state.sessionPassword)}"><button class="pill-btn" data-action="save-password">Применить</button>`)}
+          `)}
+          ${group('Сброс настроек', 'bx-reset', row(t('Сбросить настройки'), t('Возвращает все настройки интерфейса, текста, ИИ и экспорта к базовым значениям. Документы не удаляются.'), ui`<button class="pill-btn" data-action="reset-settings">Сбросить настройки</button>`))}
+          <section class="misc-card settings-danger-zone">
+            <div class="misc-card-head">
               <div>
-                <h3 style="color: #ef4444; font-weight: 600;">Очистка данных</h3>
+                <h3>Очистка данных</h3>
                 <p>Удалённые пользовательские объекты сохраняются в корзине. Полный сброс проекта очищает все данные.</p>
               </div>
             </div>
@@ -21282,18 +21364,18 @@ class NocturneWriter {
               <button class="pill-btn danger-btn" data-action="clear-all-notes"><i class="bx bx-note"></i> Удалить записи</button>
               <button class="pill-btn danger-btn" data-action="clear-all-timeline"><i class="bx bx-git-commit"></i> Удалить таймлайн</button>
               <button class="pill-btn danger-btn" data-action="clear-all-kb"><i class="bx bx-book-content"></i> Очистить БЗ</button>
-              <button class="pill-btn danger-btn" data-action="reset-data" style="grid-column: 1 / -1;"><i class="bx bx-reset"></i> Сбросить проект</button>
+              <button class="pill-btn danger-btn" data-action="reset-data"><i class="bx bx-reset"></i> Сбросить проект</button>
             </div>
           </section>
         </div>`,
 
-      bookmarks: this.bookmarks.settingsContent(row, toggle, select, range),
-      macros: this.macrosSettingsContent(),
-      formatting: this.formattingSettingsContent(),
-      export: this.exportSettingsContent(row, toggle, input),
-      search: this.searchSettingsContent(),
+      bookmarks: () => this.bookmarks.settingsContent(row, toggle, select, range),
+      macros: () => this.macrosSettingsContent(),
+      formatting: () => this.formattingSettingsContent(),
+      export: () => this.exportSettingsContent(row, toggle, input),
+      search: () => this.searchSettingsContent(),
     };
-    return content[tab] || content.visual;
+    return (content[tab] || content.visual)();
   }
 
   fontOptions(forInterface = false) {
@@ -21316,9 +21398,9 @@ class NocturneWriter {
       { tab: 'visual', label: t('Стиль каретки'), note: t('Выберите форму курсора ввода: тонкая линия, блок или нижнее подчёркивание.'), key: 'caretStyle', type: 'select', options: [['line', t('Тонкая линия')], ['block', t('Блок')], ['underline', t('Подчеркивание')]] },
       { tab: 'visual', label: t('Скорость мигания'), note: t('Интервал мигания кастомной каретки в миллисекундах.'), key: 'caretBlink', type: 'range', min: 250, max: 1400, step: 10, suffix: 'ms' },
       { tab: 'visual', label: t('Плавное дыхание каретки'), note: t('Добавляет еле заметную анимацию каретки вместо резкого мигания.'), key: 'caretBreath', type: 'toggle' },
-      { tab: 'visual', label: t('Уровень контрастности текста'), note: t('Поднимает или снижает яркость текста на странице, не меняя тему целиком.'), key: 'textContrast', type: 'range', min: 45, max: 100, step: 1, suffix: '%' },
+      { tab: 'editor', label: t('Уровень контрастности текста'), note: t('Поднимает или снижает яркость текста на странице, не меняя тему целиком.'), key: 'textContrast', type: 'range', min: 45, max: 100, step: 1, suffix: '%' },
       { tab: 'visual', label: t('Компактный вид'), note: t('Настройка плотности панелей, карточек, инструментов и заметок.'), key: 'compactSettingsMenu', type: 'action', action: 'open-compact-settings' },
-      { tab: 'visual', label: t('Режим пишущей машинки'), note: t('Держит активную строку вертикально по центру экрана — как в профессиональных редакторах.'), key: 'typewriterMode', type: 'toggle' },
+      { tab: 'focus', label: t('Режим пишущей машинки'), note: t('Держит активную строку вертикально по центру экрана — как в профессиональных редакторах.'), key: 'typewriterMode', type: 'toggle' },
       { tab: 'editor', label: t('Шрифт интерфейса'), note: t('Меняет шрифт меню, панелей и заметок. Рукопись использует свой шрифт.'), key: 'uiFontFamily', type: 'select', options: this.fontOptions(true) },
       { tab: 'editor', label: t('Шрифт рукописи'), note: t('Меняет семейство шрифта только в рабочей рукописи, не в интерфейсе.'), key: 'fontFamily', type: 'select', options: this.fontOptions() },
       { tab: 'editor', label: t('Размер шрифта'), note: t('Базовый размер текста на странице редактора.'), key: 'fontSize', type: 'range', min: 14, max: 26, step: 1, suffix: 'px' },
@@ -21329,7 +21411,7 @@ class NocturneWriter {
       { tab: 'editor', label: t('Умная пунктуация'), note: t('Заменяет --, ..., прямые кавычки на типографские символы.'), key: 'smartPunctuation', type: 'toggle' },
       { tab: 'editor', label: t('Подсветка синтаксиса писателя'), note: t('Диалоги и мысли получают отдельный визуальный слой.'), key: 'writerSyntax', type: 'toggle' },
       { tab: 'editor', label: t('Ритм чтения'), note: t('Длинные предложения подсвечиваются красным, короткие зеленым.'), key: 'readability', type: 'toggle' },
-      { tab: 'editor', label: t('Проверка частых ошибок'), note: t('Локальная точечная проверка распространённых опечаток и неправильных написаний.'), key: 'strictSpellcheck', type: 'toggle' },
+      { tab: 'dictionary', label: t('Проверка частых ошибок'), note: t('Локальная точечная проверка распространённых опечаток и неправильных написаний.'), key: 'strictSpellcheck', type: 'toggle' },
       { tab: 'editor', label: t('Типографская сетка'), note: t('Показывает ритмическую направляющую строк для оценки вертикального набора.'), key: 'baselineGrid', type: 'toggle' },
       { tab: 'focus', label: t('Показывать кнопку «Дзен» в верхней панели'), note: t('Добавляет кнопку быстрого входа в режим концентрации.'), key: 'showZenButton', type: 'toggle' },
       { tab: 'focus', label: t('Фокус на предложении / абзаце'), note: t('Приглушает соседний текст и помогает вычитывать текущий фрагмент.'), key: 'sentenceFocus', type: 'toggle' },
@@ -21387,201 +21469,62 @@ class NocturneWriter {
   }
 
   searchSettingsContent() {
-    const query = String(this.state.settingsSearchQuery || '').trim().toLowerCase();
-    let resultsHtml = '';
-    if (!query) {
-      resultsHtml = ui`
-        <div class="settings-search-empty">
-          <i class="bx bx-search-alt"></i>
-          <p>Введите поисковый запрос, чтобы найти нужную настройку...</p>
-        </div>
-      `;
-    } else {
-      const tabsList = [
-        { id: 'history', label: t('История и восстановление'), note: t('Просмотр и сравнение версий, автоматические снимки, хранение, лимит, отмена восстановления.') },
-        { id: 'manuscript-search', label: t('Поиск по рукописи'), note: t('Фраза и слова, е и ё, формы имён, результаты и фильтры.') },
-        { id: 'bookmarks', label: t('Закладки'), note: t('Позиция, абзац, фрагмент, подтверждение удаления, копирование, снапшоты, навигация и вид метки.') },
-        { id: 'visual', label: t('Внешний вид и Оформление'), note: t('Цветовая тема, акцентный цвет темы, стиль каретки, компактность, typewriter.') },
-        { id: 'background', label: t('Фон'), note: t('Ночное небо, параллакс и звёзды') },
-        { id: 'editor', label: t('Настройки рукописи и Шрифты'), note: t('Размер, отступы, шрифты рукописи, умная пунктуация, строгость проверки.') },
-        { id: 'focus', label: t('Концентрация и Фокус'), note: t('Режим дзен, фокус на абзаце, пагинация MS Word, анимация.') },
-        { id: 'dictionary', label: t('Словарь автозамены'), note: t('Настройка автоматического исправления опечаток и правил spellcheck.') },
-        { id: 'review', label: t('Режимы работы и Редактура'), note: t('Режим письма, редактора или финализации, экспорт правок.') },
-        { id: 'macros', label: t('Клавиатурные макросы'), note: t('Настройка клавиатурных макросов и автозамены.') },
-        { id: 'ai', label: t('AI Ассистент'), note: t('Провайдеры искусственного интеллекта, ключи, температура, контекст базы знаний.') },
-        { id: 'data', label: t('Данные и Резервное копирование'), note: t('Интервалы автосохранения, Git-версионирование, сквозное шифрование, удаление данных.') },
-        { id: 'export', label: t('Параметры экспорта'), note: t('Водяной знак PDF, имя автора.') },
-        { id: 'misc', label: t('Прочее'), note: t('Очистка и сброс настроек.') }
-      ];
-      const scoredSections = tabsList
-        .map((tab) => ({ tab, score: this.scoreSettingSection(tab, query) }))
-        .filter((res) => res.score > 0)
-        .sort((a, b) => b.score - a.score);
-
-      const registry = this.getSettingsRegistry();
-      const scored = registry
-        .map((item) => {
-          const score = this.scoreSetting(item, query);
-          return { item, score };
-        })
-        .filter((res) => res.score > 0)
-        .sort((a, b) => b.score - a.score);
-
-      if (scored.length === 0 && scoredSections.length === 0) {
-        resultsHtml = ui`
-          <div class="settings-search-empty">
-            <i class="bx bx-search-alt"></i>
-            <p>Ничего не найдено по запросу «${escapeHtml(this.state.settingsSearchQuery)}»</p>
-          </div>
-        `;
-      } else {
-        const s = this.state.settings;
-        const row = (label, note, control, detail = '') => `<div class="setting-row"><div class="setting-info"><span>${label}${note ? `<i class="bx bx-info-circle info-icon" tabindex="0" data-tip="${escapeHtml(note)}"></i>` : ''}</span>${note ? `<small>${note}${detail}</small>` : ''}</div><div class="setting-control">${control}</div></div>`;
-        const toggle = (key, label) => `<button type="button" class="toggle ${s[key] ? 'on' : ''}" data-setting="${key}" data-kind="toggle" role="switch" aria-checked="${!!s[key]}" aria-label="${escapeHtml(label)}"${key === 'nightSkyBlur' && !s.windowMaterial ? ' disabled' : ''}></button>`;
-        const range = (key, min, max, step = 1, suffix = '') => `<div class="range-field" data-range-field><input class="range-control" type="range" min="${min}" max="${max}" step="${step}" value="${s[key]}" data-setting="${key}" data-suffix="${escapeHtml(suffix)}"><input class="range-value-input" type="text" inputmode="${step < 1 ? 'decimal' : 'numeric'}" value="${s[key]}${suffix}" data-setting-input="${key}" data-suffix="${escapeHtml(suffix)}" data-min="${min}" data-max="${max}" data-step="${step}"></div>`;
-        const select = (key, options) => this.renderSettingsSelect(key, options);
-        const input = (key, type = 'text') => `<input class="form-control" type="${type}" value="${escapeHtml(s[key] || '')}" data-setting="${key}">`;
-        
-        let sectionsHtml = scoredSections.map(({ tab }) => ui`
-          <div class="setting-row tab-link-row" style="background: rgba(var(--accent-rgb, 139, 92, 246), 0.04); border-left: 3px solid var(--accent); padding: 12px; border-radius: 6px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center;">
-            <div class="setting-info" style="display: flex; flex-direction: column; gap: 4px;">
-              <span style="font-weight: 600; color: var(--text-color);">Раздел: ${escapeHtml(tab.label)}</span>
-              <small style="color: var(--text-muted); font-size: 12px;">${escapeHtml(tab.note)}</small>
-            </div>
-            <div class="setting-control">
-              <button class="pill-btn" data-settings-tab="${tab.id}"><i class="bx bx-chevron-right"></i> Перейти</button>
-            </div>
-          </div>
-        `).join('');
-
-        let itemsHtml = scored.map(({ item }) => {
-          let control = '';
-          if (item.type === 'toggle') {
-            control = toggle(item.key, item.label);
-          } else if (item.type === 'range') {
-            control = range(item.key, item.min, item.max, item.step, item.suffix || '');
-          } else if (item.type === 'select') {
-            control = select(item.key, item.options);
-          } else if (item.type === 'input') {
-            control = input(item.key, item.inputType || 'text');
-          } else if (item.type === 'action') {
-            control = ui`<button class="pill-btn" data-action="${item.action}"><i class="bx bx-chevron-right"></i> Открыть</button>`;
-          } else if (item.type === 'accent') {
-            control = this.renderAccentColorControl();
-          }
-          return row(item.label, item.note, control, item.key === 'adaptRefreshRate' ? this.renderRefreshRateOutput() : '');
-        }).join('');
-
-        resultsHtml = itemsHtml + sectionsHtml;
-      }
-    }
     return ui`
       <div class="tab-content active settings-search-tab">
         <div class="settings-search-container">
           <div class="settings-search-input-wrap">
-            <i class="bx bx-search"></i>
-            <input type="text" id="settings-search-field" class="form-control settings-search-input" placeholder="Поиск по названию или описанию настройки..." value="${escapeHtml(this.state.settingsSearchQuery || '')}" autocomplete="off">
+            <i class="bx bx-search" aria-hidden="true"></i>
+            <input type="search" id="settings-search-field" class="form-control settings-search-input" placeholder="Поиск по названию или описанию настройки..." aria-label="Поиск настроек" value="${escapeHtml(this.state.settingsSearchQuery || '')}" autocomplete="off">
           </div>
         </div>
-        <div class="settings-search-results-list">
-          ${resultsHtml}
-        </div>
+        <div class="settings-search-results-list">${this.settingsSearchResults()}</div>
       </div>
     `;
   }
 
-  updateSettingsSearchList() {
-    const listEl = this.settingsSurfaceRoot().querySelector('.settings-search-results-list');
-    if (!listEl) return;
+  settingsSearchResults() {
     const query = String(this.state.settingsSearchQuery || '').trim().toLowerCase();
-    let resultsHtml = '';
+    const tabs = this.settingsNavigation().flatMap(([, tabs]) => tabs).map(([id, icon, label, note]) => ({ id, icon, label, note }));
+    const sectionLink = ({ id, icon, label, note }) => `
+      <button type="button" class="settings-search-link" data-settings-tab="${id}">
+        <i class="bx ${icon}" aria-hidden="true"></i>
+        <span><strong>${escapeHtml(label)}</strong><small>${escapeHtml(note)}</small></span>
+        <i class="bx bx-chevron-right" aria-hidden="true"></i>
+      </button>`;
     if (!query) {
-      resultsHtml = ui`
-        <div class="settings-search-empty">
-          <i class="bx bx-search-alt"></i>
-          <p>Введите поисковый запрос, чтобы найти нужную настройку...</p>
-        </div>
-      `;
-    } else {
-      const tabsList = [
-        { id: 'history', label: t('История и восстановление'), note: t('Просмотр и сравнение версий, автоматические снимки, хранение, лимит, отмена восстановления.') },
-        { id: 'manuscript-search', label: t('Поиск по рукописи'), note: t('Фраза и слова, е и ё, формы имён, результаты и фильтры.') },
-        { id: 'visual', label: t('Внешний вид и Оформление'), note: t('Цветовая тема, акцентный цвет темы, стиль каретки, компактность, typewriter.') },
-        { id: 'editor', label: t('Настройки рукописи и Шрифты'), note: t('Размер, отступы, шрифты рукописи, умная пунктуация, строгость проверки.') },
-        { id: 'focus', label: t('Концентрация и Фокус'), note: t('Режим дзен, фокус на абзаце, пагинация MS Word, анимация.') },
-        { id: 'dictionary', label: t('Словарь автозамены'), note: t('Настройка автоматического исправления опечаток и правил spellcheck.') },
-        { id: 'review', label: t('Режимы работы и Редактура'), note: t('Режим письма, редактора или финализации, экспорт правок.') },
-        { id: 'macros', label: t('Клавиатурные макросы'), note: t('Настройка клавиатурных макросов и автозамены.') },
-        { id: 'ai', label: t('AI Ассистент'), note: t('Провайдеры искусственного интеллекта, ключи, температура, контекст базы знаний.') },
-        { id: 'data', label: t('Данные и Резервное копирование'), note: t('Интервалы автосохранения, Git-версионирование, сквозное шифрование, удаление данных.') },
-        { id: 'export', label: t('Параметры экспорта'), note: t('Водяной знак PDF, имя автора.') },
-        { id: 'misc', label: t('Прочее'), note: t('Очистка и сброс настроек.') }
-      ];
-      const scoredSections = tabsList
-        .map((tab) => ({ tab, score: this.scoreSettingSection(tab, query) }))
-        .filter((res) => res.score > 0)
-        .sort((a, b) => b.score - a.score);
-
-      const registry = this.getSettingsRegistry();
-      const scored = registry
-        .map((item) => {
-          const score = this.scoreSetting(item, query);
-          return { item, score };
-        })
-        .filter((res) => res.score > 0)
-        .sort((a, b) => b.score - a.score);
-
-      if (scored.length === 0 && scoredSections.length === 0) {
-        resultsHtml = ui`
-          <div class="settings-search-empty">
-            <i class="bx bx-search-alt"></i>
-            <p>Ничего не найдено по запросу «${escapeHtml(this.state.settingsSearchQuery)}»</p>
-          </div>
-        `;
-      } else {
-        const s = this.state.settings;
-        const row = (label, note, control, detail = '') => `<div class="setting-row"><div class="setting-info"><span>${label}${note ? `<i class="bx bx-info-circle info-icon" tabindex="0" data-tip="${escapeHtml(note)}"></i>` : ''}</span>${note ? `<small>${note}${detail}</small>` : ''}</div><div class="setting-control">${control}</div></div>`;
-        const toggle = (key, label) => `<button type="button" class="toggle ${s[key] ? 'on' : ''}" data-setting="${key}" data-kind="toggle" role="switch" aria-checked="${!!s[key]}" aria-label="${escapeHtml(label)}"></button>`;
-        const range = (key, min, max, step = 1, suffix = '') => `<div class="range-field" data-range-field><input class="range-control" type="range" min="${min}" max="${max}" step="${step}" value="${s[key]}" data-setting="${key}" data-suffix="${escapeHtml(suffix)}"><input class="range-value-input" type="text" inputmode="${step < 1 ? 'decimal' : 'numeric'}" value="${s[key]}${suffix}" data-setting-input="${key}" data-suffix="${escapeHtml(suffix)}" data-min="${min}" data-max="${max}" data-step="${step}"></div>`;
-        const select = (key, options) => this.renderSettingsSelect(key, options);
-        const input = (key, type = 'text') => `<input class="form-control" type="${type}" value="${escapeHtml(s[key] || '')}" data-setting="${key}">`;
-        
-        let sectionsHtml = scoredSections.map(({ tab }) => ui`
-          <div class="setting-row tab-link-row" style="background: rgba(var(--accent-rgb, 139, 92, 246), 0.04); border-left: 3px solid var(--accent); padding: 12px; border-radius: 6px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center;">
-            <div class="setting-info" style="display: flex; flex-direction: column; gap: 4px;">
-              <span style="font-weight: 600; color: var(--text-color);">Раздел: ${escapeHtml(tab.label)}</span>
-              <small style="color: var(--text-muted); font-size: 12px;">${escapeHtml(tab.note)}</small>
-            </div>
-            <div class="setting-control">
-              <button class="pill-btn" data-settings-tab="${tab.id}"><i class="bx bx-chevron-right"></i> Перейти</button>
-            </div>
-          </div>
-        `).join('');
-
-        let itemsHtml = scored.map(({ item }) => {
-          let control = '';
-          if (item.type === 'toggle') {
-            control = toggle(item.key, item.label);
-          } else if (item.type === 'range') {
-            control = range(item.key, item.min, item.max, item.step, item.suffix || '');
-          } else if (item.type === 'select') {
-            control = select(item.key, item.options);
-          } else if (item.type === 'input') {
-            control = input(item.key, item.inputType || 'text');
-          } else if (item.type === 'action') {
-            control = ui`<button class="pill-btn" data-action="${item.action}"><i class="bx bx-chevron-right"></i> Открыть</button>`;
-          } else if (item.type === 'accent') {
-            control = this.renderAccentColorControl();
-          }
-          return row(item.label, item.note, control, item.key === 'adaptRefreshRate' ? this.renderRefreshRateOutput() : '');
-        }).join('');
-
-        resultsHtml = itemsHtml + sectionsHtml;
-      }
+      const shortcuts = ['visual', 'editor', 'background', 'history'].map(id => sectionLink(tabs.find(tab => tab.id === id)));
+      return `<div class="settings-search-links">${shortcuts.join('')}</div>`;
     }
-    this.updateSurfaceHTML(listEl, resultsHtml, { resize: true });
-    this.updateRangeControls(listEl);
-    this.updateAccentPickerControls(listEl);
+
+    const ranked = (items, score) => items.map(item => ({ item, score: score.call(this, item, query) }))
+      .filter(match => match.score > 0).sort((a, b) => b.score - a.score).map(match => match.item);
+    const sections = ranked(tabs, this.scoreSettingSection);
+    const matches = ranked(this.getSettingsRegistry(), this.scoreSetting);
+    if (!matches.length && !sections.length) {
+      return ui`<div class="settings-search-empty"><i class="bx bx-search-alt" aria-hidden="true"></i>
+        <p>Ничего не найдено по запросу «${escapeHtml(this.state.settingsSearchQuery)}»</p></div>`;
+    }
+    const { row, toggle, range, select, input } = this.settingsFields();
+    const controls = {
+      toggle: item => toggle(item.key, item.label),
+      range: item => range(item.key, item.min, item.max, item.step, item.suffix || ''),
+      select: item => select(item.key, item.options),
+      input: item => input(item.key, item.inputType || 'text'),
+      action: item => ui`<button class="pill-btn" data-action="${item.action}"><i class="bx bx-chevron-right"></i> Открыть</button>`,
+      accent: () => this.renderAccentColorControl(),
+    };
+    const rows = matches.map(item => row(item.label, item.note, controls[item.type]?.(item) || '',
+      item.key === 'adaptRefreshRate' ? this.renderRefreshRateOutput() : '')).join('');
+    return `${rows ? this.settingsGroup(t('Настройки'), 'bx-slider-alt', rows) : ''}
+      ${sections.length ? `<div class="settings-search-links">${sections.map(sectionLink).join('')}</div>` : ''}`;
+  }
+
+  updateSettingsSearchList() {
+    const list = this.settingsSurfaceRoot().querySelector('.settings-search-results-list');
+    if (!list) return;
+    this.updateSurfaceHTML(list, this.settingsSearchResults());
+    this.updateRangeControls(list);
+    this.updateAccentPickerControls(list);
   }
 
   exportSettingsContent(row, toggle, input) {
@@ -21618,12 +21561,11 @@ class NocturneWriter {
             </div>
           </article>
         </section>
-        <section class="export-meta-card">
-          <div class="setting-group-title">Метаданные</div>
+        ${this.settingsGroup(t('Метаданные'), 'bx-detail', `
           ${row(t('Имя автора'), t('Попадает в метаданные DOCX и используется в водяном знаке PDF.'), input('authorName'))}
           ${row(t('Водяной знак PDF'), t('Добавляет полупрозрачную подпись автора и дату в печатный PDF-макет.'), toggle('watermark'))}
           ${row(t('Заметки в DOCX'), t('По умолчанию личные заметки остаются в проекте. Включите, чтобы добавить их к экспорту текущей главы.'), toggle('exportIncludeNotes'))}
-        </section>
+        `)}
       </div>`;
   }
 

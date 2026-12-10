@@ -55,9 +55,9 @@ try {
       const evidence = await page.evaluate(async () => {
         const a = window.nocturneApp, select = a.settingsSurfaceRoot().querySelector('[data-setting-select="smartDictionaryMode"]'), menu = select.querySelector('.nocturne-select-menu');
         const sample = async duration => { const values = [], start = performance.now(); do { const style = getComputedStyle(menu); values.push({ opacity: Number(style.opacity), transform: style.transform, left: menu.style.left, top: menu.style.top }); await new Promise(requestAnimationFrame); } while (performance.now() - start < duration); values.push({ opacity: Number(getComputedStyle(menu).opacity), transform: getComputedStyle(menu).transform, left: menu.style.left, top: menu.style.top }); return values; };
-        a.toggleSettingsSelect(select); const opening = await sample(320);
+        a.toggleSettingsSelect(select); const opening = await sample(620);
         const bounds = menu.getBoundingClientRect().toJSON();
-        a.closeSettingsSelects(); const closing = await sample(220);
+        a.closeSettingsSelects(); const closing = await sample(450);
         return { opening, closing, bounds, hidden: menu.hidden, inert: menu.inert, open: select.classList.contains('open'), width: innerWidth, height: innerHeight };
       });
       interpolates(evidence.opening, true); interpolates(evidence.closing, false);
@@ -74,13 +74,17 @@ try {
       await dictionary(page);
       const evidence = await page.evaluate(async () => {
         const a = window.nocturneApp, select = a.settingsSurfaceRoot().querySelector('[data-setting-select="smartDictionaryLang"]'), menu = select.querySelector('.nocturne-select-menu');
-        a.toggleSettingsSelect(select); await new Promise(resolve => setTimeout(resolve, 70));
+        a.toggleSettingsSelect(select);
+        const opening = menu.__nocturneMotions.get('select-presence').animation;
+        opening.pause(); opening.currentTime = 70;
         const beforeClose = Number(getComputedStyle(menu).opacity);
         a.closeSettingsSelects(); const afterClose = Number(getComputedStyle(menu).opacity);
-        await new Promise(resolve => setTimeout(resolve, 55));
+        const closing = select.__selectExit.animation;
+        closing.pause(); closing.currentTime = 55;
         const beforeReopen = Number(getComputedStyle(menu).opacity);
         a.toggleSettingsSelect(select); const afterReopen = Number(getComputedStyle(menu).opacity);
-        await new Promise(resolve => setTimeout(resolve, 400));
+        const deadline = performance.now() + 1000;
+        while (menu.__nocturneMotions.has('select-presence') && performance.now() < deadline) await new Promise(requestAnimationFrame);
         return { beforeClose, afterClose, beforeReopen, afterReopen, opacity: Number(getComputedStyle(menu).opacity), hidden: menu.hidden, inert: menu.inert, open: select.classList.contains('open'), visibility: getComputedStyle(menu).visibility };
       });
       assert.ok(Math.abs(evidence.beforeClose - evidence.afterClose) < .04);
@@ -121,12 +125,12 @@ try {
           if (!surface || !rect?.width || !rect.height) { unavailable.push(key); continue; }
           a.openFloatingMenu(key);
           const frames = [], start = performance.now();
-          do { frames.push({ opacity: Number(getComputedStyle(surface).opacity), left: surface.style.left, top: surface.style.top }); await new Promise(requestAnimationFrame); } while (performance.now() - start < 320);
+          do { frames.push({ opacity: Number(getComputedStyle(surface).opacity), left: surface.style.left, top: surface.style.top }); await new Promise(requestAnimationFrame); } while (frames.at(-1).opacity < .999 && performance.now() - start < 620);
           const bounds = surface.getBoundingClientRect().toJSON();
           const keyframes = surface.getAnimations().filter(animation => animation.constructor.name === 'CSSAnimation').length;
           a.closeFloatingMenu(key);
           const closing = [], exit = performance.now();
-          do { closing.push({ opacity: Number(getComputedStyle(surface).opacity) }); await new Promise(requestAnimationFrame); } while (performance.now() - exit < 220);
+          do { closing.push({ opacity: Number(getComputedStyle(surface).opacity) }); await new Promise(requestAnimationFrame); } while (closing.at(-1).opacity > .001 && performance.now() - exit < 450);
           values.push({ key, frames, closing, bounds, keyframes, width: innerWidth });
         }
         return { values, unavailable };
@@ -147,9 +151,9 @@ try {
         const a = window.nocturneApp, menu = document.getElementById('app-context-menu');
         a.state.contextMenu = { x: 30, y: 90, docId: a.getFocusedDoc().id, paneId: 'primary', reviewMode: 'write', selectedText: '' }; a.renderContextMenu();
         const opening = [], start = performance.now();
-        do { opening.push({ opacity: Number(getComputedStyle(menu).opacity) }); await new Promise(requestAnimationFrame); } while (performance.now() - start < 320);
+        do { opening.push({ opacity: Number(getComputedStyle(menu).opacity) }); await new Promise(requestAnimationFrame); } while (opening.at(-1).opacity < .999 && performance.now() - start < 620);
         a.closeContextMenu(); const closing = [], exit = performance.now();
-        do { closing.push({ opacity: Number(getComputedStyle(menu).opacity) }); await new Promise(requestAnimationFrame); } while (performance.now() - exit < 220);
+        do { closing.push({ opacity: Number(getComputedStyle(menu).opacity) }); await new Promise(requestAnimationFrame); } while (closing.at(-1).opacity > .001 && performance.now() - exit < 450);
         return { opening, closing };
       });
       interpolates(contextMotion.opening, true); interpolates(contextMotion.closing, false);
@@ -160,8 +164,9 @@ try {
       await page.waitForTimeout(300);
       assert.equal(await switcher.evaluate(node => node.classList.contains('open')), true);
       await switcher.locator(':scope > span').click();
-      await page.waitForTimeout(220);
-      assert.equal(await switcher.locator('.kb-project-switcher-dropdown').evaluate(node => getComputedStyle(node).visibility), 'hidden');
+      assert.equal(await switcher.evaluate(node => node.classList.contains('open')), false);
+      const menu = await switcher.locator('.kb-project-switcher-dropdown').elementHandle();
+      await page.waitForFunction(node => getComputedStyle(node).visibility === 'hidden', menu, { timeout: 680 });
       return contextMotion;
     });
     await check(profile, 'reduced motion leaves usable menus without animated movement', async page => {
