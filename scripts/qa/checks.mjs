@@ -47,6 +47,7 @@ export const PROJECT_CHECKS = [
   check('interface-fonts', ['scripts/test-interface-fonts.mjs'], ['settings', 'writing', 'localization', 'responsive', 'visual'], { ports: [5355], ownScenarioReport: 'results.json', timeout: 180_000, modes: ['smoke', 'full'] }),
   check('interface-font-motion', ['scripts/test-interface-font-motion.mjs'], ['settings', 'writing', 'motion', 'keyboard', 'responsive', 'visual'], { ports: [5356], ownScenarioReport: 'results.json', timeout: 180_000, modes: ['smoke', 'full'] }),
   check('syntax', ['scripts/check-source.mjs'], ['source'], { modes: ['smoke', 'full'] }),
+  check('russian-prose', ['scripts/test-russian-prose.mjs'], ['dictionary', 'writing', 'offline'], { ownScenarioReport: 'results.json', timeout: 120_000 }),
   check('unit', ['--test', 'scripts/test-database-sync.mjs', 'scripts/test-project-backups.mjs', 'scripts/test-smart-speller.mjs', 'scripts/test-sync-auth.mjs'], ['database', 'sync', 'backups', 'dictionary', 'security']),
   check('lore-merge', ['--test', 'scripts/test-lore-merge.mjs'], ['database', 'lore', 'sync']),
   check('smart-dictionary', ['--import', './scripts/qa/observe-playwright.mjs', 'scripts/test-smart-dictionary.mjs'], ['dictionary', 'writing', 'settings'], { ownScenarioReport: 'results.json', timeout: 300_000 }),

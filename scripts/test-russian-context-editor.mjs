@@ -64,7 +64,16 @@ async function apply(page, issue, suggestion, mobile, screenshotPath) {
   const before = await snapshot(page);
   await page.mouse.click(point.x, point.y, { button: 'right' });
   const option = page.locator('#app-context-menu.active [data-typo-suggestion-index]').filter({ hasText: `«${suggestion}»` }).first();
-  if (screenshotPath) { await option.waitFor({ state: 'visible' }); await page.screenshot({ path: screenshotPath }); }
+  if (screenshotPath) {
+    await option.waitFor({ state: 'visible' });
+    await page.waitForFunction(() => {
+      const menu = document.querySelector('#app-context-menu.active');
+      if (!menu || Number(getComputedStyle(menu).opacity) < .99) return false;
+      const bounds = menu.getBoundingClientRect();
+      return bounds.left >= -1 && bounds.right <= innerWidth + 1 && bounds.top >= -1 && bounds.bottom <= innerHeight + 1;
+    });
+    await page.screenshot({ path: screenshotPath });
+  }
   if (mobile) await option.tap(); else await option.click();
   await settle(page);
   const after = await snapshot(page), oldBlock = before.blocks.find(block => block.id === issue.blockId), newBlock = after.blocks.find(block => block.id === issue.blockId);

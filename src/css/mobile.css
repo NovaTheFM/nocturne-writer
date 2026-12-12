@@ -10,6 +10,13 @@ body.mobile-shell-active .app-shell {
   min-height: 0;
 }
 body.mobile-shell-active .main-workspace::before { opacity: 0; }
+body.mobile-shell-active .toast {
+  bottom: calc(var(--mobile-nav-space) + 8px);
+  right: max(12px, var(--app-safe-right));
+  max-width: min(360px, calc(100% - max(12px, var(--app-safe-left)) - max(12px, var(--app-safe-right))));
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
 body.mobile-shell-active .mobile-topbar {
   min-height: calc(60px + var(--app-safe-top));
   padding: calc(8px + var(--app-safe-top)) max(12px, var(--app-safe-right)) 8px max(12px, var(--app-safe-left));

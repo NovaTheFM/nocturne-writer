@@ -160,6 +160,19 @@ async function requestMatches(text, lang, controller, url) {
       if (!Array.isArray(match.replacements)) continue;
       const rawText = text.slice(match.offset, match.offset + match.length), spelling = match.rule?.issueType === 'misspelling' || !match.rule?.issueType;
       const values = match.replacements.slice(0, 64).map(item => item?.value).filter(validReplacement);
+      if (language === 'ru') {
+        // Replacing exactly three full stops with the single glyph is optional typography.
+        if (match.rule?.id === 'Three_dot' && rawText === '...' && values.length === 1 && values[0] === '…') continue;
+        if (match.rule?.id === 'NO_KAK_POPALO' && /^,\s*что попало$/iu.test(rawText)
+          && /(?:^|[^\p{L}])вс[её]$/iu.test(text.slice(0, match.offset))
+          && /^\s+(?:в|на|под|из|к|ему|ей|им|мне|нам|вам|тебе)(?!\p{L})/iu.test(text.slice(match.offset + match.length))) continue;
+        if (match.rule?.id === 'Verb_and_Verb' && /^может\s+\p{L}+(?:[иеё]м|[иеё]шь|[иеё]те)(?:ся|сь)?$/iu.test(rawText)
+          && /(?:^|[,—–.!?…])\s*$/u.test(text.slice(0, match.offset))) continue;
+        if (match.rule?.id === 'PUNCT_VB_INF_OBOROT' && /^(?:или|либо|лишь)\s+чтобы\s/iu.test(rawText)
+          && values.every(value => /^(?:или|либо|лишь),\s+чтобы\s/iu.test(value))) continue;
+        if (match.rule?.id === 'NO_KAK_POPALO' && /^,\s*что угодно$/iu.test(rawText)
+          && /,\s*[\p{L}-]+$/u.test(text.slice(0, match.offset)) && /^(?:[.!?…]|$)/u.test(text.slice(match.offset + match.length))) continue;
+      }
       const suggestions = [...new Set(values.filter(value => value !== rawText && (!spelling || !value.includes(' ') || normalize(value.replaceAll(' ', '')) === normalize(rawText))))].slice(0, 20);
       if (values.length && !suggestions.length || match.replacements.length && !values.length) continue;
       if (spelling && !/^\p{L}[\p{L}\p{M}]*(?:[’'\-][\p{L}\p{M}]+)*$/u.test(rawText)) continue;
@@ -266,6 +279,7 @@ export async function getSmartSpellerMatches(words, options = {}) {
       if (occurrence.issueType === 'misspelling' || !occurrence.issueType) suggestions.sort((a, b) => Number(b === preferred) - Number(a === preferred) || editDistance(word, normalize(a)) - editDistance(word, normalize(b)));
       const existing = issues.find(issue => issue.start === start && issue.end === end);
       if (existing) {
+        if (existing.ruleId === 'reciprocal-instrumental' && occurrence.ruleId === 'PREP_K_and_Noun') continue;
         const localFirst = existing.source === 'rules' && existing.category !== 'capitalization';
         existing.suggestions = [...new Set(localFirst ? [...existing.suggestions, ...suggestions] : [...suggestions, ...existing.suggestions])];
         existing.correct = existing.requiresChoice ? undefined : existing.suggestions[0]; existing.message ||= occurrence.message;

@@ -3,7 +3,7 @@ import { dictionaryContains, createDictionaryMembership } from './language-data/
 import { forEachDictionaryKey, loadLanguageCompute, registerSpellingDictionary, spellingEdits, tokenContext } from './language-data/language-compute.js';
 import { inferLanguage } from './language-detection.js';
 import { russianContextPunctuation } from './russian-punctuation.js';
-import { possibleRussianModifier, possibleRussianSubject, russianProseIssues, russianWordForm } from './russian-prose.js';
+import { possibleRussianModifier, possibleRussianSubject, russianCandidateScore, russianProseIssues, russianWordForm } from './russian-prose.js';
 
 const dictionaries = new Map();
 const wordPattern = /\p{L}[\p{L}\p{M}]*(?:[’'\-][\p{L}\p{M}]+)*/gu;
@@ -116,7 +116,10 @@ function preserveCase(raw, replacement) {
 
 function inflections(data, analysis, target) {
   const marked = candidate => /(?:^|:)(?:subst|alt|coll|rare)(?::|$)/u.test(candidate.tag);
-  const forms = (data.lemmas.get(normalize(analysis.lemma)) || []).filter(candidate => candidate.pos === analysis.pos && Object.entries(target).every(([key, value]) => !value || candidate[key] === value));
+  const degree = /^ADJ:(Posit|Sup|Comp):/u.exec(analysis.tag)?.[1];
+  const forms = (data.lemmas.get(normalize(analysis.lemma)) || []).filter(candidate => candidate.pos === analysis.pos
+    && (!degree || candidate.tag.startsWith('ADJ:' + degree + ':'))
+    && Object.entries(target).every(([key, value]) => !value || candidate[key] === value));
   forms.sort((a, b) => Number(marked(a)) - Number(marked(b)) || (normalize(a.word) === normalize(b.word) ? Number(b.word.includes('ё')) - Number(a.word.includes('ё')) : 0));
   return [...new Set(forms.map(candidate => candidate.word))];
 }
@@ -264,7 +267,9 @@ export async function checkLanguageText(text, options = {}) {
   const tokens = [...text.matchAll(wordPattern)].map(match => {
     const lookupKey = normalizeTypoToken(match[0].normalize('NFC'));
     const word = lookupKey.replaceAll('’', "'");
-    return { raw: match[0], word, lookupKey, start: match.index, end: match.index + match[0].length, analyses: authorRule(lookupKey) ? [] : data.analyses.get(word) || [] };
+    const analyses = authorRule(lookupKey) ? [] : data.analyses.get(word) || [];
+    const exact = language === 'ru' && /ё/iu.test(match[0]) ? analyses.filter(a => a.word.toLowerCase() === match[0].toLowerCase()) : [];
+    return { raw: match[0], word, lookupKey, start: match.index, end: match.index + match[0].length, analyses: exact.length ? exact : analyses };
   });
   const context = language === 'en' ? null : tokenContext(text, tokens, data.engine);
   const issues = [], identifiers = new Set();
@@ -294,7 +299,7 @@ export async function checkLanguageText(text, options = {}) {
   const gerundBoundaries = language === 'ru' ? russianGerundCommas(text, tokens, data.adverbialPhrases) : new Set();
   const contextualPunctuation = language === 'ru' ? russianContextPunctuation(text, tokens, data) : null;
   const known = word => containsWord(data, word);
-  if (language === 'ru') russianProseIssues(text, tokens, add, known);
+  if (language === 'ru') russianProseIssues(text, tokens, add, known, (analysis, target) => inflections(data, analysis, target), data.analyses);
   const spaceGap = (left, right) => /^[\t \u00a0]+$/u.test(text.slice(left.end, right.start)) && !gerundBoundaries.has(left.end)
     && !contextualPunctuation?.commaPositions.has(left.end) && !contextualPunctuation?.phraseTokens.has(left.start) && !contextualPunctuation?.phraseTokens.has(right.start);
 
@@ -353,9 +358,14 @@ export async function checkLanguageText(text, options = {}) {
     if (language !== 'en' && previous && spaceGap(previous, token)) {
       const relative = language === 'ru' ? /^котор(?:ый|ая|ое|ые|ую|ого|ой|ых|ому|ым|ыми|ом)$/u : /^як(?:ий|а|е|і|у|ого|ої|их|ому|им|ими)$/u;
       const complement = token.word === (language === 'ru' ? 'что' : 'що') && previous.analyses.some(item => speechVerbs[language].has(normalize(item.lemma))) && !['угодно', 'попало', 'завгодно'].includes(next?.word);
-      const antecedent = previous.analyses.some(item => item.pos === 'noun') && !previous.analyses.some(item => item.tag === 'PREP')
-        && (language !== 'ru' || !['которого', 'которой', 'которых'].includes(token.word)
-          || next?.analyses.some(item => item.pos === 'verb') && !/[,—–]/u.test(text.slice(Math.max(0, previous.start - 24), previous.start)));
+      let antecedent = previous.analyses.some(item => item.pos === 'noun') && !previous.analyses.some(item => item.tag === 'PREP');
+      if (antecedent && language === 'ru' && ['которого', 'которой', 'которых'].includes(token.word)) {
+        // A prepositional or possessive group can already belong to the relative clause.
+        let head = index - 1;
+        if (tokens[head - 1]?.analyses.some(item => item.tag === 'PREP') && spaceGap(tokens[head - 1], previous)) head--;
+        const joined = head < index - 1 && ['и', 'но', 'а'].includes(tokens[head - 1]?.word);
+        antecedent = !joined && next?.analyses.some(item => item.pos === 'verb') && !(head && /[,—–]/u.test(text.slice(tokens[head - 1].end, tokens[head].start)));
+      }
       if (complement || relative.test(token.word) && antecedent) add(previous.end, previous.end, [','], 'punctuation', complement ? 'complement-clause-comma' : 'relative-clause-comma');
       const causal = token.word === (language === 'ru' ? 'потому' : 'тому') && next?.word === (language === 'ru' ? 'что' : 'що');
       if (causal && spaceGap(token, next)) add(previous.end, previous.end, [','], 'punctuation', 'causal-clause-comma');
@@ -386,7 +396,8 @@ export async function checkLanguageText(text, options = {}) {
       const adjectives = imperativeObject ? [] : token.analyses.filter(item => item.pos === 'adjective' && item.case
         && !(language === 'ru' && dativeAdjectives.has(normalize(item.lemma)) && nouns.some(noun => noun.case === 'D')));
       const alreadyAgrees = adjectives.some(adjective => nouns.some(noun => (!adjective.number || noun.number === adjective.number) && (!noun.gender || noun.gender === adjective.gender || noun.number === 'p') && noun.case === adjective.case));
-      if (language !== 'en' && nouns.length && !alreadyAgrees && !['это', 'це'].includes(token.word)) for (const adjective of adjectives) {
+      if (language !== 'en' && nouns.length && !alreadyAgrees && !['это', 'це'].includes(token.word)
+        && !issues.some(item => item.start === next.start && ['prepositional-agreement', 'accusative-object'].includes(item.ruleId))) for (const adjective of adjectives) {
         if (pluralDeterminers[language].has(token.word)) continue;
         if (nouns.some(noun => (!adjective.number || noun.number === adjective.number) && (!noun.gender || noun.gender === adjective.gender || noun.number === 'p') && noun.case === adjective.case)) break;
         const noun = nouns.find(item => item.case === nominative[language]) || nouns[0];
@@ -500,6 +511,10 @@ export async function checkLanguageText(text, options = {}) {
     if (alphabetMatches && (!requested || requested.has(token.word)) && !token.analyses.length && !containsWord(data, token.word) && !(language === 'en' && englishContraction(token.word, data)) && !lookup[token.lookupKey] && !proper && (ordinaryCase || titleCase || allCaps)) {
       if (language === 'ru' && (russianWordForm(token, text, known, data.analyses) || issues.some(item => item.start === token.start && item.category === 'spelling'))) continue;
       const candidates = cachedSpellingCandidates(token.word, language, data).filter(candidate => ordinaryCase || data.common.has(candidate));
+      const score = new Map();
+      if (language === 'ru') for (const candidate of candidates) {
+        score.set(candidate, russianCandidateScore(text, tokens, index, candidate, data.analyses.get(candidate) || []));
+      }
       const precedingAdjective = previous?.analyses.find(item => item.pos === 'adjective' && item.case);
       const governingVerb = tokens[index - 2];
       const instrumental = language === 'ru' && governingVerb && spaceGap(governingVerb, previous) && spaceGap(previous, token)
@@ -516,9 +531,14 @@ export async function checkLanguageText(text, options = {}) {
         const accidentalRepeat = value => token.word.replace(/(.)\1/u, '$1') === value;
         const prefix = value => { let length = 0; while (length < value.length && value[length] === token.word[length]) length++; return length; };
         return (instrumental ? Number(matchesInstrumental(b)) - Number(matchesInstrumental(a)) : 0)
+          || (language === 'ru' ? score.get(b) - score.get(a) : 0)
           || Number(suitable(b)) - Number(suitable(a)) || Number(accidentalRepeat(b)) - Number(accidentalRepeat(a)) || Number(data.analyses.has(b)) - Number(data.analyses.has(a)) || Number(data.common.has(b)) - Number(data.common.has(a)) || prefix(b) - prefix(a) || a.localeCompare(b, language);
       });
-      if (candidates.length) replaceToken(token, candidates.slice(0, 12), 'spelling', 'dictionary-edit-distance');
+      if (candidates.length) {
+        const choices = candidates.slice(0, 12).map(candidate => language === 'ru' && /ё/iu.test(token.raw)
+          ? data.analyses.get(candidate)?.find(a => a.word.includes('ё'))?.word || candidate : candidate);
+        replaceToken(token, choices, 'spelling', 'dictionary-edit-distance');
+      }
     }
   }
   return issues.sort((a, b) => a.start - b.start || b.end - a.end);

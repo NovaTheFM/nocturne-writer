@@ -60,7 +60,13 @@ try {
     };
     for (const mode of ['api', 'hybrid']) try {
       const result = await getSmartSpellerMatches(item.text.match(/\p{L}+(?:[’'\-]\p{L}+)*/gu) || [], { mode, lang: 'ru', contextText: item.text, localLookup: {}, endpoint: `http://fixture.invalid/russian-rules/${mode}/${index}` });
-      const matches = response.data.matches.filter(eligible);
+      const ellipsisPreference = match => match.rule?.id === 'Three_dot'
+        && item.text.slice(match.offset, match.offset + match.length) === '...'
+        && match.replacements.length === 1 && match.replacements[0].value === '…';
+      const matches = response.data.matches.filter(match => eligible(match) && !ellipsisPreference(match));
+      for (const preference of response.data.matches.filter(ellipsisPreference)) {
+        assert.ok(!result.issues.some(issue => issue.start === preference.offset && issue.ruleId === 'Three_dot'));
+      }
       if (response.data.matches.some(match => match.rule?.id === 'AllCaps')) {
         assert.ok(!result.issues.some(issue => issue.ruleId === 'AllCaps'), 'Keep intentional capitalization in both modes');
       }

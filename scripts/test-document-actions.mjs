@@ -138,6 +138,19 @@ async function duplicate({ page, action, create, check, library, shot, reload, c
   await page.waitForFunction(id => window.nocturneApp.state.activeDocId !== id, source);
   await library();
   const copy = await page.evaluate(() => window.nocturneApp.state.activeDocId);
+  if (page.viewportSize()?.width <= 768) {
+    await page.locator('#toast.active').waitFor({ state: 'visible' });
+    const notice = await page.evaluate(() => {
+      const toast = document.querySelector('#toast'), nav = document.querySelector('.mobile-bottom-nav');
+      const rect = toast.getBoundingClientRect(), bounds = nav.getBoundingClientRect();
+      const accessible = [...nav.querySelectorAll('button')].every(button => {
+        const box = button.getBoundingClientRect();
+        return button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+      });
+      return { bottom: rect.bottom, top: bounds.top, accessible, pointerEvents: getComputedStyle(toast).pointerEvents };
+    });
+    assert.ok(notice.bottom <= notice.top && notice.accessible && notice.pointerEvents === 'none', JSON.stringify(notice));
+  }
   await shot('before-reload');
   await check('duplicate before any other action', [source, copy], copy);
   if (!page.viewportSize() || page.viewportSize().width > 768) {

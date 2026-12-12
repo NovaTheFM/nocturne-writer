@@ -185,6 +185,8 @@ try {
       const { slot, rect, opacity, release } = window.chapterDrop;
       const { flight, animation } = node.__chapterLanding || {};
       if (!animation || !flight) return null;
+        // A pending pause can reset currentTime on the next frame, after the first seek.
+        await animation.ready;
       const frame = () => new Promise(requestAnimationFrame);
       const samples = [];
       const duration = animation.effect.getTiming().duration;

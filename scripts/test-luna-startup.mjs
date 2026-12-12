@@ -62,7 +62,8 @@ try {
     const start = Date.UTC(2026, 0, 1, 12);
     await page.clock.install({ time: start });
     await page.clock.pauseAt(start + 1000);
-    await page.goto(`${url}/design-lab/nocturne-preloader/index.html`);
+    const response = await page.goto(`${url}/design-lab/nocturne-preloader/index.html`);
+    assert.ok(response?.ok(), `Preloader fixture unavailable (HTTP ${response?.status()}). Include design-lab/nocturne-preloader in the test workspace.`);
     await page.locator('.ink-preloader-title-painted').waitFor({ state: 'attached' });
     const scenePixels = () => page.locator('.ink-preloader-canvas').evaluate(canvas => {
       const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
