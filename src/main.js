@@ -497,7 +497,7 @@ class NocturneWriter {
     if (startupPreloaderSkipped && startupEnglish && startupTutorialSkipped) return;
 
     // Check if new version first run (specifically for Electron desktop users)
-    const currentVersion = '1.2.7';
+    const currentVersion = '1.2.8';
     const showWhatsNew = this.runtime.isElectron && this.state.settings.lastSeenVersion !== currentVersion;
     if (openedNativeFiles) {
       this.state.settings.lastSeenVersion = currentVersion;
@@ -24001,7 +24001,7 @@ ${raw}`;
       format: 'nocturnedump',
       version: 1,
       appName: 'Nocturne Writer',
-      appVersion: '1.2.7',
+      appVersion: '1.2.8',
       schemaVersion: 4,
       exportedAt: new Date().toISOString(),
       encrypted: !!this.state.settings.e2e,
@@ -24469,7 +24469,25 @@ ${raw}`;
             <h2 style="text-align: center; margin: 0 0 4px; font-size: 22px; color: var(--text-main); font-weight: 700;">Что нового</h2>
             <p style="text-align: center; margin: 0 0 20px; font-size: 13px; color: var(--text-muted, #a1a1aa);">Луна хочет рассказать вам о новинках!</p>
             <div class="whats-new-body" style="max-height: 280px; overflow-y: auto; padding-right: 8px; font-size: 14px; line-height: 1.6; color: var(--text-main);">
-              <p style="margin: 0 0 16px; font-weight: 600; color: var(--accent);">Версия 1.2.7</p>
+              <p style="margin: 0 0 16px; font-weight: 600; color: var(--accent);">Версия 1.2.8</p>
+              <p style="margin: 0 0 4px; font-weight: 600;">Главы и папки</p>
+              <ul style="margin: 0 0 16px; padding-left: 20px;">
+                <li>Копия главы сразу появляется в списке. Если дважды нажать «Дублировать», каждая копия получит своё имя.</li>
+                <li>Последняя глава остаётся доступной над панелью связи даже с размытием. После автосохранения обновляются текст карточки и результаты поиска.</li>
+                <li>Команда «Открыть справа» работает и для текущей главы. При закрытии правой области единственная открытая глава возвращается в основное окно.</li>
+              </ul>
+              <p style="margin: 0 0 4px; font-weight: 600;">Смарт-словарь</p>
+              <ul style="margin: 0 0 16px; padding-left: 20px;">
+                <li>Словарь лучше различает слова автора и реплики, проверяет падежи, согласование, дефисы и запятые в сложных предложениях.</li>
+                <li>В неоднозначных фразах можно выбрать правку по смыслу. Онлайн-проверка больше не считает три точки вместо знака многоточия ошибкой.</li>
+              </ul>
+              <p style="margin: 0 0 4px; font-weight: 600;">Таймлайн и интерфейс</p>
+              <ul style="margin: 0 0 16px; padding-left: 20px;">
+                <li>Длинные даты и названия глав переносятся внутри карточек. Окно подсобытий остаётся на экране, а Esc возвращает к событию.</li>
+                <li>Обновлены подсказки Луны. На телефоне уведомления больше не закрывают нижнюю панель, а сравнивать версии удобнее на небольшом экране.</li>
+              </ul>
+              <hr style="border: 0; border-top: 1px solid var(--border); margin: 20px 0;">
+              <p style="margin: 0 0 16px; font-weight: 600; color: var(--accent);">Версия 1.2.7 (архив)</p>
               <p style="margin: 0 0 4px; font-weight: 600;">База знаний</p>
               <ul style="margin: 0 0 16px; padding-left: 20px;">
                 <li>Кнопка на панели открывает последний раздел. Чтобы открыть его рядом с рукописью, наведите курсор на раздел слева и нажмите «Открыть справа».</li>
