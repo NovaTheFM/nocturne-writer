@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { getSmartSpellerMatches } from '../src/core/smart-speller.js';
-import { RUSSIAN_PUNCTUATION_CASES, RUSSIAN_PUNCTUATION_CONTROLS } from './fixtures/russian-punctuation-corpus.mjs';
+import { RUSSIAN_PLACE_COMPLEMENTS, RUSSIAN_PUNCTUATION_CASES, RUSSIAN_PUNCTUATION_CONTROLS } from './fixtures/russian-punctuation-corpus.mjs';
 import { RUSSIAN_GERUND_SINGLE_CASES } from './fixtures/russian-gerund-single-corpus.mjs';
 import { RUSSIAN_GERUND_AMBIGUITY_CONTROLS } from './fixtures/russian-gerund-ambiguity-controls.mjs';
 import { anyCorrectionPlan } from './qa/language-quality-contract.mjs';
@@ -22,7 +22,7 @@ const originalFetch = globalThis.fetch;
 try {
   for (const mode of ['local', 'hybrid']) {
     globalThis.fetch = mode === 'local' ? () => { throw new Error('Offline punctuation must not use a remote service'); } : async () => ({ ok: true, json: async () => ({ matches: [] }) });
-    for (const item of [...RUSSIAN_PUNCTUATION_CASES, ...RUSSIAN_GERUND_SINGLE_CASES]) await record(`${mode}/${item.id}`, async () => {
+    for (const item of [...RUSSIAN_PUNCTUATION_CASES, ...RUSSIAN_GERUND_SINGLE_CASES, ...RUSSIAN_PLACE_COMPLEMENTS]) await record(`${mode}/${item.id}`, async () => {
       const issues = (await engine(item.text, mode)).issues;
       assert.ok(anyCorrectionPlan(issues, item.text, [item.gold]), JSON.stringify({ text: item.text, gold: item.gold, issues }));
       assert.equal((await engine(item.gold, mode)).issues.length, 0, item.gold);

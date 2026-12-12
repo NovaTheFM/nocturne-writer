@@ -1,3 +1,4 @@
+import { waitForAsyncCondition } from './qa/wait-for-async-condition.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
@@ -183,7 +184,7 @@ try {
   await control('nightSkyOpacity').evaluate(input => { input.value = 61; input.dispatchEvent(new Event('input', { bubbles: true })); });
   await control('nightSkyEnabled').click();
   await sky.waitFor({ state: 'hidden' });
-  await page.waitForFunction(async () => {
+  await waitForAsyncCondition(page, async () => {
     const { value } = await window.nocturneApp.db.get('settings', 'app');
     return value.nightSkyOpacity === 61 && value.nightSkyEnabled === false;
   });

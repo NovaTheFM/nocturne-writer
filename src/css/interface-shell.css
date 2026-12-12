@@ -463,7 +463,7 @@ body.compact-toolbar .main-workspace:has(> .editor-toolbar) {
   box-shadow: none;
   overflow: visible;
   align-items: center;
-  transition: height 220ms var(--chrome-motion), margin-bottom 220ms var(--chrome-motion);
+  transition: height 220ms var(--chrome-motion);
 }
 .app-shell .editor-toolbar.toolbar-wide {
   grid-template-columns: minmax(0,1fr) max-content minmax(max-content,1fr) max-content;

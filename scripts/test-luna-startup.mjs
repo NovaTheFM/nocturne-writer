@@ -1,3 +1,4 @@
+import { waitForAsyncCondition } from './qa/wait-for-async-condition.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -148,7 +149,7 @@ try {
     await openSettings();
     assert.equal(await setting.getAttribute('aria-checked'), 'false');
     await setting.click();
-    await page.waitForFunction(async () => (await window.nocturneApp.db.get('settings', 'app')).value.fastPreloader === true);
+    await waitForAsyncCondition(page, async () => (await window.nocturneApp.db.get('settings', 'app')).value.fastPreloader === true);
 
     await page.reload();
     await releaseServices();

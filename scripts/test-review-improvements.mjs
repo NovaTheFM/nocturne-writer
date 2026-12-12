@@ -1,3 +1,4 @@
+import { waitForAsyncCondition } from './qa/wait-for-async-condition.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -87,7 +88,12 @@ try {
     await page.locator(`[data-history-preview="${ids.saved}"]`).click();
     await page.locator('[data-history-mode="compare"]').click();
     if (width < 600) {
-      const paper = page.locator('[data-history-fragment-source] .history-paper-scroll');
+      const paper = page.locator('.history-compare [data-history-fragment-source] .history-paper-scroll');
+      await paper.waitFor({ state: 'visible' });
+      await page.locator('.history-preview').evaluate(async el => {
+        const motions = el.getAnimations({ subtree: true }).filter(animation => Number.isFinite(animation.effect.getComputedTiming().endTime));
+        await Promise.allSettled(motions.map(animation => animation.finished));
+      });
       await paper.scrollIntoViewIfNeeded();
       const visibleHeight = await paper.evaluate(node => {
         const rect = node.getBoundingClientRect(); let top = Math.max(0, rect.top), bottom = Math.min(innerHeight, rect.bottom);
@@ -95,6 +101,7 @@ try {
         return bottom - top;
       });
       assert.ok(visibleHeight >= 120, `History preview is clipped to ${visibleHeight}px`);
+      console.log('History preview', width, 'visible px', visibleHeight);
       await page.screenshot({ path: join(output, `history-preview-${width}.png`) });
     }
     const selectFragment = async () => {
@@ -150,7 +157,7 @@ try {
     const body = page.locator('#lore-form [name="body"]');
     const original = await body.inputValue(); await body.fill(`Prefix ${original}`);
     await page.locator('#lore-form [type="submit"]').click();
-    await page.waitForFunction(async () => (await window.nocturneApp.db.get('lore', 'world')).notes.find(note => note.id === 'cycle-note').body.startsWith('Prefix'));
+    await waitForAsyncCondition(page, async () => (await window.nocturneApp.db.get('lore', 'world')).notes.find(note => note.id === 'cycle-note').body.startsWith('Prefix'));
     const bookmark = await page.evaluate(() => window.nocturneApp.getNoteDoc('cycle-note').bookmarks[0].parts[0].anchor);
     assert.equal(bookmark.quote, 'Second'); assert.equal(bookmark.status, 'attached');
     await page.reload(); await page.waitForFunction(() => window.nocturneApp?.startupInteractionReady);

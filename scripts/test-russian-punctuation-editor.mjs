@@ -5,7 +5,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { chromium } from 'playwright';
 import { availablePort, killOwnedProcess } from './qa/runner.mjs';
-import { RUSSIAN_PUNCTUATION_CASES } from './fixtures/russian-punctuation-corpus.mjs';
+import { RUSSIAN_PLACE_COMPLEMENTS, RUSSIAN_PUNCTUATION_CASES } from './fixtures/russian-punctuation-corpus.mjs';
 import { RUSSIAN_GERUND_SINGLE_CASES } from './fixtures/russian-gerund-single-corpus.mjs';
 import { anyCorrectionPlan } from './qa/language-quality-contract.mjs';
 
@@ -81,7 +81,7 @@ try {
         return { ok: true, json: async () => structuredClone(data) };
       };
     }, { diagnostic, numericExamples });
-    const cases = [...RUSSIAN_PUNCTUATION_CASES, ...RUSSIAN_GERUND_SINGLE_CASES];
+    const cases = [...RUSSIAN_PUNCTUATION_CASES, ...RUSSIAN_GERUND_SINGLE_CASES, ...RUSSIAN_PLACE_COMPLEMENTS];
     for (let start = 0; start < cases.length; start += 16) {
       const batch = cases.slice(start, start + 16);
       await setText(page, batch.flatMap(item => [item.text, item.gold]).map(text => `<p>${escape(text)}</p>`).join(''));
@@ -97,7 +97,7 @@ try {
         });
       }
     }
-    const selected = cases.filter((item, index) => index % 12 === 0 || index < 12);
+    const selected = cases.filter((item, index) => index % 12 === 0 || index < 12 || RUSSIAN_PLACE_COMPLEMENTS.includes(item));
     for (const item of selected) await record(`${profile}/menu-apply-undo/${item.id}`, async () => {
       const split = item.text.indexOf(' ');
       await setText(page, `<p><strong>${escape(item.text.slice(0, split))}</strong>${escape(item.text.slice(split))}</p>`);

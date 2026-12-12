@@ -101,7 +101,7 @@ try {
       await select.locator('.nocturne-select-trigger').click();
       await select.locator('[data-setting-option]').first().focus();
       await page.evaluate(() => window.nocturneApp.closeTopMobileOverlay());
-      await page.waitForTimeout(220);
+      await select.locator('.nocturne-select-menu[hidden]').waitFor({ state: 'attached', timeout: 1500 });
       const state = await select.evaluate(node => ({ open: node.classList.contains('open'), popover: node.querySelector('.nocturne-select-menu').matches(':popover-open'), hidden: node.querySelector('.nocturne-select-menu').hidden, inert: node.querySelector('.nocturne-select-menu').inert, focused: node.querySelector('.nocturne-select-trigger') === document.activeElement }));
       assert.deepEqual(state, { open: false, popover: false, hidden: true, inert: true, focused: true });
     });
@@ -131,12 +131,16 @@ try {
         menu.style.top = `${bounds.y + bounds.height / 2 - (itemRect.y - menuRect.y + itemRect.height / 2)}px`;
       }, bounds);
       const optionBounds = await option.boundingBox(), point = { x: bounds.x + bounds.width / 2, y: optionBounds.y + optionBounds.height / 2 };
-      await page.mouse.move(point.x, point.y); await page.waitForTimeout(180);
+      const settleHighlight = () => option.evaluate(async node => {
+        getComputedStyle(node).backgroundColor;
+        await Promise.allSettled(node.getAnimations().map(animation => animation.finished));
+      });
+      await page.mouse.move(point.x, point.y); await settleHighlight();
       assert.equal(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('[data-typo-suggestion-index]')?.dataset.typoSuggestionIndex, point), '0');
       const hover = await option.evaluate(node => ({ hovered: node.matches(':hover'), background: getComputedStyle(node).backgroundColor }));
       assert.ok(hover.hovered && hover.background !== 'rgba(0, 0, 0, 0)', JSON.stringify(hover));
       await page.mouse.move(0, 0); await page.keyboard.press('Tab'); await option.focus();
-      await page.waitForTimeout(180);
+      await settleHighlight();
       assert.equal(await option.evaluate(node => getComputedStyle(node).backgroundColor), hover.background);
       await page.screenshot({ path: join(directory, `${profile}-suggestion-focus.png`) });
       if (mobile) await page.touchscreen.tap(point.x, point.y); else await page.mouse.click(point.x, point.y);

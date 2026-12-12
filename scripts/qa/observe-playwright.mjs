@@ -74,7 +74,10 @@ async function observeContext(context) {
   if(tracing)await context.tracing.start({screenshots:true,snapshots:true,sources:true});
   let finalizing;
   context.__nocturneQaFinalize=()=>finalizing ||= (async()=>{
-    for(let i=0;i<pages.length;i++)if(!pages[i].isClosed())await pages[i].screenshot({path:join(directory,`${id}-page-${i+1}.png`),animations:'disabled',caret:'hide',timeout:5000}).catch(()=>{});
+    // The frame camera owns screenshots and cannot paint after its CDP session detaches.
+    if (process.env.NOCTURNE_QA_SUITE !== 'motion-corrections') {
+      for(let i=0;i<pages.length;i++)if(!pages[i].isClosed())await pages[i].screenshot({path:join(directory,`${id}-page-${i+1}.png`),animations:'disabled',caret:'hide',timeout:5000}).catch(()=>{});
+    }
     if(tracing)await context.tracing.stop({path:join(directory,`${id}-trace.zip`)}).catch(error=>log({type:'trace-error',message:error.message}));
     await writeFile(join(directory,`${id}-features.json`),JSON.stringify(Object.fromEntries(Object.entries(features).map(([key,values])=>[key,[...values].sort()])),null,2));
     closed=true;

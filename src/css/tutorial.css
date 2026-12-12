@@ -106,9 +106,14 @@ body.luna-dock-surfaces :is(#form-overlay, #settings-overlay, #floating-notes-mo
 body.luna-dock-surfaces :is(#form-overlay, #settings-overlay, #floating-notes-modal, #command-palette-overlay):has(> .luna-docked-window) { justify-content: flex-start; padding-left: var(--luna-window-left); padding-right: 32px; }
 body.luna-dock-surfaces #kb-modal { inset: 24px auto 24px calc((100vw - var(--luna-window-width)) / 2); width: var(--luna-window-width); border: 1px solid var(--popover-border); border-radius: 22px; box-shadow: var(--shadow-lg); }
 body.luna-dock-surfaces #kb-modal.luna-docked-window { left: var(--luna-window-left); }
-body.luna-dock-surfaces #kb-modal .kb-sidebar { width: 168px; padding: 22px 16px; }
+body.luna-dock-surfaces #kb-modal .kb-sidebar { width: 168px; padding: 0; }
+body.luna-dock-surfaces #kb-modal .kb-sidebar-header { padding: 18px 10px 12px; }
+body.luna-dock-surfaces #kb-modal .kb-sidebar :is(.settings-tab, .kb-exit, .kb-sidebar-dump-btn) {
+  height: auto; min-height: 38px; gap: 6px; padding: 6px; font-size: 12.5px; white-space: normal; overflow-wrap: anywhere;
+}
+body.luna-dock-surfaces #kb-modal .kb-nav-row .settings-tab { padding-inline-end: 36px; }
 body.luna-dock-surfaces #kb-modal .kb-title { padding-inline: 8px; }
-body.luna-dock-surfaces #kb-modal .kb-dump-sidebar-section { padding-inline: 0; }
+body.luna-dock-surfaces #kb-modal .kb-dump-sidebar-section { padding-inline: 10px; }
 body.luna-dock-surfaces #kb-modal .kb-sidebar-dump-btn { white-space: normal; line-height: 1.5; padding: 10px; }
 body.luna-dock-surfaces #kb-modal .kb-main { min-width: 0; }
 body.luna-dock-surfaces #kb-modal .kb-content { padding: 24px; }

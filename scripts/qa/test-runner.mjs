@@ -7,7 +7,16 @@ import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
 import { PROJECT_CHECKS, EXTRA_CHECKS, ARTIFACT_CHECKS, AREA_LABELS } from './checks.mjs';
 import { availablePort, runCheck, archiveEvidence, sourceFingerprint } from './runner.mjs';
+import { waitForAsyncCondition } from './wait-for-async-condition.mjs';
 import { reportStatus, scenarioResults, writeReports } from './report.mjs';
+
+test('async conditions wait for a resolved match and reject a persistent mismatch', async () => {
+  let attempts = 0;
+  const page = { evaluate: (predicate, arg) => predicate(arg) };
+  await waitForAsyncCondition(page, async target => ++attempts === target, 3);
+  assert.equal(attempts, 3);
+  await assert.rejects(waitForAsyncCondition(page, async () => false, undefined, { timeout: 0 }), /Condition not met/);
+});
 
 const fixtures = resolve(process.env.NOCTURNE_QA_DIR || 'release/qa/tester-contract');
 await mkdir(fixtures, { recursive: true });
@@ -133,6 +142,11 @@ test('Evidence archive excludes profiles, old evidence and its own output direct
   await new Promise(resolve => setTimeout(resolve, 150));
   const started = Date.now();
   await writeFile(join(root, 'fresh.json'), '{"result":"fixture"}');
+  await mkdir(join(root, 'isolated-build', 'scripts'), { recursive: true });
+  await mkdir(join(root, 'node_modules'), { recursive: true });
+  await writeFile(join(root, 'isolated-build', 'scripts', 'test-app.mjs'), '');
+  await writeFile(join(root, 'isolated-build', 'package.json'), '{}');
+  await writeFile(join(root, 'node_modules', 'dependency.json'), '{}');
   const copied = await archiveEvidence(root, output, started);
   assert.deepEqual(copied, [join(output, 'artifacts/fresh.json')]);
   assert.match(await readFile(copied[0], 'utf8'), /fixture/);

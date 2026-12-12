@@ -113,17 +113,23 @@ try {
   });
   for (const reduced of [false,true]) await check('knowledge tabs animate and cancel to the latest view (' + (reduced ? 'reduced' : 'normal') + ')', async page => {
     await page.evaluate(() => window.nocturneApp.openKb('characters'));
-    await page.locator('#kb-modal [data-kb-tab="bookmarks"]').click();
-    assert.equal(await page.locator('.bookmark-manager').evaluate(el => !!el.__nocturneMotions?.get('kb-tab')), !reduced);
-    await page.locator('#kb-modal [data-kb-tab="search"]').click();
-    assert.equal(await page.locator('.knowledge-search').evaluate(el => !!el.__nocturneMotions?.get('kb-tab')), !reduced);
+    for (const [tab, selector] of [['bookmarks', '.bookmark-manager'], ['search', '.knowledge-search']]) {
+      await page.locator('#kb-modal [data-kb-tab="' + tab + '"]').click();
+      const panel = page.locator('#kb-modal .kb-main').filter({ has: page.locator(selector) });
+      await panel.waitFor({ state: 'visible' });
+      const entered = await panel.evaluate(el => el.getAnimations().some(animation => {
+        const frames = animation.effect.getKeyframes();
+        return Number(frames[0].opacity) < 1 && Number(frames.at(-1).opacity) === 1;
+      }));
+      assert.equal(entered, !reduced, tab + ' panel entrance');
+    }
     await page.evaluate(() => {
       for (const tab of ['bookmarks','search','notes','bookmarks','search','bookmarks']) document.querySelector('#kb-modal [data-kb-tab="' + tab + '"]').click();
     });
     await page.waitForTimeout(750);
     assert.equal(await page.locator('#kb-modal .bookmark-manager').count(),1); assert.equal(await page.locator('#kb-modal .knowledge-search').count(),0);
     assert.equal(await page.locator('#kb-modal').evaluate(el => el.getAnimations({subtree:true}).filter(a => a.playState === 'running').length),0);
-    await page.locator('#kb-modal .kb-close-btn').click(); await page.waitForTimeout(400);
+    await page.locator('#kb-modal .kb-exit').click(); await page.waitForTimeout(400);
     assert.equal(await page.locator('#kb-modal').evaluate(el => el.classList.contains('active')), false);
   }, { reduced });
   for (const mobile of [false,true]) await check('existing color palette works without a native picker (' + (mobile ? 'touch' : 'desktop') + ')', async page => {

@@ -118,7 +118,7 @@ async function discoverFeatures(page, mobile, { stopAt, keyboardPalette = false 
   await next('write'); await next('name-links'); await next('name-card');
   if (mobile) await click('bookmarks-actions');
   await click('open-bookmarks'); await next('bookmarks');
-  if (mobile) await click('more-notes');
+  await click('more-notes');
   await step(page, 'open-notes');
   const notesCue = await page.evaluate(() => {
     const target = document.querySelector('[data-luna-target]').getBoundingClientRect();
@@ -139,8 +139,8 @@ async function discoverFeatures(page, mobile, { stopAt, keyboardPalette = false 
   if (mobile) assert.ok(Math.abs(floatingLayout.center - floatingLayout.width / 2) < 2);
   else assert.ok(floatingLayout.center > floatingLayout.width / 2);
   await shot('floating'); await next('floating');
-  await click('open-kb');
-  if (!mobile) { await (await step(page, 'kb-menu')).focus(); await page.keyboard.press('Enter'); }
+  if (mobile) await click('open-kb');
+  else { await (await step(page, 'open-kb')).focus(); await page.keyboard.press('Enter'); }
   await next('kb'); await next('character-aliases'); await click('open-world-search'); await step(page, 'world-search');
   await page.locator('[data-knowledge-query]:visible').fill('A real story');
   await shot('world-search'); await next('world-search');
@@ -156,9 +156,9 @@ async function discoverFeatures(page, mobile, { stopAt, keyboardPalette = false 
   assert.equal(await page.locator('.page-content-prosemirror').first().getAttribute('contenteditable'), 'false');
   await next('editor-mode'); await click('open-finalization'); await click('choose-finalization');
   await step(page, 'finalization'); await shot('review'); await next('finalization');
-  if (mobile) await click('focus-actions');
-  const zenButton = mobile || await page.locator('[data-action="toggle-zen"]:visible').count();
+  const zenButton = mobile || await page.evaluate(() => window.nocturneApp.state.settings.showZenButton);
   if (zenButton) {
+    await click('focus-actions');
     await click('enter-focus'); await step(page, 'focus');
     assert.equal(await page.evaluate(() => window.nocturneApp.state.zenActive), true);
   } else {
@@ -167,7 +167,7 @@ async function discoverFeatures(page, mobile, { stopAt, keyboardPalette = false 
   await shot('focus');
   if (stopAt === 'focus') return;
   await next(zenButton ? 'focus' : 'focus-options');
-  if (!mobile) { await click('open-split'); await step(page, 'split'); await shot('split'); await next('split'); }
+  if (!mobile) { await click('split-actions'); await click('open-split'); await step(page, 'split'); await shot('split'); await next('split'); }
   if (mobile) await click('more-search'); else await click('open-search-menu');
   await click('open-search'); await click('choose-project-search'); await step(page, 'project-search');
   await page.locator('#global-search-query').fill('A real story');
@@ -347,6 +347,22 @@ try {
         return c.bottom <= content.top - 16 || c.top >= content.bottom + 16 || c.right <= content.left - 16 || c.left >= content.right + 16;
       }, mobile ? '#mobile-tab-surface.active .mobile-kb-list > .empty-card' : '#kb-modal.active .kb-section.active .character-grid > .empty-card');
       assert.ok(stillClear, 'The following action keeps the character card clear');
+      if (!mobile) {
+        const clipped = await page.locator('#kb-modal .kb-sidebar :is(.settings-tab, .kb-exit, .kb-sidebar-dump-btn)').evaluateAll(buttons =>
+          buttons.filter(button => button.clientHeight && (button.scrollWidth > button.clientWidth + 1 || button.scrollHeight > button.clientHeight + 1)).map(button => button.textContent.trim()));
+        assert.deepEqual(clipped, [], 'Tutorial library buttons must contain their labels');
+        const overlaps = await page.locator('#kb-modal .kb-nav-row .settings-tab').evaluateAll(buttons => buttons.flatMap(button => {
+          const badge = button.querySelector('.kb-total, kbd');
+          if (!badge || !button.clientWidth) return [];
+          const text = [...button.childNodes].find(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
+          if (!text) return [];
+          const range = document.createRange();
+          range.selectNodeContents(text);
+          return range.getBoundingClientRect().right > badge.getBoundingClientRect().left ? [text.textContent.trim()] : [];
+        }));
+        assert.deepEqual(overlaps, [], 'Chapter counts and shortcut labels must not cover navigation text');
+        await page.screenshot({ path: `${output}/knowledge-search-${viewport.width}.png` });
+      }
       await page.keyboard.press('Escape'); await page.locator('#luna-tutorial').waitFor({ state: 'detached' });
       assert.equal(await page.evaluate(() => window.nocturneApp.state.lore.characters.length), 0);
     }, { viewport });
@@ -691,7 +707,7 @@ try {
     await practice.locator('[data-luna-choice="next"]').click();
     await (await step(practice, 'open-floating')).click(); await step(practice, 'floating');
     await practice.locator('[data-luna-choice="next"]').click();
-    await (await step(practice, 'open-kb')).click(); await step(practice, 'kb-menu');
+    await (await step(practice, 'open-kb')).click(); await step(practice, 'kb');
     await page.setViewportSize({ width: 390, height: 844 }); await step(practice, 'world-search');
     await practice.evaluate(async () => await window.nocturneApp.interfaceLanguage.change('en'));
     await practice.waitForFunction(() => document.querySelector('#luna-tutorial-text')?.textContent.startsWith('Find characters'));

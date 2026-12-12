@@ -1,4 +1,7 @@
 export const tutorialDiscoveryMessages = {
+  'Нажми на три точки вверху справа, чтобы найти заметки.': ['Натисни три крапки вгорі праворуч, щоб знайти нотатки.', 'Click the three dots at the top right to find your notes.'],
+  'Открой меню с тремя точками, чтобы найти режим Дзен.': ['Відкрий меню з трьома крапками, щоб знайти режим Дзен.', 'Open the three-dot menu to find Zen mode.'],
+  'Нажми на три точки вверху справа, чтобы разделить окно.': ['Натисни три крапки вгорі праворуч, щоб розділити вікно.', 'Click the three dots at the top right to split the window.'],
   'Досье можно открыть в базе знаний. Другие имена и прозвища персонажа тоже подсвечиваются в рукописи.': ['Досьє можна відкрити в базі знань. Інші імена та прізвиська персонажа теж підсвічуються в рукописі.', 'Open a character’s profile in the knowledge base. Their other names and nicknames are highlighted in your manuscript too.'],
   'Обучение с Луной': ['Навчання з Луною', 'A tour with Luna'],
   'Учебная история': ['Навчальна історія', 'Practice story'],

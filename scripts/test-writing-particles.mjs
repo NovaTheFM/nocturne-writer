@@ -140,6 +140,8 @@ try {
   assert.ok(normal.firstParticlesMs !== null && normal.firstInkMs !== null && normal.firstParticlesMs < normal.firstInkMs
     && normal.firstInkMs >= 166 && normal.firstInkMs < 320, JSON.stringify(normal));
   assert.equal(await manuscript.locator('p').last().textContent(), 'Nocturne');
+  // Each glyph starts its own 320 ms animation, including the last input event.
+  await page.locator('.writing-particle-letter').first().waitFor({ state: 'detached', timeout: 650 });
   assert.equal(await page.locator('.writing-particle-letter').count(), 0);
   results.push({ name: 'Particles draw first and give way to visible ink during fast typing', status: 'PASS', firstTypedFrame, normal });
 

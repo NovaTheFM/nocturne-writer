@@ -7,6 +7,8 @@ const scenarioReports = {
 const check = (id, args, areas, options = {}) => ({ id, args, areas, platforms: shared, executable: process.execPath, timeout: 120_000, modes: ['full'], ports: [], scenarioReport:scenarioReports[id], ...options });
 
 export const PROJECT_CHECKS = [
+  check('document-actions-electron', ['scripts/test-document-actions.mjs', '--electron'], ['writing', 'database', 'navigation', 'native-desktop'], { platforms: ['desktop'], systems: ['win32'], ownScenarioReport: 'results.json' }),
+  check('document-actions', ['--import', './scripts/qa/observe-playwright.mjs', 'scripts/test-document-actions.mjs'], ['writing', 'database', 'navigation', 'touch', 'visual', 'export', 'backups'], { modes: ['smoke','full'], ownScenarioReport: 'results.json', timeout: 360_000 }),
   check('sidebar-timeline', ['--import', './scripts/qa/observe-playwright.mjs', 'scripts/test-sidebar-timeline.mjs'], ['writing', 'lore', 'settings', 'navigation', 'keyboard', 'responsive', 'touch', 'visual'], { ownScenarioReport: 'results.json', modes: ['smoke', 'full'] }),
   check('writing-engine-model', ['--test', 'scripts/test-writing-engine-model.mjs'], ['writing', 'keyboard']),
   check('writing-engine-browser', ['scripts/test-writing-engine-ui.mjs'], ['settings', 'writing', 'database', 'visual'], { ports: [5363], ownScenarioReport: 'results.json' }),

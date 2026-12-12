@@ -12,8 +12,11 @@ export class TrashController {
     for (const world of await this.app.db.getAll('lore')) if (!world.locked) this.worlds.set(world.id, structuredClone(world));
     this.settings = structuredClone(this.app.state.settings);
   }
+  createEntry(type, title, payload, category = 'other') {
+    return { id: uid('trash'), type, title: String(title || t('Удалённый объект')), deletedAt: Date.now(), category, ...structuredClone(payload) };
+  }
   async capture(type, title, payload, category = 'other') {
-    const item = { id: uid('trash'), type, title: String(title || t('Удалённый объект')), deletedAt: Date.now(), category, ...structuredClone(payload) };
+    const item = this.createEntry(type, title, payload, category);
     await this.app.db.put('trash', item); return item;
   }
   async store(store, record, category = 'other') {

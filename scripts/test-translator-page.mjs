@@ -1,3 +1,4 @@
+import { waitForAsyncCondition } from './qa/wait-for-async-condition.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
@@ -265,7 +266,7 @@ async function desktop(page) {
   const exported = page.locator('#form-overlay.active .translator-export-modal');
   await exported.waitFor();
   assert.deepEqual(await exported.locator('.dump-summary-grid span').allTextContents(), ['1 слово', '3 перевода']);
-  await page.waitForFunction(async () => (await window.nocturneApp.db.get('lore', 'world')).notes.some(note => note.title === 'Сохранённые переводы'));
+  await waitForAsyncCondition(page, async () => (await window.nocturneApp.db.get('lore', 'world')).notes.some(note => note.title === 'Сохранённые переводы'));
   const savedNote = await page.evaluate(async () => (await window.nocturneApp.db.get('lore', 'world')).notes.find(note => note.title === 'Сохранённые переводы'));
   assert.match(savedNote.body, /луна — moon[\s\S]*луна — satellite[\s\S]*луна — Mond/);
   await exported.getByRole('button', { name: 'Готово' }).click();

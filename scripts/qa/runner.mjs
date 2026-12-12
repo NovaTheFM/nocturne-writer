@@ -75,7 +75,12 @@ export async function archiveEvidence(qaRoot, target, since) {
       if (/^(app-tester|mobile-preview|native-backups|.*profile.*|\.active)/.test(entry.name)) continue;
       const name = join(relative, entry.name), source = join(directory, entry.name);
       if (source === dirname(target)) continue;
-      if (entry.isDirectory()) await visit(source, name);
+      if (entry.isDirectory()) {
+        if (entry.name === 'node_modules') continue;
+        // An isolated build may contain its own tester and unrelated assets stamped during this run.
+        if (!relative && await stat(join(source, 'scripts', 'test-app.mjs')).then(file => file.isFile(), () => false)) continue;
+        await visit(source, name);
+      }
       else if (entry.isFile() && /\.(json|png|zip|log)$/.test(entry.name)) {
         const metadata = await stat(source);
         if (metadata.mtimeMs < since - 100 || metadata.size > 20_000_000) continue;

@@ -1,3 +1,4 @@
+import { waitForAsyncCondition } from '../wait-for-async-condition.mjs';
 import { chromium } from 'playwright';
 import JSZip from 'jszip';
 import { spawn } from 'node:child_process';
@@ -99,7 +100,7 @@ try {
   await page.evaluate(() => window.nocturneApp.editLore('notes', 'audit-note'));
   await page.locator('#form-overlay textarea[name="body"]').fill('НОВЫЙ текст из формы.');
   await page.locator('#form-overlay form button[type="submit"]').click();
-  await page.waitForFunction(async () => (await window.nocturneApp.db.get('lore', 'world')).notes.find(n => n.id === 'audit-note').body === 'НОВЫЙ текст из формы.');
+  await waitForAsyncCondition(page, async () => (await window.nocturneApp.db.get('lore', 'world')).notes.find(n => n.id === 'audit-note').body === 'НОВЫЙ текст из формы.');
   await page.waitForTimeout(1000);
   record('note-form-storage', await page.evaluate(async () => (await window.nocturneApp.db.get('lore', 'world')).notes.find(n => n.id === 'audit-note')));
   await page.reload(); await page.waitForFunction(() => window.nocturneApp.startupInteractionReady);

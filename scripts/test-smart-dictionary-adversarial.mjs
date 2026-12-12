@@ -75,7 +75,10 @@ try {
           request.transport = 'live HTTP'; request.status = response.status;
           return response;
         }
-        if (window.auditFault) return { ok: false, status: window.auditFault, headers: new Headers({ 'Retry-After': '2' }) };
+        if (window.auditFault) {
+          request.status = window.auditFault;
+          return { ok: false, status: window.auditFault, headers: new Headers({ 'Retry-After': '2' }) };
+        }
         if (window.auditDynamic) return { ok: true, json: async () => ({ matches: [...text.matchAll(/adress/giu)].map(match => ({ offset: match.index, length: match[0].length, replacements: [{ value: match[0] === match[0].toUpperCase() ? 'ADDRESS' : 'address' }], rule: { issueType: 'misspelling', category: { id: 'TYPOS', name: 'Spelling' } } })) }) };
         const lang = language === 'auto' ? 'auto' : language.startsWith('ru') ? 'ru' : language.startsWith('uk') ? 'uk' : 'en';
         const fixture = fixtures.find(item => item.lang === lang && item.text === text) || fixtures.find(item => item.lang === 'auto' && item.text === text && item.response.language?.code?.startsWith(lang));
@@ -137,9 +140,13 @@ try {
       return { ...evidence, passed: evidence.requests.length <= 1, error: evidence.requests.length > 1 ? `Retry-After=2 was ignored: ${evidence.requests.length} immediate requests` : undefined };
     });
     await record(`${profile}/network/provider failure has visible user feedback`, 'editor-reliability', async () => {
-      await page.evaluate(() => { window.auditDynamic = true; window.auditFault = 503; });
+      // A 503 cannot reach the client during the preceding Retry-After interval.
+      await page.waitForFunction(() => window.auditRequests.every(request => request.status !== 429 || performance.now() - request.time > 2050));
+      await page.evaluate(() => { window.auditDynamic = true; window.auditFault = 503; window.auditRequests = []; });
       await setText(page, 'Failure feedback scenario. The adress is wrong.', { lang: 'en' }); await settle(page);
-      const messages = await page.locator('[role="status"], [role="alert"], .toast, .smart-dictionary-notice.active').allTextContents();
+      assert.ok(await page.evaluate(() => window.auditRequests.some(request => request.status === 503)));
+      const messages = await page.locator('#toast.active:visible, [role="alert"]:visible, .smart-dictionary-notice.active:visible').allTextContents();
+      assert.ok(messages.some(text => text.includes('503')), 'Show the current failure instead of a stale rate limit');
       assert.ok(messages.some(text => /недоступ|не удалось|сбой|повторить.*проверк|проверк.*не выполн|offline|unavailable/iu.test(text)), 'Console-only logging does not tell the writer that checking failed'); return { messages };
     });
     await record(`${profile}/race/50 edits reject obsolete responses and old replacement handles`, 'editor-safety', async () => {

@@ -1,3 +1,4 @@
+import { waitForAsyncCondition } from './qa/wait-for-async-condition.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -81,6 +82,17 @@ async function sidebar(page, name) {
 async function timeline(page, root, name) {
   const list = page.locator(root + ' [data-dnd-zone="timeline"]');
   await list.locator('.timeline-item').first().waitFor();
+  if (root === '#kb-sec-timeline') {
+    const sidebar = await page.locator('#kb-modal .kb-sidebar').evaluate(panel => {
+      const bounds = panel.getBoundingClientRect();
+      const overflow = [...panel.querySelectorAll('*')].filter(node => {
+        const rect = node.getBoundingClientRect();
+        return rect.width && (rect.right > bounds.right + 1 || rect.left < bounds.left - 1);
+      }).map(node => ({ item: node.className, visible: node.checkVisibility({ opacityProperty: true, visibilityProperty: true }) }));
+      return { width: panel.clientWidth, scrollWidth: panel.scrollWidth, overflow };
+    });
+    check(name + ' knowledge navigation stays inside sidebar', !sidebar.overflow.some(node => node.visible), sidebar);
+  }
   const geometry = await list.evaluate(node => {
     const cards = [...node.querySelectorAll(':scope > .timeline-item')];
     const widths = cards.map(card => card.querySelector('.timeline-content').getBoundingClientRect().width);
@@ -117,15 +129,17 @@ async function lifecycle(page) {
   const created = { count: await count.textContent(), visible: await chapter.isVisible(),
     noMatches: await page.locator('.global-doc-search-empty').isVisible(), current: await page.locator('#sidebar [aria-current="true"]').count() };
   check('Creating a chapter updates filtered results and folder count',
-    created.count === '16' && created.visible && !created.noMatches && created.current === 1, created);
+    created.count === '1' && created.visible && !created.noMatches && created.current === 1, created);
   await search.fill('');
+  assert.equal(await count.textContent(), '16', 'clearing the query restores the complete count after creation');
   await search.fill('Белая птица');
   await page.evaluate(id => window.nocturneApp.confirmDeleteDoc(id), id);
   await page.locator('[data-confirm-delete]').click();
   await page.waitForFunction(id => !window.nocturneApp.state.docs.some(doc => doc.id === id), id);
   const deleted = { count: await count.textContent(), noMatches: await page.locator('.global-doc-search-empty').isVisible() };
-  check('Deleting the only match refreshes the empty search state', deleted.count === '15' && deleted.noMatches, deleted);
+  check('Deleting the only match refreshes the empty search state', deleted.count === '0' && deleted.noMatches, deleted);
   await search.fill('');
+  assert.equal(await count.textContent(), '15', 'clearing the query restores the complete count after deletion');
   await page.evaluate(() => window.nocturneApp.openKb('timeline'));
   const grid = page.locator('#kb-sec-timeline .timeline-container');
   const last = grid.locator(':scope > .timeline-item').last();
@@ -136,7 +150,7 @@ async function lifecycle(page) {
   await last.hover();
   await last.locator('[data-action="delete-lore"]').click();
   await page.locator('[data-confirm-delete-lore]').click();
-  await page.waitForFunction(async () => (await window.nocturneApp.db.get('lore', 'world')).timeline.length === 11);
+  await waitForAsyncCondition(page, async () => (await window.nocturneApp.db.get('lore', 'world')).timeline.length === 11);
   await page.locator('#kb-modal [data-kb-tab="timeline"] .kb-total').filter({ hasText: /^11$/ }).waitFor({ state: 'attached' });
   const after = { count: await page.locator('#kb-modal [data-kb-tab="timeline"] .kb-total').textContent(),
     ends: await grid.locator(':scope > .timeline-item.last').count(), danglingLine: await last.locator('.timeline-line').isVisible() };
@@ -150,7 +164,7 @@ async function lifecycle(page) {
   await sub.locator('.timeline-item').hover();
   await sub.locator('[data-action="delete-lore"]').click();
   await page.locator('[data-confirm-delete-lore]').click();
-  await page.waitForFunction(async () => (await window.nocturneApp.db.get('lore', 'world')).timeline[0].subEvents.length === 0);
+  await waitForAsyncCondition(page, async () => (await window.nocturneApp.db.get('lore', 'world')).timeline[0].subEvents.length === 0);
   const removed = { count: await first.locator('.subtimeline-count').count(), placeholder: await sub.locator('.empty-card').isVisible() };
   check('Removing the only subevent updates the parent and placeholder', removed.count === 0 && removed.placeholder, removed);
   await photo(page, 'subtimeline-empty');

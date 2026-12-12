@@ -1527,7 +1527,7 @@ body.resizing-workspace .note-card {
   line-height: var(--line-height-editor);
   letter-spacing: var(--letter-spacing-editor);
   color: var(--text-paper);
-  white-space: normal;
+  white-space: pre-wrap;
 }
 .pm-editor-host .ProseMirror p,
 .pm-editor-host .ProseMirror blockquote {

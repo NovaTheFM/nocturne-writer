@@ -140,14 +140,14 @@ export class Database {
     return result;
   }
 
-  async putDocuments(documents) {
+  async putDocuments(documents, { retryIndividually = true } = {}) {
     if (!documents.length) return;
     const guards = documents.filter(doc => this.documentVersions.has(doc.id))
       .map(doc => ({ id: doc.id, value: this.documentVersions.get(doc.id) }));
     try {
       await this.atomicWrite({ docs: documents }, { expect: { docs: guards } });
     } catch (error) {
-      if (error.code !== 'SYNC_RETRY') throw error;
+      if (!retryIndividually || error.code !== 'SYNC_RETRY') throw error;
       for (const doc of documents) await this.put('docs', doc);
     }
   }

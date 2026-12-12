@@ -1,3 +1,4 @@
+import { waitForAsyncCondition } from './qa/wait-for-async-condition.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -102,7 +103,7 @@ try {
     await page.getByRole('button', { name: /Открывать версию/ }).click();
     await page.getByRole('option', { name: 'Сравнение' }).click();
     await page.waitForFunction(() => window.nocturneApp.state.settings.historyOpenMode === 'compare');
-    await page.waitForFunction(async () => (await window.nocturneApp.db.get('settings', 'app')).value.historyOpenMode === 'compare');
+    await waitForAsyncCondition(page, async () => (await window.nocturneApp.db.get('settings', 'app')).value.historyOpenMode === 'compare');
     await page.reload(); await page.waitForFunction(() => window.nocturneApp?.backups);
     assert.equal(await page.evaluate(() => window.nocturneApp.state.settings.historyOpenMode), 'compare');
   }, true);
@@ -185,7 +186,7 @@ try {
     });
     await page.locator('button[type="submit"]').click(); await page.waitForSelector('#history-name-error:not(:empty)');
     await page.getByRole('textbox', { name: 'Название версии' }).fill('До правки финала'); await page.keyboard.press('Enter');
-    await page.waitForFunction(async () => (await window.nocturneApp.db.getAll('snapshots')).some(item => item.name === 'До правки финала' && item.reason === 'manual' && item.pinned));
+    await waitForAsyncCondition(page, async () => (await window.nocturneApp.db.getAll('snapshots')).some(item => item.name === 'До правки финала' && item.reason === 'manual' && item.pinned));
     await page.waitForFunction(() => window.manualGitCalls === 1);
   }, true);
 

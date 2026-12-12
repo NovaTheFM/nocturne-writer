@@ -4,6 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { chromium } from 'playwright';
 import { availablePort, killOwnedProcess } from './qa/runner.mjs';
+import { chooseDefaultInterfaceLanguage } from './qa/first-run-language.mjs';
 
 const directory = resolve(process.env.NOCTURNE_QA_DIR || 'release/qa/language-performance');
 await mkdir(directory, { recursive: true });
@@ -15,7 +16,9 @@ try {
   browser = await chromium.launch({ headless: true });
   for (const profile of ['desktop', 'android'].filter(value => !process.env.NOCTURNE_QA_PLATFORM || process.env.NOCTURNE_QA_PLATFORM === 'all' || process.env.NOCTURNE_QA_PLATFORM === value)) {
     const mobile = profile === 'android', context = await browser.newContext({ viewport: mobile ? { width: 390, height: 844 } : { width: 1440, height: 900 }, isMobile: mobile, hasTouch: mobile }), page = await context.newPage();
-    await page.goto(url); await page.waitForSelector('.app-shell.ready');
+    await page.goto(url);
+    await chooseDefaultInterfaceLanguage(page);
+    await page.waitForFunction(() => window.nocturneApp.startupInteractionReady);
     const evidence = await page.evaluate(async () => {
       const { getSmartSpellerMatches } = await import('/src/core/smart-speller.js'), words = text => text.match(/\p{L}+/gu) || [];
       const dictionary = window.nocturneApp.getEffectiveTypoLookup();

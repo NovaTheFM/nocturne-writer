@@ -8,7 +8,8 @@ const port = 5339;
 const output = process.env.NOCTURNE_QA_DIR || 'release/qa/motion-corrections';
 const phase = process.env.NOCTURNE_VISUAL_PHASE || 'after';
 await mkdir(output, { recursive: true });
-const server = spawn(process.execPath, ['server.mjs'], { env: { ...process.env, PORT: String(port) }, windowsHide: true, stdio: 'ignore' });
+// Manual frame control can stall the onboarding overlay before the first recorded frame.
+const server = spawn(process.execPath, ['server.mjs', '--skip-preloader', '--auto-language-english', '--skip-tutorial'], { env: { ...process.env, PORT: String(port) }, windowsHide: true, stdio: 'ignore' });
 const browser = await chromium.launch({ args: FRAME_CAMERA_ARGS });
 const results = [], evidence = [];
 const configurations = [
@@ -43,6 +44,7 @@ async function record(page, camera, config, name, options) {
 try {
   for (let attempt = 0; attempt < 80; attempt++) { try { if ((await fetch(`http://localhost:${port}`)).ok) break; } catch {} await new Promise(resolve => setTimeout(resolve, 100)); }
   for (const config of configurations) {
+    console.log('Starting frame capture', config.id);
     if (process.env.NOCTURNE_MOTION_RECORD === 'off') config.video = false;
     const context = await browser.newContext({ viewport: { width: config.width, height: config.height }, isMobile: !!config.mobile, hasTouch: !!config.mobile });
     const page = await context.newPage(); const camera = new FrameCamera(page, output); const errors = [];
@@ -51,7 +53,13 @@ try {
       await camera.start(); await page.goto(`http://localhost:${port}`);
       await page.waitForFunction(() => window.nocturneApp?.backups && document.querySelector('.app-shell.ready') && getComputedStyle(document.getElementById('preloader')).visibility === 'hidden', null, { polling: 50 });
       await page.evaluate(async config => {
-        const a = window.nocturneApp; a.state.settings.theme = config.theme; a.applySettings();
+        const a = window.nocturneApp;
+        a.state.settings.theme = config.theme;
+        a.state.settings.nightSkyEnabled = false;
+        a.applySettings();
+        // A live OffscreenCanvas worker cannot follow a paused compositor clock.
+        a.nightSky?.destroy();
+        a.nightSky = null;
         a.state.settings.customInputRules = [{ trigger: '->', action: 'center', enabled: true }, { trigger: '...', action: 'separator', enabled: false }, { trigger: '--', action: 'custom-text', customText: '—', enabled: true }];
         a.state.settings.macros = [{ keys: 'Ctrl+Shift+1', value: '✦ ✦ ✦' }, { keys: 'Ctrl+Shift+2', value: '—' }, { keys: 'Ctrl+Shift+3', value: '« »' }];
         a.state.typoRules = [{ id: 'motion-rule-one', source: 'user', wrong: 'ашибка', correct: 'ошибка', label: 'Моё правило' }, { id: 'motion-rule-two', source: 'user', wrong: 'слофо', correct: 'слово', label: 'Моё правило' }];
@@ -102,23 +110,28 @@ try {
       }
       await reset(page, camera);
       await page.evaluate(() => { const a = window.nocturneApp, editor = a.nocturneEditor.get('primary'); editor.commands.setTextSelection({ from: 18, to: 22 }); editor.view.focus(); a.renderNocturneSelectionLayer(); }); await camera.settle();
-      const selection = await record(page, camera, config, 'selection-drag', { frames: 180, events: [{ frame: 18, action: () => page.evaluate(() => { const a = window.nocturneApp; document.body.classList.add('is-selecting-text'); a.nocturneEditor.get('primary').commands.setTextSelection({ from: 18, to: 30 }); a.renderNocturneSelectionLayer(); }) }, { frame: 55, action: () => page.evaluate(() => { const a = window.nocturneApp; a.nocturneEditor.get('primary').commands.setTextSelection({ from: 18, to: 42 }); a.renderNocturneSelectionLayer(); }) }, { frame: 92, action: () => page.evaluate(() => { const a = window.nocturneApp; a.nocturneEditor.get('primary').commands.setTextSelection({ from: 18, to: 24 }); a.renderNocturneSelectionLayer(); }) }, { frame: 130, action: () => page.evaluate(() => { const a = window.nocturneApp; document.body.classList.remove('is-selecting-text'); a.nocturneEditor.get('primary').commands.setTextSelection(18); a.renderNocturneSelectionLayer(); }) }], inspect: () => { const layer = document.getElementById('nocturne-selection-layer'), rect = layer.querySelector('.nocturne-selection-rect'), editor = window.nocturneApp.nocturneEditor.get('primary'); return { width: rect?.getBoundingClientRect().width || 0, target: parseFloat(rect?.style.width || '0'), from: editor.state.selection.from, to: editor.state.selection.to, native: getSelection().toString(), text: editor.state.doc.textBetween(editor.state.selection.from, editor.state.selection.to), active: layer.classList.contains('active') }; } });
-      const moving = selection.filter(sample => sample.frame >= 18 && sample.frame <= 33);
-      check(config, 'selection interpolates while the pointer is down', new Set(moving.map(sample => Math.round(sample.width * 10))).size > 3 && moving.some(sample => Math.abs(sample.width - sample.target) > 1), { intermediateWidths: new Set(moving.map(sample => Math.round(sample.width * 10))).size });
+      const selection = await record(page, camera, config, 'selection-drag', { frames: 180, events: [{ frame: 18, action: () => page.evaluate(() => { const a = window.nocturneApp; document.body.classList.add('is-selecting-text'); a.nocturneEditor.get('primary').commands.setTextSelection({ from: 18, to: 30 }); a.renderNocturneSelectionLayer(); }) }, { frame: 55, action: () => page.evaluate(() => { const a = window.nocturneApp; a.nocturneEditor.get('primary').commands.setTextSelection({ from: 18, to: 42 }); a.renderNocturneSelectionLayer(); }) }, { frame: 92, action: () => page.evaluate(() => { const a = window.nocturneApp; a.nocturneEditor.get('primary').commands.setTextSelection({ from: 18, to: 24 }); a.renderNocturneSelectionLayer(); }) }, { frame: 130, action: () => page.evaluate(() => { const a = window.nocturneApp; document.body.classList.remove('is-selecting-text'); a.nocturneEditor.get('primary').commands.setTextSelection(18); a.renderNocturneSelectionLayer(); }) }], inspect: () => { const layer = document.getElementById('nocturne-selection-layer'), rect = layer.querySelector('.nocturne-selection-rect'), editor = window.nocturneApp.nocturneEditor.get('primary'); return { width: rect?.getBoundingClientRect().width || 0, target: rect?.__selectionRect ? rect.__selectionRect.right - rect.__selectionRect.left : parseFloat(rect?.style.width || '0'), from: editor.state.selection.from, to: editor.state.selection.to, native: getSelection().toString(), text: editor.state.doc.textBetween(editor.state.selection.from, editor.state.selection.to), active: layer.classList.contains('active') }; } });
+      const moving = selection.filter(sample => sample.frame >= 18 && sample.frame < 130);
+      const widths = new Set(moving.map(sample => Math.round(sample.width * 10))).size;
+      check(config, 'selection follows the range without lag in both directions', widths >= 3 && moving.every(sample => sample.target > 0 && Math.abs(sample.width - sample.target) < 1), { widths });
       check(config, 'smoothing preserves the selected text exactly', selection.every(sample => sample.native === sample.text), {});
       check(config, 'selection finishes clearing', !selection.at(-1).active, {});
       if (!config.mobile) {
         const native = await captureNativeSelection(page, camera, `${config.id}-selection-native`, !!config.video);
         if (native.video) evidence.push({ config: config.id, name: 'selection-native', video: native.video, fps: native.fps, frames: native.frames, seconds: native.seconds });
         check(config, 'actual pointer drag keeps exact native selection after release', native.observations.filter(sample => sample.frame >= 160).every(sample => sample.native === sample.text) && native.observations.some(sample => sample.dragging && sample.to > sample.from && sample.native.length > 0), {});
-        check(config, 'actual pointer drag smooths movement between characters', native.observations.some(sample => sample.dragging && sample.width > 0 && sample.target > 0 && Math.abs(sample.width - sample.target) > .5), {});
+        const dragged = native.observations.filter(sample => sample.dragging && sample.to > sample.from && sample.target > 0);
+        check(config, 'actual drag paints updated edges without lag', new Set(dragged.map(sample => sample.width)).size > 5 && dragged.every(sample => Math.abs(sample.width - sample.target) < 1), { samples: dragged.length });
       }
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await page.evaluate(() => { const a = window.nocturneApp; a.nocturneEditor.get('primary').commands.setTextSelection({ from: 18, to: 30 }); a.renderNocturneSelectionLayer(); }); await camera.advance();
-      const reduced = await page.evaluate(() => { const rect = document.querySelector('.nocturne-selection-rect'); return Math.abs(rect.getBoundingClientRect().width - parseFloat(rect.style.width)) < 1; });
+      const reduced = await page.evaluate(() => {
+        const rect = document.querySelector('.nocturne-selection-rect'), target = rect?.__selectionRect;
+        return !!target && Math.abs(rect.getBoundingClientRect().width - (target.right - target.left)) < 1;
+      });
       check(config, 'reduced motion selection is immediate', reduced, {});
       check(config, 'runtime errors', errors.length === 0, errors);
-    } catch (error) { check(config, 'journey', false, error.stack); }
+    } catch (error) { console.error(config.id, error.stack); check(config, 'journey', false, error.stack); }
     finally { await camera.close(); await context.close(); }
   }
 } finally {

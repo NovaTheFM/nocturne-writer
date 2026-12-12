@@ -40,11 +40,17 @@ export class FrameCamera {
       frameTimeTicks: this.base + this.time, interval: milliseconds,
       ...(screenshot ? { screenshot: { format: 'png' } } : {}),
     });
-    let result;
-    if (inputFrame) result = await draw();
-    await expired;
-    if (!inputFrame) result = await draw();
-    return screenshot ? Buffer.from(result.screenshotData, 'base64') : null;
+    let timer;
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Frame stalled at ' + Math.round(this.time) + ' ms')), 10_000);
+    });
+    try {
+      let result;
+      if (inputFrame) result = await Promise.race([draw(), timeout]);
+      await Promise.race([expired, timeout]);
+      if (!inputFrame) result = await Promise.race([draw(), timeout]);
+      return screenshot ? Buffer.from(result.screenshotData, 'base64') : null;
+    } finally { clearTimeout(timer); }
   }
 
   async settle(milliseconds = 600) {

@@ -46,6 +46,15 @@ export const RUSSIAN_PUNCTUATION_CASES = turns.flatMap(([turn, clause], index) =
   return layouts.flatMap(item => prefixes.map((prefix, context) => ({ id: `ru-gerund-${index + 1}-${item.position}-${context}`, position: item.position, text: prefix + item.text, gold: prefix + item.gold })));
 });
 
+export const RUSSIAN_PLACE_COMPLEMENTS = [
+  ['Вернувшись домой он открыл письмо.', 'Вернувшись домой, он открыл письмо.'],
+  ['Она вернувшись домой открыла письмо.', 'Она, вернувшись домой, открыла письмо.'],
+  ['Он вышел из дома взяв ключ.', 'Он вышел из дома, взяв ключ.'],
+  ['Она шагнула внутрь открыв дверь.', 'Она шагнула внутрь, открыв дверь.'],
+  ['Выбежав из дома она открыла зонт.', 'Выбежав из дома, она открыла зонт.'],
+  ['Он улыбнулся тихо закрыв дверь.', 'Он улыбнулся, тихо закрыв дверь.'],
+].map(([text, gold], index) => ({ id: 'ru-place-' + index, text, gold }));
+
 export const RUSSIAN_PUNCTUATION_CONTROLS = [
   'Он работал сидя.', 'Она читала лёжа.', 'Они стояли молча.', 'Он шёл не спеша.',
   'Молча он вышел из дома.', 'Стоя она слушала музыку.', 'Благодаря другу он нашёл работу.',

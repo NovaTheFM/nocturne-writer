@@ -9,6 +9,7 @@ npm.cmd run qa -- --platform=android
 npm.cmd run qa -- --platform=desktop
 node scripts/test-app.mjs --list
 node scripts/test-app.mjs --only=sidebar-timeline,chapter-motion --skip-preloader --skip-tutorial --artifacts=off
+node scripts/test-app.mjs --only=document-actions,document-actions-electron --skip-preloader --skip-tutorial --artifacts=off
 node scripts/test-app.mjs --only=android-polish,workflow-tools
 node scripts/test-app.mjs --seed=12345 --steps=12 --repeat=2
 node scripts/test-app.mjs --trace=all
@@ -17,6 +18,13 @@ node scripts/test-app.mjs --artifacts=required --native-android=required --andro
 
 ## Что проверяется
 
+- В `document-actions` тестер создаёт главы через форму, открывает меню кликом и касанием, дублирует активную и соседнюю главу, проверяет текст, порядок, счётчики, выделение и `aria-current` до перезагрузки и после неё. Ещё он проверяет свёрнутую папку, изменение свойств, закрепление, удаление, корзину, поиск, DOCX, две области и доступность последней копии над панелью связи. При имитации нехватки места сверяются память, интерфейс и IndexedDB. Набор входит в smoke и full. Для русских тестовых данных не включайте автоматический выбор английского.
+- В `document-actions-electron` сценарий дублирования выполняется в окне Electron с отдельным профилем и дополнительной сверкой заголовка окна. В журнал попадают результаты каждого шага. Перед перезагрузкой сохраняется снимок `electron-duplicate-before-reload.png`.
+- В веб-набор входят перенос текущей главы вправо, возврат единственной главы при закрытии второй области, обмен местами и две команды дублирования во время медленной записи. Проверка автосохранения сверяет настоящую запись с карточкой и поиском. После перезапуска проверяется и сохранность повторных пробелов в тексте.
+- Для запросов к IndexedDB используйте `waitForAsyncCondition(page, predicate, arg, { timeout })` из `scripts/qa/wait-for-async-condition.mjs`. В установленной версии Playwright `page.waitForFunction` проверяет истинность возвращённого Promise до получения значения. Для синхронных условий оставляйте `page.waitForFunction`.
+- В `motion-corrections` Chromium работает с ручной подачей кадров. Обучение и фон выключаются в этом сценарии. Анимации фона отдельно проверяют `night-sky` и `night-sky-electron`. При `NOCTURNE_MOTION_RECORD=off` сохраняются измерения и снимки без кодирования видео.
+- В `russian-punctuation` и `russian-punctuation-editor` добавлены отдельные пары примеров для предлогов и обстоятельств места. Исходный контрольный корпус сохранён. Для живых запросов задайте `NOCTURNE_AUDIT_LANGUAGETOOL_URL` с адресом локального сервера LanguageTool 6.6 и путём `/v2/check`. Набор `smart-dictionary-provider-comparison` оценивает ответы самого сервера до обработки редактором.
+- При ускоренном запуске `luna-startup` по-прежнему проверяет обычный старт. Для остальных `luna-*` сохраняется возможность пропустить заставку, но обучение и выбор языка остаются доступны для самого сценария.
 - В `sidebar-timeline` проверяются прокрутка и открытие последней главы над панелью связи, в том числе с размытием и в компактном режиме. Сценарий также проверяет поиск в папках, размеры карточек, вложенные события, две панели, управление с клавиатуры и на сенсорных экранах. Для каждого размера сохраняются снимки и измерения. Набор входит в smoke и full. Для запуска нужен Chrome или канал браузера из `NOCTURNE_BROWSER_CHANNEL`.
 - В `cross-platform-journey` тема профиля сохраняется перед перезагрузкой и сверяется на каждом снимке. Безымянные поля настроек учитываются как ошибки. В `responsive-ui` каждая ширина экрана имеет свой результат с проверкой границ окна экспорта.
 

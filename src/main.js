@@ -1675,7 +1675,10 @@ class NocturneWriter {
 
   openSecondaryPane(descriptor = {}) {
     this.state.workspace.mode = 'split';
-    if (descriptor.type === 'kb-tab' && descriptor.kbTab === 'translator' && this.getPane('primary')?.kbTab === 'translator') {
+    if (descriptor.type === 'document' && this.paneIdForOpenDoc(descriptor.docId) === 'primary') {
+      this.nocturneEditor.syncDocFromEditorByDocId(descriptor.docId);
+      this.applyDocumentPaneDrop(descriptor.docId, 'secondary');
+    } else if (descriptor.type === 'kb-tab' && descriptor.kbTab === 'translator' && this.getPane('primary')?.kbTab === 'translator') {
       this.swapPanes();
     } else {
       this.openInPane('secondary', descriptor.type ? descriptor : { type: null });
@@ -1690,10 +1693,15 @@ class NocturneWriter {
     this.docPaneDropState = null;
     document.body.classList.remove('doc-pane-drop-active');
     document.querySelectorAll('.workspace-pane').forEach((pane) => pane.classList.remove('drop-available', 'drop-hover'));
+    const { primary, secondary } = this.state.workspace.panes;
+    if (!primary.type && secondary.type === 'document') {
+      this.nocturneEditor.syncDocFromEditorByDocId(secondary.docId);
+      this.state.workspace.panes.primary = { ...this.clonePaneDescriptor(secondary), id: 'primary' };
+    }
     this.state.workspace.mode = 'single';
     this.state.workspace.panes.secondary = this.emptyPaneDescriptor('secondary');
     this.state.workspace.focusedPaneId = 'primary';
-        this.persistWorkspaceState();
+    this.persistWorkspaceState();
     this.renderWorkspace();
     this.renderFloatingNotes();
     this.clearSuggestionIfStale();
@@ -1982,6 +1990,12 @@ class NocturneWriter {
     const stage = document.getElementById('workspace-stage');
     if (!stage || !this.state.workspace) return;
     const ws = this.state.workspace;
+    const focused = this.getDocForPane(ws.focusedPaneId);
+    if (focused && focused.id !== this.state.activeDocId) {
+      this.state.activeDocId = focused.id;
+      this.updateActiveDocHighlight();
+      this.renderNotes();
+    }
     stage.dataset.mode = ws.mode;
     stage.style.setProperty('--split-primary', `${ws.splitRatio * 100}%`);
     stage.style.setProperty('--split-secondary', `${(1 - ws.splitRatio) * 100}%`);
@@ -9531,6 +9545,8 @@ class NocturneWriter {
       });
 
       totalVisibleDocs += visibleCount;
+      const counter = folderTitle?.querySelector('.folder-doc-count');
+      if (counter && counter.textContent !== String(visibleCount)) counter.textContent = String(visibleCount);
 
       const hidden = !!q && !visibleCount;
       folderTitle?.classList.toggle('hidden', hidden);
@@ -9552,8 +9568,12 @@ class NocturneWriter {
     }
   }
 
-  renderDocs() {
+  renderDocs({ reveal = null } = {}) {
     if (this.chapterDrag) { this.chapterDrag.refresh = true; return; }
+    if (reveal && this.state.collapsedFolders.includes(reveal.folderId)) {
+      const query = this.isMobileLayout() ? this.state.mobile.docsSearch : this.state.docSearch;
+      if (!query?.trim()) this.toggleFolder(reveal.folderId);
+    }
     this.cleanupSortableDragState();
     const container = document.getElementById('docs-container');
     if (!container) return;
@@ -9610,7 +9630,7 @@ class NocturneWriter {
         </div>
         <div data-folder-id="${escapeHtml(folder.id)}" class="folder-docs ${collapsed ? 'collapsed' : ''}" ${collapsed ? 'inert' : ''}>
         ${docs.map(doc => this.desktopDocCard(doc)).join('')}
-        ${this.folderEmptyState(folder.id, q)}
+        ${this.folderEmptyState(folder.id)}
         </div>
       `;
     }).join(''), { key: 'documents' });
@@ -9636,6 +9656,29 @@ class NocturneWriter {
 
     this.updateTitlebarLayout();
     if (this.isMobileLayout()) this.renderMobileShell();
+    if (reveal) requestAnimationFrame(() => {
+      if (this.state.activeDocId !== reveal.id) return;
+      const scope = this.isMobileLayout() ? '#mobile-tab-surface, #mobile-panel' : '#docs-container';
+      const card = document.querySelector(`:is(${scope}) .doc-item[data-doc-id="${CSS.escape(reveal.id)}"]:not(.hidden)`);
+      card?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: this.shouldReduceSurfaceMotion() ? 'instant' : 'smooth' });
+    });
+  }
+
+  desktopDocSummary(doc) {
+    const isBook = doc.docType === 'book-chapter';
+    const summary = isBook && [t('Пустая глава.'), 'Пустая глава.'].includes(doc.summary) ? '' : doc.summary;
+    return doc.description || summary || (isBook ? '' : t('Без описания'));
+  }
+
+  refreshSavedDocCard(doc) {
+    if (doc.locked || !this.state.docs.includes(doc)) return;
+    const card = document.querySelector(`#docs-container .doc-item[data-doc-id="${CSS.escape(doc.id)}"]`);
+    const description = card?.querySelector('.doc-desc');
+    const summary = this.desktopDocSummary(doc);
+    if (description && description.textContent !== summary) description.textContent = summary;
+    const query = this.state.docSearch.toLowerCase().trim();
+    if (card && query && card.classList.contains('hidden') === this.matchesChapterSearch(doc, query)) this.applyDocSearch();
+    if (this.isMobileLayout() && document.querySelector('.mobile-doc-folders')) this.renderMobileShell();
   }
 
   desktopDocCard(doc) {
@@ -9644,12 +9687,11 @@ class NocturneWriter {
     const icon = doc.locked ? 'bx-lock' : doc.pinned ? 'bx-pin' : isBook ? 'bx-book-open' : 'bx-file';
     const book = escapeHtml([doc.workTitle || t('Книга'), doc.volume].filter(Boolean).join(' · '));
     const status = escapeHtml(this.statusShortName(doc.bookStatus));
-    const summary = isBook && [t('Пустая глава.'), 'Пустая глава.'].includes(doc.summary) ? '' : doc.summary;
     return ui`
       <div class="doc-item ${isBook ? 'book-chapter-card' : ''} ${active ? 'active' : ''} ${doc.pinned ? 'pinned' : ''}${this.state.newlyCreatedId === doc.id ? ' new-doc-entrance' : ''}" data-doc-id="${escapeHtml(doc.id)}"${active ? ' aria-current="true"' : ''}>
         <div class="doc-title"><i class="bx ${icon}" aria-hidden="true"></i><span>${isBook && doc.chapterNumber ? `<span class="chapter-number">${escapeHtml(doc.chapterNumber)}</span>: ` : ''}${escapeHtml(doc.title)}</span></div>
         <button class="doc-menu-btn" data-doc-menu="${escapeHtml(doc.id)}" title="Меню"><i class="bx bx-dots-vertical-rounded"></i></button>
-        <div class="doc-desc">${escapeHtml(doc.description || summary || (isBook ? '' : t('Без описания')))}</div>
+        <div class="doc-desc">${escapeHtml(this.desktopDocSummary(doc))}</div>
         ${isBook ? `<div class="book-chapter-meta">
           <span title="${book}">${book}</span>
           <span class="book-status-inline status-${this.statusSlug(doc.bookStatus)}" title="${status}">
@@ -9659,11 +9701,11 @@ class NocturneWriter {
       </div>`;
   }
 
-  folderEmptyState(folderId, isSearch = false) {
+  folderEmptyState(folderId) {
     return `<div class="doc-folder-empty">
       <i class="bx bx-file-blank"></i>
-      <span>${isSearch ? t('В этой папке нет совпадений.') : t('В этой папке пока нет документов.')}</span>
-      ${isSearch ? '' : ui`<button class="mini-text-btn" data-action="new-doc" data-folder-id="${escapeHtml(folderId)}">Создать документ</button>`}
+      <span>${t('В этой папке пока нет документов.')}</span>
+      ${ui`<button class="mini-text-btn" data-action="new-doc" data-folder-id="${escapeHtml(folderId)}">Создать документ</button>`}
     </div>`;
   }
 
@@ -9705,6 +9747,20 @@ class NocturneWriter {
   normalizeFolderOrders() {
     this.state.folders.sort((a, b) => Number(a.order || 0) - Number(b.order || 0));
     this.state.folders.forEach((folder, order) => { folder.order = order; });
+  }
+
+  async submitLibraryForm(form, save) {
+    const submit = form.querySelector('[type="submit"]');
+    if (submit.disabled) return;
+    submit.disabled = true;
+    try {
+      await save();
+      form.closest('#form-overlay')?.classList.remove('active');
+    } catch {
+      this.toast(t('Ошибка сохранения.'));
+    } finally {
+      submit.disabled = false;
+    }
   }
 
   validateForm(form) {
@@ -10133,32 +10189,25 @@ class NocturneWriter {
       if (!title) {
         return;
       }
-      overlay.classList.remove('active');
-      setTimeout(async () => {
+      await this.submitLibraryForm(event.target, async () => {
+        const now = Date.now();
+        const next = {
+          ...(folder || { id: uid('folder'), order: this.state.folders.length, createdAt: now }),
+          title: title.slice(0, 80),
+          updatedAt: now,
+        };
+        await this.db.put('folders', next);
         if (folder) {
-          folder.title = title.slice(0, 80);
-          folder.updatedAt = Date.now();
-          await this.db.put('folders', folder);
+          Object.assign(folder, next);
           this.renderWorkspaceHeader();
           this.toast(t('Папка переименована.'));
         } else {
-          const now = Date.now();
-          const next = {
-            id: uid('folder'),
-            title: title.slice(0, 80),
-            order: this.state.folders.length,
-            createdAt: now,
-            updatedAt: now,
-          };
           this.state.folders.push(next);
-          this.state.collapsedFolders = this.state.collapsedFolders.filter((id) => id !== next.id);
-          safeSetStorageItem(localStorage, 'nocturne-collapsed-folders', JSON.stringify(this.state.collapsedFolders));
-          await this.db.put('folders', next);
           this.toast(t('Папка создана.'));
         }
         this.normalizeFolderOrders();
         this.renderDocs();
-      }, 100);
+      });
     };
   }
 
@@ -10191,17 +10240,14 @@ class NocturneWriter {
     overlay.querySelector('[data-close-form]').onclick = () => overlay.classList.remove('active');
     overlay.querySelector('[data-confirm-folder-delete]').onclick = async () => {
       overlay.classList.remove('active');
-      const folderEl = document.querySelector(`.section-title[data-folder-id="${folder.id}"]`);
-      const folderDocsEl = document.querySelector(`.section-title[data-folder-id="${folder.id}"] + .folder-docs`);
+      const selector = this.isMobileLayout() ? '.mobile-folder' : '#sidebar .section-title';
+      const folderEl = document.querySelector(`${selector}[data-folder-id="${CSS.escape(folder.id)}"]`);
       this.animateShatter(folderEl, async () => {
-        if (folderEl) {
-          const parentGrid = folderEl.parentElement;
-          this.animateLayoutTransition(parentGrid, () => {
-            folderEl.remove();
-            if (folderDocsEl) folderDocsEl.remove();
-          });
+        try { await this.deleteFolder(folder.id); }
+        catch { this.toast(t('Ошибка сохранения.')); }
+        finally {
+          if (folderEl?.isConnected) { folderEl.style.visibility = ''; folderEl.style.pointerEvents = ''; }
         }
-        await this.deleteFolder(folder.id, true);
       });
     };
   }
@@ -10217,13 +10263,13 @@ class NocturneWriter {
       this.toast(t('В папке есть документы. Сначала перенесите их в другую папку или удалите.'));
       return;
     }
-    this.state.folders = this.state.folders.filter((item) => item.id !== folderId);
-    this.normalizeFolderOrders();
-    this.state.collapsedFolders = this.state.collapsedFolders.filter((id) => id !== folderId);
+    const remaining = this.state.folders.filter(item => item.id !== folderId)
+      .sort((a, b) => a.order - b.order).map((item, order) => ({ ...item, order }));
+    const entry = this.trash.createEntry('record', folder.title, { store: 'folders', record: folder }, 'documents');
+    await this.db.atomicWrite({ folders: remaining, trash: [entry] }, { deletes: { folders: [folderId] } });
+    this.state.folders = remaining;
+    this.state.collapsedFolders = this.state.collapsedFolders.filter(id => id !== folderId);
     safeSetStorageItem(localStorage, 'nocturne-collapsed-folders', JSON.stringify(this.state.collapsedFolders));
-    await this.trash.store('folders', folder, 'documents');
-    await this.db.delete('folders', folderId);
-    await Promise.all(this.state.folders.map((item) => this.db.put('folders', item)));
     if (!localOnly) {
       this.renderDocs();
     }
@@ -10348,10 +10394,7 @@ class NocturneWriter {
       event.preventDefault();
       if (!this.validateForm(event.target)) return;
       const data = Object.fromEntries(new FormData(event.target));
-      overlay.classList.remove('active');
-      setTimeout(async () => {
-        await this.createDoc(targetFolderId, data);
-      }, 100);
+      await this.submitLibraryForm(event.target, () => this.createDoc(targetFolderId, data));
     };
   }
 
@@ -10379,7 +10422,7 @@ class NocturneWriter {
 
     if (!title) return;
     if (!this.state.folders.some((folder) => folder.id === folderId)) folderId = this.defaultFolderId();
-    const order = this.state.docs.filter((doc) => doc.folderId === folderId).length;
+    const order = this.nextDocOrder(folderId);
     
     let doc = {
       id: uid('doc'),
@@ -10404,8 +10447,8 @@ class NocturneWriter {
     }
 
     doc = this.sanitizeDoc(doc);
+    await this.db.put('docs', doc);
     if (!open) {
-      await this.db.put('docs', doc);
       this.state.docs.push(doc); this.docWordBaselines.set(doc.id, countWords(docText(doc.ast))); this.renderDocs(); return doc;
     }
     this.state.docs.push(doc);
@@ -10419,33 +10462,9 @@ class NocturneWriter {
       this.state.mobile.panelMode = null;
     }
     this.persistWorkspaceState();
-    await this.db.put('docs', doc);
     this.state.newlyCreatedId = doc.id;
-
-    const folderDocsEl = document.querySelector(`.section-title[data-folder-id="${CSS.escape(folderId)}"] + .folder-docs`);
-    if (folderDocsEl && !this.isMobileLayout()) {
-      const emptyState = folderDocsEl.querySelector('.doc-folder-empty');
-
-      const docHtml = this.desktopDocCard(doc);
-
-      const tempDiv = document.createElement('div');
-      tempDiv.innerHTML = docHtml.trim();
-      const cardElement = tempDiv.firstChild;
-      if (cardElement) {
-        folderDocsEl.insertBefore(cardElement, emptyState);
-        setTimeout(() => {
-          cardElement.classList.remove('new-doc-entrance');
-          if (this.state.newlyCreatedId === doc.id) {
-            this.state.newlyCreatedId = null;
-          }
-        }, 1000);
-      }
-      
-      this.updateActiveDocHighlight();
-      this.updateFolderCount(folderDocsEl);
-      this.setupDocSortables();
-      if (this.state.docSearch.trim()) this.applyDocSearch();
-
+    this.renderDocs({ reveal: doc });
+    if (!this.isMobileLayout()) {
       this.renderWorkspace();
       this.renderNotes();
       this.renderFloatingNotes();
@@ -10457,6 +10476,10 @@ class NocturneWriter {
     }
   }
 
+  nextDocOrder(folderId) {
+    return this.state.docs.reduce((next, doc) => doc.folderId === folderId ? Math.max(next, Number(doc.order || 0) + 1) : next, 0);
+  }
+
   uniqueCopyTitle(baseTitle) {
     const names = new Set(this.state.docs.map((doc) => doc.title));
     const base = msg`${baseTitle} — копия`;
@@ -10466,16 +10489,22 @@ class NocturneWriter {
     return `${base} ${index}`;
   }
 
-  async duplicateDoc(id) {
+  duplicateDoc(id) {
+    const work = (this.duplicateWork || Promise.resolve()).then(() => this.duplicateDocNow(id));
+    this.duplicateWork = work.catch(() => this.toast(t('Ошибка сохранения.')));
+    return work;
+  }
+
+  async duplicateDocNow(id) {
     const source = this.state.docs.find((doc) => doc.id === id);
     if (!source) return;
+    if (source.locked) { this.toast(t('Документ защищён')); return; }
+    this.nocturneEditor.syncDocFromEditorByDocId(source.id);
     const folderDocs = this.state.docs
       .filter((doc) => doc.folderId === source.folderId)
       .sort((a, b) => a.order - b.order);
     const sourceOrder = Number.isFinite(Number(source.order)) ? Number(source.order) : folderDocs.findIndex((doc) => doc.id === id);
-    folderDocs.forEach((doc) => {
-      if (doc.id !== source.id && Number(doc.order) > sourceOrder) doc.order = Number(doc.order) + 1;
-    });
+    const shifted = folderDocs.filter(doc => doc.id !== source.id && Number(doc.order) > sourceOrder);
     const now = Date.now();
     const copy = {
       ...structuredClone(source),
@@ -10504,13 +10533,19 @@ class NocturneWriter {
       visit(copy.pmJson);
     }
     for (const bookmark of copy.bookmarks) for (const part of bookmark.parts) for (const edge of ['start', 'end']) if (part.anchor[edge]?.blockId) part.anchor[edge].blockId = blockIds.get(part.anchor[edge].blockId) || part.anchor[edge].blockId;
+    const updates = shifted.map(doc => ({ ...doc, order: Number(doc.order) + 1 }));
+    try {
+      await this.db.putDocuments([...updates, copy], { retryIndividually: false });
+    } catch {
+      this.toast(t('Ошибка сохранения.'));
+      return;
+    }
+    shifted.forEach((doc, index) => { doc.order = updates[index].order; });
     this.state.docs.push(copy);
     this.docWordBaselines.set(copy.id, countWords(docText(copy.ast)));
-    await Promise.all([
-      ...folderDocs.filter((doc) => doc.id !== source.id && Number(doc.order) > sourceOrder).map((doc) => this.db.put('docs', doc)),
-      this.db.put('docs', copy),
-    ]);
     this.selectDoc(copy.id);
+    this.state.newlyCreatedId = copy.id;
+    this.renderDocs({ reveal: copy });
     this.toast(t('Документ продублирован.'));
   }
 
@@ -10573,7 +10608,7 @@ class NocturneWriter {
           folderId: importFolderId,
           title,
           description: msg`Импортировано из ${file.name}`,
-          order: this.state.docs.filter((item) => item.folderId === importFolderId).length,
+          order: this.nextDocOrder(importFolderId),
           notes: '',
           globalNotes: '',
           summary: msg`Импортировано из ${file.name}`,
@@ -10581,10 +10616,9 @@ class NocturneWriter {
           updatedAt: Date.now(),
           ast: { type: 'doc', blocks },
         };
+        await this.db.put('docs', doc);
         this.state.docs.push(doc);
         this.docWordBaselines.set(doc.id, countWords(docText(doc.ast)));
-        await this.db.put('docs', doc);
-        this.state.activeDocId = doc.id;
         importedDocs.push({ doc, file });
       } catch (err) {
         console.error('File import error:', err);
@@ -10877,7 +10911,7 @@ class NocturneWriter {
         <p>«${escapeHtml(doc.title)}» будет удален из локальной базы.</p>
         <div class="form-actions">
           <button class="pill-btn" data-close-form>Отмена</button>
-          <button class="pill-btn danger-btn" data-confirm-delete="${doc.id}">Удалить</button>
+          <button class="pill-btn danger-btn" data-confirm-delete="${escapeHtml(doc.id)}">Удалить</button>
         </div>
       </div>
     `);
@@ -10885,22 +10919,14 @@ class NocturneWriter {
     overlay.querySelector('[data-close-form]').onclick = () => overlay.classList.remove('active');
     overlay.querySelector('[data-confirm-delete]').onclick = async () => {
       overlay.classList.remove('active');
-      const docEl = document.querySelector(`.doc-item[data-doc-id="${doc.id}"]`);
+      const selector = this.isMobileLayout() ? '.mobile-folder-docs' : '#docs-container';
+      const docEl = document.querySelector(`${selector} .doc-item[data-doc-id="${CSS.escape(doc.id)}"]`);
       this.animateShatter(docEl, async () => {
-        if (docEl) {
-          const parentGrid = docEl.parentElement;
-          const listScroll = docEl.closest('.docs-list-scroll') || parentGrid;
-          const folderId = doc.folderId;
-          this.animateLayoutTransition(listScroll, () => {
-            docEl.remove();
-            if (parentGrid) this.updateFolderCount(parentGrid);
-            if (parentGrid && parentGrid.children.length === 0) {
-              parentGrid.innerHTML = this.folderEmptyState(folderId);
-            }
-          });
+        try { await this.deleteDoc(doc.id); }
+        catch {
+          if (docEl) { docEl.style.visibility = ''; docEl.style.pointerEvents = ''; }
+          this.toast(t('Ошибка сохранения.'));
         }
-        await this.deleteDoc(doc.id, true);
-        if (this.state.docSearch.trim()) this.applyDocSearch();
       });
     };
   }
@@ -10940,7 +10966,9 @@ class NocturneWriter {
     if (wasActiveDoc) {
       const nextDoc = this.state.docs[0];
       if (nextDoc) {
+        const alreadyOpen = this.paneIdForOpenDoc(nextDoc.id);
         this.selectDoc(nextDoc.id);
+        if (alreadyOpen && openedInPane) this.renderWorkspace();
       } else {
         this.state.activeDocId = null;
         this.renderWorkspace();
@@ -10950,6 +10978,7 @@ class NocturneWriter {
     } else {
       this.updateActiveDocHighlight();
     }
+    if (!localOnly) this.renderDocs();
   }
 
   async deleteFloatingNotesForLink(scope, linkedId) {
@@ -10968,16 +10997,21 @@ class NocturneWriter {
       const doc = structuredClone(item.doc);
       if (this.state.docs.some(existing => existing.id === doc.id)) doc.id = uid('doc');
       doc.folderId = this.state.folders.some(folder => folder.id === doc.folderId) ? doc.folderId : this.defaultFolderId();
+      if (this.state.docs.some(existing => existing.folderId === doc.folderId && existing.order === doc.order)) doc.order = this.nextDocOrder(doc.folderId);
       doc.updatedAt = Date.now();
+      await this.db.atomicWrite({
+        docs: [doc],
+        snapshots: (item.snapshots || []).map(snapshot => ({ ...snapshot, docId: doc.id })),
+        reviewMarks: (item.reviewMarks || []).map(mark => ({ ...mark, docId: doc.id })),
+        floatingNotes: (item.floatingNotes || []).map(note => ({ ...note, linkedId: doc.id })),
+      }, { deletes: { trash: [id] } });
       this.deletedDocIds?.delete(doc.id);
-      await this.db.atomicWrite({ docs: [doc], snapshots: (item.snapshots || []).map(snapshot => ({ ...snapshot, docId: doc.id })), reviewMarks: (item.reviewMarks || []).map(mark => ({ ...mark, docId: doc.id })), floatingNotes: (item.floatingNotes || []).map(note => ({ ...note, linkedId: doc.id })) });
       this.state.docs.push(doc);
       await this.loadReviewMarks(); await this.loadFloatingNotes();
       this.selectDoc(doc.id);
+      this.renderDocs({ reveal: doc });
+      this.toast(t('Документ восстановлен вместе с заметками и историей.'));
     }
-    await this.db.delete('trash', id);
-    this.renderDocs();
-    this.toast(t('Документ восстановлен вместе с заметками и историей.'));
   }
 
   async openTrash() { return this.trash.open(); }
@@ -10986,7 +11020,7 @@ class NocturneWriter {
     const doc = this.state.docs.find((d) => d.id === id);
     if (!doc) return;
     doc.pinned = !doc.pinned;
-    this.saveDocByIdDebounced(id);
+    this.saveDocById(id);
     this.renderDocs();
   }
 
@@ -11084,34 +11118,28 @@ class NocturneWriter {
       e.preventDefault();
       if (!this.validateForm(e.target)) return;
       const data = Object.fromEntries(new FormData(e.target));
-      
-      doc.docType = data.docType || 'document';
-      doc.title = data.title.trim() || doc.title;
-      doc.description = data.description.trim();
-      doc.loreId = data.loreId || doc.loreId || 'world';
-      
-      if (doc.docType === 'book-chapter') {
-        doc.workTitle = data.workTitle?.trim() || '';
-        doc.volume = data.volume?.trim() || '';
-        doc.chapterNumber = data.chapterNumber?.trim() || '';
-        doc.bookStatus = data.bookStatus || 'Не редактировано';
-      } else {
-        delete doc.workTitle;
-        delete doc.volume;
-        delete doc.chapterNumber;
-        delete doc.bookStatus;
-      }
-      
-      const copy = this.sanitizeDoc(doc);
-      Object.assign(doc, copy); // preserve reference in memory
-      
-      overlay.classList.remove('active');
-      setTimeout(async () => {
-        doc.updatedAt = Date.now();
-        await this.db.put('docs', doc);
+      await this.submitLibraryForm(e.target, async () => {
+        await this.docSaves?.get(doc.id);
+        this.nocturneEditor.syncDocFromEditorByDocId(doc.id);
+        const changes = {
+          docType: data.docType || 'document',
+          title: data.title.trim() || doc.title,
+          description: data.description.trim(),
+          loreId: data.loreId || doc.loreId || 'world',
+          updatedAt: Date.now(),
+        };
+        const next = { ...doc, ...changes };
+        const fields = ['workTitle', 'volume', 'chapterNumber', 'bookStatus'];
+        for (const key of fields) {
+          if (next.docType === 'book-chapter') changes[key] = next[key] = data[key]?.trim() || (key === 'bookStatus' ? 'Не редактировано' : '');
+          else delete next[key];
+        }
+        await this.db.put('docs', next);
+        Object.assign(doc, changes);
+        if (doc.docType !== 'book-chapter') for (const key of fields) delete doc[key];
         this.renderDocs();
         this.renderWorkspaceHeader();
-      }, 100);
+      });
     };
   }
 
@@ -11686,6 +11714,8 @@ class NocturneWriter {
     this.state.activeDocId = docId;
     this.persistWorkspaceState();
     this.renderWorkspace();
+    this.updateActiveDocHighlight();
+    this.renderNotes();
     this.renderFloatingNotes();
     return source ? (targetSnapshot.type ? 'swap' : 'move') : 'replace';
   }
@@ -12147,7 +12177,7 @@ class NocturneWriter {
 
     const stateRecord = this.state.pageStates[paneId];
     if (stateRecord && stateRecord.docId === doc.id) {
-      if (stateRecord.caret) {
+      if (stateRecord.caret && this.state.workspace.focusedPaneId === paneId && stateRecord.caret.paneId === paneId) {
         this.restoreCaret(stateRecord.caret);
       }
       if (stateRecord.scrollTop !== undefined) {
@@ -15177,6 +15207,7 @@ class NocturneWriter {
       delete stored.encrypted;
       await this.draftWrites.get(doc.id);
       await this.db.put('docs', stored);
+      this.refreshSavedDocCard(doc);
       const draft = await this.db.get('drafts', doc.id);
       if (!draft || draft.updatedAt <= stored.updatedAt) await this.db.delete('drafts', doc.id);
       safeRemoveStorageItem(localStorage, `${LIVE_PREFIX}${doc.id}`);
@@ -19358,7 +19389,8 @@ class NocturneWriter {
     }
     
     this.renderAll();
-    
+    if (importedDocs.length) this.renderDocs({ reveal: importedDocs.at(-1).doc });
+
     await new Promise(r => setTimeout(r, 1000));
     overlay.classList.remove('active');
     
@@ -22222,7 +22254,7 @@ class NocturneWriter {
     transition.promise = (async () => {
       const appRoot = document.getElementById('app');
       let cover, focused, wasInert;
-      const frame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
       const fade = async (opacity, duration) => {
         const motion = this.runMotion(cover, [{ opacity: Number(getComputedStyle(cover).opacity) }, { opacity }], { channel: 'interface-font', duration, easing: 'cubic-bezier(.45, 0, .55, 1)', fill: 'forwards' });
         await motion.finished;
@@ -22360,7 +22392,10 @@ class NocturneWriter {
     if (key === 'historyTimerKeep') this.history.prune(this.getFocusedDoc()?.id).catch(error => this.toast(error.message));
     if (key === 'historyLimitMB' && this.getFocusedDoc()) this.history.checkSize(this.getFocusedDoc().id).catch(error => this.toast(error.message));
     if (key === 'gitVersioning' || key === 'autosaveMinutes') this.startGitAutosave();
-    this.applySettings();
+    if (key === 'uiFontFamily') {
+      this.applyFontFamilies();
+      this.updateTitlebarLayout();
+    } else this.applySettings();
     if (control && (control.type === 'range' || control.classList.contains('range-control') || control.classList.contains('range-value-input'))) {
       this.persistSettingsDebounced();
     } else {
@@ -22590,6 +22625,15 @@ class NocturneWriter {
     await this.persistSettings();
   }
 
+  applyFontFamilies() {
+    const root = document.documentElement, { fontFamily, uiFontFamily } = this.state.settings;
+    const fontStack = name => `${JSON.stringify(name)}, ${name === 'Courier New' ? 'monospace' : ['Manrope', 'Inter'].includes(name) ? 'sans-serif' : 'serif'}`;
+    root.style.setProperty('--font-editor', fontStack(fontFamily || 'Lora'));
+    root.style.setProperty('--font-ui', fontStack(uiFontFamily || 'Manrope'));
+    if (uiFontFamily) root.style.setProperty('--font-ui-override', fontStack(uiFontFamily));
+    else root.style.removeProperty('--font-ui-override');
+  }
+
   applySettings() {
     const s = this.state.settings;
     if (s.writingAnimation !== 'particles' || this.shouldReduceSurfaceMotion()) clearWritingParticles();
@@ -22606,12 +22650,7 @@ class NocturneWriter {
     root.style.setProperty('--on-accent', onAccent);
     root.style.setProperty('--accent-glow', `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, .25)`);
     root.style.setProperty('--accent-rgb', `${rgb.r}, ${rgb.g}, ${rgb.b}`);
-    const fontStack = name => `${JSON.stringify(name)}, ${name === 'Courier New' ? 'monospace' : ['Manrope', 'Inter'].includes(name) ? 'sans-serif' : 'serif'}`;
-    root.style.setProperty('--font-editor', fontStack(s.fontFamily || 'Lora'));
-    const customUi = !!s.uiFontFamily;
-    root.style.setProperty('--font-ui', fontStack(customUi ? s.uiFontFamily : 'Manrope'));
-    if (customUi) root.style.setProperty('--font-ui-override', fontStack(s.uiFontFamily));
-    else root.style.removeProperty('--font-ui-override');
+    this.applyFontFamilies();
     root.style.setProperty('--font-size-editor', `${s.fontSize}px`);
     root.style.setProperty('--line-height-editor', s.lineHeight);
     root.style.setProperty('--letter-spacing-editor', `${s.letterSpacing}px`);

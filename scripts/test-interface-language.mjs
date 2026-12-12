@@ -10,7 +10,7 @@ import { lunaTutorialSteps, lunaTutorialCopy } from '../src/ui/luna-tutorial-ste
 
 test('every desktop and mobile tutorial scene has Ukrainian and English copy', () => {
   for (const mobile of [false, true]) {
-    const steps = lunaTutorialSteps({ app: { isMobileLayout: () => mobile }, find: () => null, canShowSplit: () => !mobile });
+    const steps = lunaTutorialSteps({ app: { isMobileLayout: () => mobile, state: { settings: { showZenButton: true } } }, find: () => null, canShowSplit: () => !mobile });
     for (const step of Object.keys(steps)) {
       const source = lunaTutorialCopy(step, mobile);
       assert.ok(source, `No tutorial copy for ${step}`);

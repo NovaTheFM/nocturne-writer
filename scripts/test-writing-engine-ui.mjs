@@ -1,3 +1,4 @@
+import { waitForAsyncCondition } from './qa/wait-for-async-condition.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
@@ -23,7 +24,7 @@ async function mode(enabled) {
   const toggle = page.locator('#settings-overlay [data-setting="experimentalRustWritingEngine"]');
   assert.equal(await toggle.getAttribute('aria-checked'), String(!enabled));
   await toggle.click();
-  await page.waitForFunction(async expected => {
+  await waitForAsyncCondition(page, async expected => {
     const { writingEngineStatus } = await import('./src/editor/rust-writing-engine.js');
     return writingEngineStatus().enabled === expected
       && (await window.nocturneApp.db.get('settings', 'app')).value.experimentalRustWritingEngine === expected;
@@ -36,7 +37,7 @@ async function canvasMode(enabled) {
   const toggle = page.locator('#settings-overlay [data-setting="experimentalCanvasManuscript"]');
   assert.equal(await toggle.getAttribute('aria-checked'), String(!enabled));
   await toggle.click();
-  await page.waitForFunction(async expected =>
+  await waitForAsyncCondition(page, async expected =>
     (await window.nocturneApp.db.get('settings', 'app')).value.experimentalCanvasManuscript === expected, enabled);
   await page.locator('[data-action="close-settings"]').click();
 }

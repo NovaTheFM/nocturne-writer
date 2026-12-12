@@ -279,6 +279,7 @@ export function renderKnowledge(app, render) {
 
 export function bindKnowledgeKeys(app) {
   window.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && app.lunaTutorial?.active) return;
     const modal = document.getElementById('kb-modal');
     if (!modal) return;
     if (!['Escape','/','Enter','ArrowUp','ArrowDown'].includes(event.key)) return;

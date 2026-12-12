@@ -31,7 +31,7 @@ export async function captureNativeSelection(page, camera, name, video = true) {
     },
     inspect: () => {
       const editor = window.nocturneApp.nocturneEditor.get('primary'), rect = document.querySelector('.nocturne-selection-rect');
-      return { width: rect?.getBoundingClientRect().width || 0, target: parseFloat(rect?.style.width || '0'), native: getSelection().toString(), text: editor.state.doc.textBetween(editor.state.selection.from, editor.state.selection.to), from: editor.state.selection.from, to: editor.state.selection.to, dragging: document.body.classList.contains('is-selecting-text') };
+      return { width: rect?.getBoundingClientRect().width || 0, target: rect?.__selectionRect ? rect.__selectionRect.right - rect.__selectionRect.left : parseFloat(rect?.style.width || '0'), native: getSelection().toString(), text: editor.state.doc.textBetween(editor.state.selection.from, editor.state.selection.to), from: editor.state.selection.from, to: editor.state.selection.to, dragging: document.body.classList.contains('is-selecting-text') };
     },
   });
 }

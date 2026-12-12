@@ -26,7 +26,8 @@ assert.equal(corpus.parseErrors.length, 0);
 assert.equal(provider.responses.length, corpus.cases.length);
 const results = [], calibration = { positiveExamples: 0, detected: 0, controls: 0, unexpectedOnControl: 0, gaps: [], categories: {}, rules: {} };
 const originalFetch = globalThis.fetch;
-const eligible = match => match.rule?.id !== 'MissingYO' && match.rule?.issueType !== 'style' && !['STYLE', 'REPETITIONS_STYLE', 'REDUNDANCY'].includes(match.rule?.category?.id);
+// The recorded provider marks the stylistic AllCaps rule as CASING.
+const eligible = match => !['MissingYO', 'AllCaps'].includes(match.rule?.id) && match.rule?.issueType !== 'style' && !['STYLE', 'REPETITIONS_STYLE', 'REDUNDANCY'].includes(match.rule?.category?.id);
 let transported = 0, styleExcluded = 0, requests = 0;
 let hybridCorrectionsPreserved = 0, hybridDiagnosticsCovered = 0;
 try {
@@ -60,6 +61,9 @@ try {
     for (const mode of ['api', 'hybrid']) try {
       const result = await getSmartSpellerMatches(item.text.match(/\p{L}+(?:[’'\-]\p{L}+)*/gu) || [], { mode, lang: 'ru', contextText: item.text, localLookup: {}, endpoint: `http://fixture.invalid/russian-rules/${mode}/${index}` });
       const matches = response.data.matches.filter(eligible);
+      if (response.data.matches.some(match => match.rule?.id === 'AllCaps')) {
+        assert.ok(!result.issues.some(issue => issue.ruleId === 'AllCaps'), 'Keep intentional capitalization in both modes');
+      }
       if (mode === 'api') styleExcluded += response.data.matches.length - matches.length;
       for (const match of matches) {
         if (mode === 'hybrid') {

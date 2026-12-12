@@ -176,6 +176,9 @@ function russianGerundCommas(text, tokens, phrases) {
     && (item.tense !== 'imperative' || !token.analyses.some(reading => reading.pos === 'noun'))) && !token.analyses.some(item => item.tag === 'ADV');
   const subject = (token, previous) => !previous?.analyses.some(item => item.tag === 'PREP') && (subjectPronouns.ru[token?.word] || token?.analyses.some(item => item.pos === 'noun' && item.case === 'Nom') && !token.analyses.some(item => item.case === 'V'));
   const modifier = token => token?.analyses.some(item => /^(?:ADV|PART|PTC)$/iu.test(item.tag));
+  // A place complement stays with the preceding verb. In particular, «дома» in «из дома» also has an adverb reading.
+  const movesWithNext = index => modifier(tokens[index]) && !/^(?:дома|домой|обратно|внутрь|наружу|туда|сюда|оттуда|здесь|там)$/u.test(tokens[index].word)
+    && !(index > first && tokens[index - 1].analyses.some(item => item.tag === 'PREP') && gap(tokens[index - 1], tokens[index]));
   const idiomatic = index => [index, index - 1].some(start => start >= 0 && phrases.some(phrase => phrase.every((word, offset) => tokens[start + offset]?.word === word && (!offset || gap(tokens[start + offset - 1], tokens[start + offset])))));
   const mark = (left, right) => { if (left && right && gap(left, right)) positions.add(left.end); };
   let first = 0;
@@ -186,7 +189,7 @@ function russianGerundCommas(text, tokens, phrases) {
       const homonyms = token.analyses.filter(item => item.pos !== 'gerund');
       if (homonyms.some(item => item.pos !== 'noun')) continue;
       let start = index;
-      while (start > first && (tokens[start - 1].word === 'не' || modifier(tokens[start - 1])) && gap(tokens[start - 1], tokens[start])) start--;
+      while (start > first && (tokens[start - 1].word === 'не' || movesWithNext(start - 1)) && gap(tokens[start - 1], tokens[start])) start--;
       const before = tokens.slice(first, start), initial = !before.length, afterSubject = subject(before.at(-1), before.at(-2));
       const priorPredicate = before.some(finite);
       if (!initial && !afterSubject && !priorPredicate) continue;
@@ -215,7 +218,7 @@ function russianGerundCommas(text, tokens, phrases) {
       if (boundary >= index + 1) {
         if (!initial && !coordinated) mark(tokens[start - 1], tokens[start]);
         let closing = boundary;
-        while (closing > index + 1 && modifier(tokens[closing - 1]) && gap(tokens[closing - 1], tokens[closing])) closing--;
+        while (closing > index + 1 && movesWithNext(closing - 1) && gap(tokens[closing - 1], tokens[closing])) closing--;
         const conjunction = tokens[closing - 1];
         if (!['но', 'а', 'зато', 'однако'].includes(conjunction.word)
           || !/,/u.test(text.slice(tokens[closing - 2]?.end ?? 0, conjunction.start))) mark(conjunction, tokens[closing]);

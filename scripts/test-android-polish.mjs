@@ -1,3 +1,4 @@
+import { waitForAsyncCondition } from './qa/wait-for-async-condition.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -206,14 +207,15 @@ try {
       await back(page);
     }
     await page.locator('[data-mobile-settings-tab="visual"]').tap();
-    await page.locator('#mobile-panel .mobile-panel-body').evaluate(e=>{e.scrollTop=e.scrollHeight;});
-    const visualScroll = await page.locator('#mobile-panel .mobile-panel-body').evaluate(e=>e.scrollTop);
+    const content = page.locator('#mobile-panel .mobile-settings-content:not([inert],.surface-exit-ghost)');
+    await content.evaluate(e=>{e.scrollTop=e.scrollHeight;});
+    const visualScroll = await content.evaluate(e=>e.scrollTop);
     assert.ok(visualScroll > 100);
     await back(page);
     await page.locator('[data-mobile-settings-tab="editor"]').tap();
-    assert.equal(await page.locator('#mobile-panel .mobile-panel-body').evaluate(e=>e.scrollTop), 0, 'A new settings section opens at its beginning');
+    assert.equal(await content.evaluate(e=>e.scrollTop), 0, 'A new settings section opens at its beginning');
     await back(page); await page.locator('[data-mobile-settings-tab="visual"]').tap();
-    assert.ok(Math.abs(await page.locator('#mobile-panel .mobile-panel-body').evaluate(e=>e.scrollTop) - visualScroll) < 2, 'Returning to a section restores its own scroll');
+    assert.ok(Math.abs(await content.evaluate(e=>e.scrollTop) - visualScroll) < 2, 'Returning to a section restores its own scroll');
     const toggle = page.locator('#mobile-panel [data-setting="cursorGlow"]');
     const before = await toggle.getAttribute('aria-checked'); await toggle.tap();
     assert.notEqual(await toggle.getAttribute('aria-checked'), before);
@@ -295,7 +297,7 @@ try {
     await page.locator('#mobile-panel [data-action="save-password"]').tap();
     await page.waitForFunction(() => window.nocturneApp.state.sessionPassword === 'isolated-mobile-fixture');
     await page.locator('#mobile-panel [data-setting="e2e"]').tap();
-    await page.waitForFunction(async () => { const a=window.nocturneApp;return a.state.settings.e2e && !!(await a.db.getRaw('docs',a.state.activeDocId)).protectedStore; });
+    await waitForAsyncCondition(page, async () => { const a=window.nocturneApp;return a.state.settings.e2e && !!(await a.db.getRaw('docs',a.state.activeDocId)).protectedStore; });
     await page.reload(); await page.waitForSelector('.app-shell.ready');
     assert.match(await app(page, () => window.nocturneApp.nocturneEditor.get('primary').getText()), /✦ ✦ ✦/);
     assert.equal(await app(page, () => window.nocturneApp.state.docs.some(doc=>doc.locked)), false);
