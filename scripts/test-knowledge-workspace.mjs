@@ -348,7 +348,7 @@ try {
   await step(14, async () => {
     const original = await viewEval(v => ({ id: v.board.id, camera: { ...v.board.camera } }));
     await page.locator('[data-kw-action="exit"]').click(); await page.locator('#kb-modal [data-kw-manager]').waitFor();
-    const manager = page.locator('#kb-modal [data-kw-manager]'); assert.equal(await manager.locator('.kb-close-btn[data-action="close-kb"]').count(), 1);
+    const manager = page.locator('#kb-modal [data-kw-manager]'); assert.equal(await page.locator('#kb-modal .kb-exit[data-action="close-kb"]').count(), 1);
     const card = manager.locator(`[data-kw-board="${original.id}"]`); assert.equal(await card.locator('.char-img .kw-board-map').count(), 1); await card.evaluate(e => { window.workspaceManagerCard = e; });
     await card.locator('[data-kw-manage]').click(); await menu('Дублировать'); await page.waitForFunction(() => document.querySelectorAll('#kb-modal .kw-board-card').length === 2);
     const copy = await page.evaluate(id => window.nocturneApp.knowledgeWorkspace.repository.list().find(b => b.id !== id).id, original.id), copyCard = manager.locator(`[data-kw-board="${copy}"]`);
@@ -359,7 +359,7 @@ try {
     await page.waitForFunction(id => document.querySelector('#kb-modal [data-kw-board]')?.dataset.kwBoard === id, original.id);
     await page.waitForTimeout(370); assert.equal(await page.evaluate(() => window.nocturneApp.knowledgeWorkspace.repository.list()[0].id), original.id);
     await page.screenshot({ path: join(output, 'workspace-manager.png') });
-    await manager.locator('.kb-close-btn').click(); await page.waitForFunction(() => !document.getElementById('kb-modal').classList.contains('active'));
+    await page.locator('#kb-modal .kb-exit').click(); await page.waitForFunction(() => !document.getElementById('kb-modal').classList.contains('active'));
     await page.evaluate(() => window.nocturneApp.openKb('workspaces')); await card.click(); await page.locator('.knowledge-workspace').waitFor(); await settle();
     assert.deepEqual(await viewEval(v => v.board.camera), original.camera); assert.ok((await page.locator('.knowledge-workspace').boundingBox()).width > 1598);
     await page.locator('[data-kw-action="exit"]').click(); await manager.waitFor();

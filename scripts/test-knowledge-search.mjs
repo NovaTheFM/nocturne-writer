@@ -172,7 +172,7 @@ try {
       const card = document.querySelector('#kb-sec-notes .note-card').getBoundingClientRect(), menu = document.getElementById('note-actions-menu').getBoundingClientRect();
       return { shared: ['backgroundColor', 'borderRadius', 'borderColor', 'padding', 'backdropFilter'].every(key => note[key] === common[key]), mask: icon.maskImage, iconBackground: icon.backgroundColor, iconWidth: icon.width, cardRight: card.right, menuLeft: menu.left };
     });
-    assert.equal(appearance.shared, true); assert.match(appearance.mask, /reaper_icon\.svg/); assert.notEqual(appearance.iconBackground, 'rgba(0, 0, 0, 0)'); assert.equal(appearance.iconWidth, '18px');
+    assert.equal(appearance.shared, true); assert.match(appearance.mask, /\/src\/assets\/cleaner\.svg/); assert.notEqual(appearance.iconBackground, 'rgba(0, 0, 0, 0)'); assert.equal(appearance.iconWidth, '18px');
     assert.ok(appearance.menuLeft > appearance.cardRight, JSON.stringify(appearance));
     await page.keyboard.press('Escape');
     await trigger.click(); await page.locator('#note-actions-menu [data-action="toggle-note-completed"]').click();
@@ -314,7 +314,8 @@ try {
   }, { reducedMotion: 'reduce' });
   await check('mobile search and more menu work by touch, preserve keyboard focus and back closes note search first', async page => {
     await openSearch(page);
-    assert.equal(await page.locator('.mobile-lore-tabs [data-mobile-kb-tab]').count(), 6);
+    const tabs = await page.locator('.mobile-lore-tabs [data-mobile-kb-tab]').evaluateAll(items => items.map(item => item.dataset.mobileKbTab));
+    assert.deepEqual(tabs, ['characters','locations','timeline','notes','translator','workspaces','bookmarks','search']);
     await query(page, 'Лунная'); assert.equal(await page.locator('.knowledge-result').count(), 1);
     assert.equal(await page.locator('[data-knowledge-query]').evaluate(el => el === document.activeElement), true);
     await page.screenshot({ path: join(directory, 'mobile-search.png') });
@@ -350,7 +351,11 @@ try {
     await settleSearch(page); await page.waitForTimeout(350);
     await page.screenshot({ path: join(directory, 'mobile-search-320.png') });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false);
-    return { touch: true, fiveTabs: true, noOverflow: true, menuWithinViewport: bounds };
+    return { touch: true, tabs, noOverflow: true, menuWithinViewport: bounds };
   }, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-} finally { await browser?.close(); killOwnedProcess(server); }
+} finally {
+  await browser?.close();
+  killOwnedProcess(server);
+  if (server.exitCode === null && server.signalCode === null) server.kill();
+}
 if (results.some(result => !result.passed)) process.exitCode = 1;

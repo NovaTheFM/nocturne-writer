@@ -1,3 +1,4 @@
+import { bindKnowledgeKeys, bindKnowledgeModal, renderKnowledge } from './features/knowledge-base.js';
 import { t, ui, msg, getLocale, getLocaleName, formatCount, LOCALE_RECORD_ID } from './core/i18n.js';
 import { InterfaceLanguage, LANGUAGE_OPTIONS, languageFlag } from './ui/interface-language.js';
 import { LunaTutorial, TUTORIAL_RECORD_ID } from './ui/luna-tutorial.js';
@@ -170,6 +171,24 @@ function defaultDeviceName(runtime) {
   if (runtime?.isAndroid) return 'Nocturne Android';
   return 'Nocturne Browser';
 }
+
+const toolbarLabels = {
+  ru: {
+    title: 'Прозрачная верхняя панель',
+    note: 'При прокрутке текст проходит под инструментами и плавно размывается.',
+    format: 'Формат', split: 'Разделить экран',
+  },
+  uk: {
+    title: 'Прозора верхня панель',
+    note: 'Під час прокручування текст проходить під інструментами й плавно розмивається.',
+    format: 'Формат', split: 'Розділити екран',
+  },
+  en: {
+    title: 'Transparent top bar',
+    note: 'Text scrolls behind the tools and gradually blurs.',
+    format: 'Format', split: 'Split screen',
+  },
+};
 
 class NocturneWriter {
   constructor() {
@@ -478,7 +497,7 @@ class NocturneWriter {
     if (startupPreloaderSkipped && startupEnglish && startupTutorialSkipped) return;
 
     // Check if new version first run (specifically for Electron desktop users)
-    const currentVersion = '1.2.6';
+    const currentVersion = '1.2.7';
     const showWhatsNew = this.runtime.isElectron && this.state.settings.lastSeenVersion !== currentVersion;
     if (openedNativeFiles) {
       this.state.settings.lastSeenVersion = currentVersion;
@@ -589,7 +608,7 @@ class NocturneWriter {
       const value = Number(merged[key]);
       merged[key] = Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
     };
-    const bools = ['windowMaterial', 'cursorGlow', 'compactPanels', 'compactKbSidebar', 'compactToolbar', 'compactSettings', 'compactNotes', 'caretBreath', 'paragraphIndent', 'smartPunctuation', 'writerSyntax', 'baselineGrid', 'readability', 'typewriterMode', 'strictSpellcheck', 'smartDictionary', 'sentenceFocus', 'showDontTell', 'sentimentTimeline', 'sprintLock', 'timeMachine', 'gitVersioning', 'e2e', 'watermark', 'liveSave', 'autoPaginate', 'showPageRulers', 'showZenButton', 'notesAutosave', 'toolbarSticky', 'reduceMobileAnimations', 'aiKnowledgeContext', 'aiContextCharacters', 'aiContextLocations', 'aiContextTimeline', 'aiContextSubtimelines', 'aiContextRules', 'aiContextNotes', 'autoReplaceDoubleDash', 'autoReplaceEnDash'];
+    const bools = ['windowMaterial', 'cursorGlow', 'compactPanels', 'compactKbSidebar', 'compactToolbar', 'transparentToolbar', 'compactSettings', 'compactNotes', 'caretBreath', 'paragraphIndent', 'smartPunctuation', 'writerSyntax', 'baselineGrid', 'readability', 'typewriterMode', 'strictSpellcheck', 'smartDictionary', 'sentenceFocus', 'showDontTell', 'sentimentTimeline', 'sprintLock', 'timeMachine', 'gitVersioning', 'e2e', 'watermark', 'liveSave', 'autoPaginate', 'showPageRulers', 'showZenButton', 'notesAutosave', 'toolbarSticky', 'reduceMobileAnimations', 'aiKnowledgeContext', 'aiContextCharacters', 'aiContextLocations', 'aiContextTimeline', 'aiContextSubtimelines', 'aiContextRules', 'aiContextNotes', 'autoReplaceDoubleDash', 'autoReplaceEnDash'];
     bools.push(...Object.keys(bookmarkDefaults).filter(key => typeof bookmarkDefaults[key] === 'boolean'));
     clamp('bookmarkTitleLength', 20, 100);
     bools.forEach((key) => { merged[key] = !!merged[key]; });
@@ -1737,6 +1756,7 @@ class NocturneWriter {
       folder: document.getElementById('mobile-folder-menu'),
       noteActions: document.getElementById('note-actions-menu'),
       knowledgeActions: this.knowledgeWorkspace?.menuElement,
+      more: document.getElementById('toolbar-more-menu'),
       library: document.getElementById('library-menu'),
       kb: document.getElementById('kb-menu'),
       mode: document.getElementById('review-mode-menu'),
@@ -1773,8 +1793,9 @@ class NocturneWriter {
       kb: document.querySelector('#kb-dropdown [data-action="toggle-kb-menu"]'),
       mode: document.querySelector('#review-mode-dropdown [data-action="toggle-review-mode-menu"]'),
       format: this.isMobileLayout() ? document.querySelector('.mobile-format-bar [data-action="toggle-format-menu"]') : document.querySelector('#format-dropdown [data-action="toggle-format-menu"]'),
-      split: document.querySelector('#split-menu-wrap [data-action="toggle-split-menu"]'),
-      notes: document.querySelector('#floating-note-menu-wrap [data-floating-note-menu-anchor]'),
+      more: document.getElementById('toolbar-more'),
+      split: document.getElementById('toolbar-more'),
+      notes: document.getElementById('toolbar-more'),
       search: this.isMobileLayout() ? document.querySelector('.mobile-format-bar [data-action="toggle-search-menu"]') : document.querySelector('#search-menu-wrap [data-action="toggle-search-menu"]'),
       review: this.isMobileLayout() ? document.querySelector('#mobile-review-toolbar [data-action="toggle-review-issue-menu"]') : document.querySelector('.review-issue-dropdown [data-action="toggle-review-issue-menu"]'),
     }[key] || null;
@@ -1798,12 +1819,15 @@ class NocturneWriter {
 
   positionFloatingToolbarMenu(key, anchor = this.floatingMenuAnchor(key)) {
     const surface = this.floatingMenuSurface(key);
-    if (!surface || !anchor || !['empty', 'folder', 'noteActions', 'knowledgeActions', 'library', 'kb', 'mode', 'format', 'split', 'notes', 'search', 'review', 'bookmarkScope', 'bookmarkPane'].includes(key)) return;
+    if (!surface || !anchor || !['empty', 'folder', 'noteActions', 'knowledgeActions', 'library', 'more', 'kb', 'mode', 'format', 'split', 'notes', 'search', 'review', 'bookmarkScope', 'bookmarkPane'].includes(key)) return;
     const anchorRect = anchor.getBoundingClientRect();
+    if (anchor.closest?.('.editor-toolbar,.sidebar-header-actions') && !this.isMobileLayout()) {
+      surface.style.setProperty('--menu-available-height', Math.max(0, innerHeight - anchorRect.bottom - 24) + 'px');
+    } else surface.style.removeProperty('--menu-available-height');
     if (key === 'noteActions') surface.style.maxHeight = '';
     const menuRect = { width: surface.offsetWidth, height: surface.offsetHeight };
     const margin = 10;
-    const gap = 10;
+    const gap = anchor.closest?.('.editor-toolbar') ? 14 : 10;
     if (key === 'noteActions' || key === 'knowledgeActions' && anchor.closest?.('[data-kw-node]')) {
       const cardRect = (anchor.closest('.note-card, .mobile-lore-card, [data-kw-node]') || anchor).getBoundingClientRect();
       const fitsRight = cardRect.right + gap + menuRect.width <= innerWidth - margin;
@@ -1861,7 +1885,10 @@ class NocturneWriter {
     if (surface && surface !== el) surface.style.pointerEvents = '';
     this.activeFloatingMenuKey = key;
     this.floatingMenuAnchor(key)?.setAttribute?.('aria-expanded', 'true');
-    if (['empty', 'folder', 'noteActions', 'knowledgeActions', 'library', 'mode', 'bookmarkScope'].includes(key)) (el.querySelector('[aria-checked="true"]') || el.querySelector('button'))?.focus({ preventScroll: true });
+    if (['empty', 'folder', 'noteActions', 'knowledgeActions', 'library', 'more', 'mode', 'bookmarkScope'].includes(key)) {
+      const first = [...el.querySelectorAll('button:not(:disabled)')].find(button => button.getClientRects().length);
+      (el.querySelector('[aria-checked="true"]') || first)?.focus({ preventScroll: true });
+    }
     if (key === 'split') this.splitMenuOpen = true;
     this.syncFloatingMenuPortalState();
     requestAnimationFrame(() => this.positionFloatingToolbarMenu(key));
@@ -1874,7 +1901,7 @@ class NocturneWriter {
     }
     const { animate = true } = options;
     const el = this.floatingMenuElement(key);
-    if (!el) return;
+    if (!el || !el.classList.contains(this.menuOpenClass(key))) return;
     const surface = this.floatingMenuSurface(key);
     clearTimeout(this.floatingMenuCloseTimers.get(key));
     this.floatingMenuCloseTimers.delete(key);
@@ -1908,7 +1935,8 @@ class NocturneWriter {
 
   closeAllFloatingMenus(options = '') {
     const except = typeof options === 'string' ? options : (options?.except || '');
-    ['empty', 'folder', 'noteActions', 'knowledgeActions', 'library', 'kb', 'mode', 'format', 'split', 'notes', 'search', 'review', 'doc', 'context', 'bookmarkScope', 'bookmarkPane'].forEach((key) => {
+    if (!options?.keepTools && !['format', 'review'].includes(except)) this.setToolbarToolsOpen(false);
+    ['empty', 'folder', 'noteActions', 'knowledgeActions', 'library', 'more', 'kb', 'mode', 'format', 'split', 'notes', 'search', 'review', 'doc', 'context', 'bookmarkScope', 'bookmarkPane'].forEach((key) => {
       if (key !== except) this.closeFloatingMenu(key, { animate: key !== 'doc' && key !== 'context' });
     });
   }
@@ -2073,8 +2101,15 @@ class NocturneWriter {
     }
     const isSecondary = paneId === 'secondary';
     const isSplit = this.state.workspace?.mode === 'split';
+    const title = this.paneTitle(pane);
+    const kind = this.paneKindLabel(pane);
+
+    const docForPane = pane?.docId ? this.resolveDocument(pane.docId, pane.loreId) : null;
+    const isNote = pane?.isNoteDoc || (docForPane && docForPane.isNoteDoc);
     const actionButtons = [];
-    if (pane?.isNoteDoc || this.getDocForPane(paneId)?.isNoteDoc) actionButtons.push(this.paneNoteExitButton(paneId));
+    if (isNote) {
+      actionButtons.push(ui`<button class="pill-btn exit-note-doc-btn" data-action="exit-note-doc" data-pane-id="${paneId}" title="${t('Закрыть запись и вернуться в базу знаний')}"><i class="bx bx-arrow-back"></i> <span>${t('Закрыть запись')}</span></button>`);
+    }
     if (isSplit) {
       actionButtons.push(ui('<button class="btn-icon" data-action="swap-panes" title="Поменять области местами"><i class="bx bx-transfer-alt"></i></button>'));
       if (isSecondary) {
@@ -2082,10 +2117,10 @@ class NocturneWriter {
       }
     }
     return `
-      ${this.paneDocumentInToolbar(paneId) ? '' : `<header class="workspace-pane-header">
-        ${this.paneTitleMarkup(pane)}
+      <header class="workspace-pane-header">
+        <div><small>${kind}</small><strong>${escapeHtml(title)}</strong></div>
         <div class="pane-header-actions">${actionButtons.join('')}</div>
-      </header>`}
+      </header>
       <div class="workspace-pane-body">
         ${this.renderPaneBody(paneId)}
       </div>
@@ -2096,45 +2131,71 @@ class NocturneWriter {
   }
 
   paneDocumentInToolbar(paneId) {
-    return paneId === 'primary' && this.state.workspace?.mode === 'single' && !!this.getDocForPane(paneId);
+    return paneId === 'primary' && !this.isMobileLayout() && this.state.workspace?.mode === 'single'
+      && this.getPane(paneId)?.type === 'document';
   }
 
-  paneTitleMarkup(pane) {
-    const doc = pane?.type === 'document' ? this.getDocForPane(pane.id) : null;
-    const isNote = pane?.isNoteDoc || doc?.isNoteDoc;
-    const folder = doc && !isNote && this.state.folders.find(item => item.id === doc.folderId);
-    const context = folder ? this.folderDisplayTitle(folder) : this.paneKindLabel(pane);
-    const title = escapeHtml(this.paneTitle(pane));
-    const icon = isNote ? 'bx-note' : doc?.docType === 'book-chapter' ? 'bx-book-open' : pane?.type === 'document' ? 'bx-file' : 'bx-book-bookmark';
-    return `<div class="pane-title-lockup"><i class="bx ${icon}" aria-hidden="true"></i><div><small>${escapeHtml(context)}</small><strong title="${title}">${title}</strong></div></div>`;
+  setToolbarToolsOpen(open) {
+    const bar = document.querySelector('.editor-toolbar');
+    if (!bar || bar.classList.contains('tools-open') === open) return;
+    bar.classList.toggle('tools-open', open);
+    bar.querySelector('.tools-trigger').setAttribute('aria-expanded', String(open));
   }
 
-  paneNoteExitButton(paneId) {
-    return ui`<button class="pill-btn exit-note-doc-btn" data-action="exit-note-doc" data-pane-id="${paneId}" title="Закрыть запись и вернуться в базу знаний" aria-label="Закрыть запись"><i class="bx bx-arrow-back" aria-hidden="true"></i><span>Закрыть запись</span></button>`;
+  observeEditorToolbar() {
+    const bar = document.querySelector('.editor-toolbar');
+    this.toolbarObserver?.disconnect();
+    const resize = () => {
+      if (!bar.isConnected || !bar.classList.contains('editor-toolbar')) return;
+      const width = bar.clientWidth;
+      const compact = width < 1100;
+      if (bar.classList.contains('tools-condensed') !== compact) {
+        this.setToolbarToolsOpen(false);
+        if (['format','review'].includes(this.activeFloatingMenuKey)) this.closeFloatingMenu(this.activeFloatingMenuKey);
+      }
+      bar.classList.toggle('tools-condensed', compact);
+      bar.classList.toggle('toolbar-narrow', width < 805);
+      bar.classList.toggle('toolbar-tiny', width < 635);
+      bar.classList.toggle('toolbar-wide', width >= 1310);
+      this.syncEditorToolbar();
+      this.updateActiveFloatingMenuPosition();
+    };
+    this.toolbarObserver = new ResizeObserver(resize);
+    this.toolbarObserver.observe(bar);
+    resize();
   }
 
-  renderToolbarDocument() {
-    const context = document.getElementById('toolbar-document');
-    if (!context) return;
-    const pane = this.getPane('primary');
-    const show = this.paneDocumentInToolbar('primary');
-    const lastDocument = context.__toolbarDocument;
-    context.hidden = !show;
-    context.__toolbarDocument = show ? pane.docId : null;
-    if (!show) return;
-    const exit = pane.isNoteDoc || this.getDocForPane('primary')?.isNoteDoc ? this.paneNoteExitButton('primary') : '';
-    this.updateSurfaceHTML(context, `${exit}${this.paneTitleMarkup(pane)}`, { animate: false });
-    if (lastDocument && lastDocument !== pane.docId) this.runMotion(context.querySelector('strong'), [
-      { opacity: .55, transform: 'translateY(3px)' }, { opacity: 1, transform: 'translateY(0)' },
-    ], { channel: 'pane-title', duration: 260 });
+  syncEditorToolbar() {
+    const bar = document.querySelector('.editor-toolbar');
+    if (!bar || !this.state.workspace?.panes) return;
+    const integrated = this.paneDocumentInToolbar('primary');
+    const changed = bar.classList.contains('with-document') !== integrated;
+    bar.classList.toggle('with-document', integrated);
+    const heading = bar.querySelector('.toolbar-heading');
+    const doc = integrated && this.getDocForPane('primary');
+    heading.hidden = !doc;
+    bar.querySelector('.toolbar-note-exit').hidden = !doc?.isNoteDoc;
+    bar.querySelector('.tools-trigger').disabled = this.getFocusedPane()?.type !== 'document';
+    if (doc) {
+      const title = this.paneTitle(this.getPane('primary'));
+      const label = heading.querySelector('strong');
+      if (label.textContent !== title) {
+        heading.title = label.textContent = title;
+        this.runMotion(label, [{ opacity: .45, transform: 'translateY(3px)' }, { opacity: 1, transform: 'translateY(0)' }], { channel: 'toolbar-title', duration: 210 });
+      }
+      const folder = doc.isNoteDoc ? t('Запись') : this.state.folders.find(item => item.id === doc.folderId)?.title || t('Документ');
+      const caption = heading.querySelector('small');
+      if (caption.textContent !== folder) caption.textContent = folder;
+    }
+    if (changed) this.bookmarks?.menu('primary');
   }
 
   renderWorkspaceHeader() {
-    this.renderToolbarDocument();
     for (const pane of document.querySelectorAll('.workspace-pane:not([inert])')) {
-      const title = pane.querySelector(':scope > .workspace-pane-header .pane-title-lockup');
-      if (title) this.updateSurfaceRoot(title, this.paneTitleMarkup(this.getPane(pane.dataset.paneId)));
+      const title = pane.querySelector(':scope > .workspace-pane-header strong');
+      if (title) title.textContent = this.paneTitle(this.getPane(pane.dataset.paneId));
     }
+    this.syncEditorToolbar();
     this.updateElectronTitlebarTitle();
   }
 
@@ -2303,8 +2364,8 @@ class NocturneWriter {
       pane.classList.toggle('active-pane', pane.dataset.paneId === this.state.workspace?.focusedPaneId);
     });
     const isDoc = this.getFocusedPane()?.type === 'document';
+    this.syncEditorToolbar();
     document.querySelector('.toolbar-center')?.classList.toggle('toolbar-disabled', !isDoc);
-    this.renderToolbarDocument();
     if (!isDoc) {
       window.getSelection()?.removeAllRanges();
       const caret = document.getElementById('custom-caret');
@@ -2349,6 +2410,7 @@ class NocturneWriter {
         else this.transitionReviewModeSurface(trigger.querySelector('.review-mode-trigger-content'), update, { key: mode });
       }
       trigger.setAttribute('aria-label', msg`Режим работы: ${modeLabels[mode][0]}`);
+      trigger.title = trigger.getAttribute('aria-label');
     }
     document.querySelectorAll('.page-content').forEach((editable) => {
       const doc = this.state.docs.find((item) => item.id === editable.dataset.docId);
@@ -3603,6 +3665,7 @@ class NocturneWriter {
   }
 
   renderShell() {
+    const toolbarLabelsForLocale = toolbarLabels[getLocale()];
     document.getElementById('app').innerHTML = ui`
       <div class="app-shell ${this.mobileShellClasses()}" id="app-shell">
         ${this.renderMobileSystemBar()}
@@ -3623,51 +3686,55 @@ class NocturneWriter {
           </div>
         </aside>
         <main class="main-workspace">
-          <header class="toolbar">
-            <div id="toolbar-document" class="toolbar-document" hidden></div>
+          <header class="toolbar editor-toolbar">
+            <div class="toolbar-document">
+              <button class="tool-btn toolbar-note-exit" data-action="exit-note-doc" data-pane-id="primary" title="Закрыть запись и вернуться в базу знаний" aria-label="Закрыть запись" hidden><i class="bx bx-arrow-back"></i></button>
+              <div class="toolbar-heading" hidden>
+                <i class="bx bx-file" aria-hidden="true"></i>
+                <div><small></small><strong></strong></div>
+              </div>
+              <div class="save-indicator" id="save-indicator" aria-live="polite"></div>
+              <div id="toolbar-bookmarks"></div>
+            </div>
             <div class="toolbar-left">
               <div class="dropdown-wrapper" id="kb-dropdown">
-                <button class="pill-btn kb-main-btn" data-action="toggle-kb-menu"><i class="bx bx-book-bookmark"></i> <span>База знаний</span> <i class="bx bx-chevron-down"></i></button>
+                <button class="pill-btn kb-main-btn" data-action="toggle-kb-menu" aria-controls="kb-modal" aria-haspopup="dialog"><i class="bx bx-book-bookmark"></i> <span>База знаний</span></button>
               </div>
               <div class="dropdown-wrapper review-mode-dropdown" id="review-mode-dropdown">
                 <button class="pill-btn review-mode-trigger" type="button" data-action="toggle-review-mode-menu" aria-label="Режим работы: Письмо" aria-haspopup="menu" aria-controls="review-mode-menu" aria-expanded="false"><span class="review-mode-trigger-content"><i class="bx bx-pen review-mode-trigger-icon" aria-hidden="true"></i><span class="review-mode-trigger-label">Письмо</span></span><i class="bx bx-chevron-down review-mode-trigger-chevron" aria-hidden="true"></i></button>
               </div>
             </div>
-            <div class="toolbar-center" role="group" aria-label="Инструменты письма">
-              <div class="toolbar-history">
-                <button class="tool-btn" data-command="undo" title="Отменить" aria-label="Отменить"><i class="bx bx-undo"></i></button>
-                <button class="tool-btn" data-command="redo" title="Повторить" aria-label="Повторить"><i class="bx bx-redo"></i></button>
-              </div>
-              <div class="review-toolbar-slot" id="review-toolbar-slot"></div>
-              <div class="toolbar-formatting">
-                <div class="format-dropdown" id="format-dropdown">
-                  <button class="format-button" data-action="toggle-format-menu"><span id="format-label">Обычный текст</span><i class="bx bx-chevron-down"></i></button>
+            <div class="toolbar-tools">
+              <button type="button" class="tools-trigger" aria-controls="toolbar-tools-panel" aria-expanded="false" data-action="toggle-toolbar-tools" aria-label="Панель инструментов">
+                <b aria-hidden="true">Aa</b><span>${toolbarLabelsForLocale.format}</span><i class="bx bx-chevron-down"></i>
+              </button>
+              <div id="toolbar-tools-panel">
+                <div class="toolbar-center">
+                  <div class="toolbar-history">
+                    <button class="tool-btn" data-command="undo" title="Отменить" aria-label="Отменить"><i class="bx bx-undo"></i></button>
+                    <button class="tool-btn" data-command="redo" title="Повторить" aria-label="Повторить"><i class="bx bx-redo"></i></button>
+                  </div>
+                  <div class="review-toolbar-slot" id="review-toolbar-slot"></div>
+                  <div class="toolbar-formatting">
+                    <div class="format-dropdown" id="format-dropdown">
+                      <button class="format-button" data-action="toggle-format-menu" aria-controls="format-menu" aria-haspopup="true" aria-expanded="false"><span id="format-label">Обычный текст</span><i class="bx bx-chevron-down"></i></button>
+                    </div>
+                    <button class="tool-btn" data-command="bold" title="Жирный"><i class="bx bx-bold"></i></button>
+                    <button class="tool-btn" data-command="italic" title="Курсив"><i class="bx bx-italic"></i></button>
+                    <div class="tool-divider"></div>
+                    <button class="tool-btn" data-command="justifyLeft" title="По левому краю"><i class="bx bx-align-left"></i></button>
+                    <button class="tool-btn" data-command="justifyCenter" title="По центру"><i class="bx bx-align-middle"></i></button>
+                    <button class="tool-btn" data-command="justifyFull" title="По ширине"><i class="bx bx-align-justify"></i></button>
+                  </div>
                 </div>
-                <button class="tool-btn" data-command="bold" title="Жирный"><i class="bx bx-bold"></i></button>
-                <button class="tool-btn" data-command="italic" title="Курсив"><i class="bx bx-italic"></i></button>
-                <div class="tool-divider"></div>
-                <button class="tool-btn" data-command="justifyLeft" title="По левому краю"><i class="bx bx-align-left"></i></button>
-                <button class="tool-btn" data-command="justifyCenter" title="По центру"><i class="bx bx-align-middle"></i></button>
-                <button class="tool-btn" data-command="justifyFull" title="По ширине"><i class="bx bx-align-justify"></i></button>
-              </div>
-              <div class="tool-divider"></div>
-              <div class="search-menu-wrap" id="search-menu-wrap">
-                <button class="tool-btn" data-action="toggle-search-menu" title="Поиск и замена"><i class="bx bx-search-alt"></i></button>
               </div>
             </div>
             <div class="toolbar-right">
-              <div id="toolbar-bookmarks"></div>
-              <div class="split-menu-wrap" id="split-menu-wrap">
-                <button class="tool-btn" data-action="toggle-split-menu" title="Разделение экрана (Split-screen)"><i class="bx bx-columns"></i></button>
+              <div class="search-menu-wrap" id="search-menu-wrap">
+                <button class="tool-btn" data-action="toggle-search-menu" aria-controls="search-menu" aria-haspopup="true" aria-expanded="false" title="Поиск и замена" aria-label="Поиск и замена"><i class="bx bx-search-alt"></i></button>
               </div>
-              <div class="floating-note-menu-wrap" id="floating-note-menu-wrap">
-                <button class="tool-btn" data-action="toggle-floating-note-menu" data-floating-note-menu-anchor title="Плавающие заметки"><i class="bx bx-note"></i></button>
-              </div>
-              ${this.state.settings.showZenButton ? ui('<button class="tool-btn zen-toggle-btn" data-action="toggle-zen" aria-pressed="false" title="Режим Дзен"><i class="bx bx-target-lock"></i></button>') : ''}
-              <button class="pill-btn" data-action="import-doc" aria-label="Импорт" title="Импорт"><i class="bx bx-import"></i> <span>Импорт</span></button>
-              <button class="pill-btn" data-action="toggle-notes" aria-label="Заметки" title="Заметки"><i class="bx bx-notepad"></i> <span>Заметки</span></button>
               <button class="pill-btn ai-btn" data-action="toggle-ai" aria-label="Ассистент" title="Ассистент">${aiIcon('toolbar-ai-svg')} <span>Ассистент</span></button>
-              <div class="save-indicator" id="save-indicator" aria-live="polite"></div>
+              <button type="button" class="tool-btn" id="toolbar-more" data-action="toggle-toolbar-more" title="Другие действия" aria-label="Другие действия" aria-haspopup="menu" aria-controls="toolbar-more-menu" aria-expanded="false"><i class="bx bx-dots-horizontal-rounded"></i></button>
               <input id="import-input" type="file" accept=".txt,.md,.html,.htm,.docx,.pdf,.nocturned,.nocturnedump,application/json" multiple hidden>
             </div>
           </header>
@@ -3738,6 +3805,13 @@ class NocturneWriter {
       <div class="floating-notes-layer" id="floating-notes-layer"></div>
       <div class="floating-notes-modal" id="floating-notes-modal"></div>
       <div class="floating-menu-portal" id="floating-menu-portal" aria-hidden="true">
+        <div class="dropdown-menu popover-surface portal-floating-menu library-menu" id="toolbar-more-menu" data-floating-menu="more" role="menu" aria-label="Другие действия" aria-hidden="true">
+          <button class="floating-menu-item" type="button" role="menuitem" id="split-menu-wrap" data-action="toggle-split-menu" aria-haspopup="menu"><i class="bx bx-columns"></i><span>${toolbarLabelsForLocale.split}</span><i class="bx bx-chevron-right"></i></button>
+          <button class="floating-menu-item" type="button" role="menuitem" id="floating-note-menu-wrap" data-action="toggle-floating-note-menu" aria-haspopup="menu"><i class="bx bx-note"></i><span>Плавающие заметки</span><i class="bx bx-chevron-right"></i></button>
+          <button class="floating-menu-item zen-toggle-btn" type="button" role="menuitem" data-action="toggle-zen" aria-pressed="false"><i class="bx bx-target-lock"></i><span>Режим Дзен</span></button>
+          <button class="floating-menu-item" type="button" role="menuitem" data-action="import-doc"><i class="bx bx-import"></i><span>Импорт</span></button>
+          <button class="floating-menu-item" type="button" role="menuitem" data-action="toggle-notes"><i class="bx bx-notepad"></i><span>Заметки</span></button>
+        </div>
         <div class="dropdown-menu popover-surface portal-floating-menu library-menu" id="mobile-folder-menu" data-floating-menu="folder" role="menu" aria-label="Действия папки" aria-hidden="true"></div>
         <div class="dropdown-menu popover-surface portal-floating-menu library-menu note-actions-menu" id="note-actions-menu" data-floating-menu="noteActions" role="menu" aria-label="Другие действия записи" aria-hidden="true"></div>
         <div class="dropdown-menu popover-surface portal-floating-menu library-menu empty-project-menu" id="empty-project-menu" data-floating-menu="empty" role="menu" aria-label="Другие способы начать" aria-hidden="true">
@@ -3747,27 +3821,17 @@ class NocturneWriter {
         <div class="dropdown-menu popover-surface portal-floating-menu library-menu" id="library-menu" data-floating-menu="library" role="menu" aria-label="Инструменты рукописи" aria-hidden="true">
           ${[['export-book', 'bx-book-open', t('Экспорт книги')], ['open-review-queue', 'bx-message-square-edit', t('Все правки')], ['open-backups', 'bx-archive', t('Резервные копии')], ['open-trash', 'bx-trash', t('Корзина')], ['manual-snapshot', 'bx-camera', t('Сохранить версию')], ['open-command-palette', 'bx-command', t('Палитра команд')]].map(([action, icon, label]) => `<button class="floating-menu-item" role="menuitem" data-action="${action}"><i class="bx ${icon}"></i><span>${label}</span></button>`).join('')}
         </div>
-        <div class="dropdown-menu popover-surface portal-floating-menu" id="kb-menu" data-floating-menu="kb" aria-hidden="true">
-          <div class="drop-item kb-drop-row" data-kb-open="characters"><i class="bx bx-user-pin"></i><span>Персонажи</span><button type="button" data-action="open-kb-right" data-kb-tab="characters" title="Открыть справа"><i class="bx bx-columns"></i></button></div>
-          <div class="drop-item kb-drop-row" data-kb-open="locations"><i class="bx bx-map-alt"></i><span>Локации</span><button type="button" data-action="open-kb-right" data-kb-tab="locations" title="Открыть справа"><i class="bx bx-columns"></i></button></div>
-          <div class="drop-item kb-drop-row" data-kb-open="timeline"><i class="bx bx-git-commit"></i><span>Таймлайн</span><button type="button" data-action="open-kb-right" data-kb-tab="timeline" title="Открыть справа"><i class="bx bx-columns"></i></button></div>
-          <div class="drop-item kb-drop-row" data-kb-open="notes"><i class="bx bx-note"></i><span>Записи</span><button type="button" data-action="open-kb-right" data-kb-tab="notes" title="Открыть справа"><i class="bx bx-columns"></i></button></div>
-          <div class="drop-item kb-drop-row" data-kb-open="translator"><i class="bx bx-globe"></i><span>Переводчик</span><button type="button" data-action="open-kb-right" data-kb-tab="translator" title="Открыть справа"><i class="bx bx-columns"></i></button></div>
-          <div class="drop-item kb-drop-row" data-kb-open="workspaces"><i class="bx bx-shape-circle"></i><span>Рабочие области</span><button type="button" data-action="open-kb-right" data-kb-tab="workspaces" title="Открыть справа"><i class="bx bx-columns"></i></button></div>
-          <div class="drop-item kb-drop-row" data-kb-open="bookmarks"><i class="bx bx-bookmark"></i><span>Закладки</span><button type="button" data-action="open-kb-right" data-kb-tab="bookmarks" title="Открыть справа"><i class="bx bx-columns"></i></button></div>
-          <div class="drop-item kb-drop-row" data-kb-open="search"><i class="bx bx-search"></i><span>Поиск</span><button type="button" data-action="open-kb-right" data-kb-tab="search" title="Открыть справа"><i class="bx bx-columns"></i></button></div>
-        </div>
-        <div class="dropdown-menu popover-surface portal-floating-menu review-mode-menu" id="review-mode-menu" data-floating-menu="mode" role="menu" aria-label="Режим работы" aria-hidden="true">
+        <div class="dropdown-menu popover-surface portal-floating-menu review-mode-menu library-menu" id="review-mode-menu" data-floating-menu="mode" role="menu" aria-label="Режим работы" aria-hidden="true">
           <button class="drop-item kb-drop-row review-mode-option" type="button" role="menuitemradio" data-review-mode="write" aria-checked="true"><i class="bx bx-pen" aria-hidden="true"></i><span>Письмо</span><i class="bx bx-check review-mode-option-check" aria-hidden="true"></i></button>
           <button class="drop-item kb-drop-row review-mode-option" type="button" role="menuitemradio" data-review-mode="editor" aria-checked="false"><i class="bx bx-comment-edit" aria-hidden="true"></i><span>Редактор</span><i class="bx bx-check review-mode-option-check" aria-hidden="true"></i></button>
           <button class="drop-item kb-drop-row review-mode-option" type="button" role="menuitemradio" data-review-mode="finalization" aria-checked="false"><i class="bx bx-check-double" aria-hidden="true"></i><span>Финализация</span><i class="bx bx-check review-mode-option-check" aria-hidden="true"></i></button>
         </div>
-        <div class="format-menu popover-surface portal-floating-menu" id="format-menu" data-floating-menu="format" aria-hidden="true">
-          <button data-format-block="paragraph"><i class="bx bx-text"></i><span>Обычный текст</span></button>
-          <button data-format-block="heading"><i class="bx bx-heading"></i><span>Заголовок</span></button>
-          <button data-format-block="quote"><i class="bx bxs-quote-left"></i><span>Цитата</span></button>
+        <div class="format-menu popover-surface portal-floating-menu library-menu" id="format-menu" data-floating-menu="format" aria-hidden="true">
+          <button class="floating-menu-item" data-format-block="paragraph"><i class="bx bx-text"></i><span>Обычный текст</span></button>
+          <button class="floating-menu-item" data-format-block="heading"><i class="bx bx-heading"></i><span>Заголовок</span></button>
+          <button class="floating-menu-item" data-format-block="quote"><i class="bx bxs-quote-left"></i><span>Цитата</span></button>
         </div>
-        <div class="search-menu popover-surface portal-floating-menu" id="search-menu" data-floating-menu="search" aria-hidden="true">
+        <div class="search-menu popover-surface portal-floating-menu library-menu" id="search-menu" data-floating-menu="search" aria-hidden="true">
           <button class="floating-menu-item search-menu-item" data-action="open-search-chooser">
             <i class="bx bx-search"></i>
             <span>Поиск<small>Найти слова и фразы в документе или проекте</small></span>
@@ -3777,7 +3841,7 @@ class NocturneWriter {
             <span>Замена<small>Найти фрагмент и аккуратно заменить его в документе</small></span>
           </button>
         </div>
-        <div class="split-menu popover-surface portal-floating-menu" id="split-menu" data-floating-menu="split" aria-hidden="true">
+        <div class="split-menu popover-surface portal-floating-menu library-menu" id="split-menu" data-floating-menu="split" aria-hidden="true">
           <button class="floating-menu-item split-menu-item" data-action="split-empty-right">
             <i class="bx bx-dock-right"></i>
             <span>Пустая область справа<small>Открыть вторую рабочую область справа</small></span>
@@ -3795,13 +3859,13 @@ class NocturneWriter {
             <span>Закрыть split-screen<small>Вернуться к одной рабочей области</small></span>
           </button>
         </div>
-        <div class="floating-note-popover popover-surface portal-floating-menu" id="floating-note-popover" data-floating-menu="notes" aria-hidden="true"></div>
-        <div class="review-issue-menu popover-surface portal-floating-menu" id="review-issue-menu" data-floating-menu="review" aria-hidden="true">
-          <button data-action="quick-review-issue" data-review-category="orthography"><i class="bx bx-check-circle"></i>Орфография</button>
-          <button data-action="quick-review-issue" data-review-category="logic"><i class="bx bx-brain"></i>Логика</button>
-          <button data-action="quick-review-issue" data-review-category="plot"><i class="bx bx-git-branch"></i>Сюжет / мотивация</button>
-          <button data-action="quick-review-issue" data-review-category="continuity"><i class="bx bx-bookmark"></i>Лор / непрерывность</button>
-          <button data-action="quick-review-issue" data-review-category="style"><i class="bx bx-water"></i>Стиль / ритм</button>
+        <div class="floating-note-popover popover-surface portal-floating-menu library-menu" id="floating-note-popover" data-floating-menu="notes" aria-hidden="true"></div>
+        <div class="review-issue-menu popover-surface portal-floating-menu library-menu" id="review-issue-menu" data-floating-menu="review" aria-hidden="true">
+          <button class="floating-menu-item" data-action="quick-review-issue" data-review-category="orthography"><i class="bx bx-check-circle"></i>Орфография</button>
+          <button class="floating-menu-item" data-action="quick-review-issue" data-review-category="logic"><i class="bx bx-brain"></i>Логика</button>
+          <button class="floating-menu-item" data-action="quick-review-issue" data-review-category="plot"><i class="bx bx-git-branch"></i>Сюжет / мотивация</button>
+          <button class="floating-menu-item" data-action="quick-review-issue" data-review-category="continuity"><i class="bx bx-bookmark"></i>Лор / непрерывность</button>
+          <button class="floating-menu-item" data-action="quick-review-issue" data-review-category="style"><i class="bx bx-water"></i>Стиль / ритм</button>
         </div>
       </div>
       <div class="doc-menu-portal" id="doc-menu-portal" aria-hidden="true"></div>
@@ -3833,6 +3897,8 @@ class NocturneWriter {
     const docPortal = document.getElementById('doc-menu-portal');
     if (docPortal?.parentElement !== document.body) document.body.appendChild(docPortal);
     this.updateRuntimeClasses();
+    bindKnowledgeModal(this, document.getElementById('kb-modal'));
+    this.observeEditorToolbar();
     this.renderMobileTopbarStatus();
   }
 
@@ -4201,6 +4267,7 @@ class NocturneWriter {
   }
 
   bindGlobalEvents() {
+    bindKnowledgeKeys(this);
     document.addEventListener('click', (event) => this.handleClick(event));
     document.addEventListener('mousedown', (event) => this.handleMobileSelectionCompatibilityEvent(event), true);
     document.addEventListener('click', (event) => this.handleMobileSelectionCompatibilityEvent(event), true);
@@ -4578,7 +4645,9 @@ class NocturneWriter {
       input?.dispatchEvent(new Event('change', { bubbles: true }));
       return;
     }
-    const insideFloatingMenu = event.target.closest?.('#floating-menu-portal, [data-action="toggle-note-actions"], .empty-project-actions, .sidebar-header-actions, #floating-note-menu-wrap, #split-menu-wrap, #kb-dropdown, #review-mode-dropdown, #format-dropdown, #search-menu-wrap, .review-issue-dropdown, #app-context-menu, #doc-search-panel, #search-navigator, .doc-context-menu, .doc-menu-btn');
+    if (event.target.closest?.('#toolbar-more-menu button')) this.closeFloatingMenu('more');
+    if (event.target.closest?.('.toolbar-tools [data-command]')) this.closeAllFloatingMenus({ keepTools: true });
+    const insideFloatingMenu = event.target.closest?.('#floating-menu-portal, #toolbar-more, .toolbar-tools, [data-action="toggle-note-actions"], .empty-project-actions, .sidebar-header-actions, #floating-note-menu-wrap, #split-menu-wrap, #kb-dropdown, #review-mode-dropdown, #format-dropdown, #search-menu-wrap, .review-issue-dropdown, #app-context-menu, #doc-search-panel, #search-navigator, .doc-context-menu, .doc-menu-btn');
     if (!insideFloatingMenu) {
       this.closeAllFloatingMenus();
     }
@@ -4778,12 +4847,6 @@ class NocturneWriter {
       const docId = target?.dataset.ctxDoc || target?.dataset.docId;
       if (docId) this.openSecondaryPane({ type: 'document', docId });
       this.closeDocContextMenu();
-      return;
-    }
-    if (action === 'open-kb-right') {
-      const tab = event.target.closest('[data-kb-tab]')?.dataset.kbTab || 'characters';
-      this.openSecondaryPane({ type: 'kb-tab', kbTab: tab });
-      this.closeFloatingMenu('kb');
       return;
     }
     if (action === 'exit-note-doc') {
@@ -5053,8 +5116,6 @@ class NocturneWriter {
       if (this.isMobileLayout()) this.closeMobileToEditor();
       else this.closeOverlay(document.getElementById('kb-modal'));
     }
-    const kbOpen = event.target.closest('[data-kb-open]')?.dataset.kbOpen;
-    if (kbOpen) this.openKb(kbOpen);
     const kbTab = event.target.closest('[data-kb-tab]')?.dataset.kbTab;
     if (kbTab) {
       if (this.state.activeKbTab === kbTab && !this.state.activeLoreDetail && (kbTab !== 'timeline' || !this.state.activeSubtimelineId)) {
@@ -6466,6 +6527,11 @@ class NocturneWriter {
     const label = { paragraph: t('Обычный текст'), heading: t('Заголовок'), quote: t('Цитата') }[resolved] || t('Обычный текст');
     const labelEl = document.getElementById('format-label');
     if (labelEl) labelEl.textContent = label;
+    const menu = document.getElementById('format-menu');
+    if (menu && menu.dataset.currentBlock !== resolved) {
+      menu.dataset.currentBlock = resolved;
+      for (const choice of menu.querySelectorAll('[data-format-block]')) choice.setAttribute('aria-pressed', String(choice.dataset.formatBlock === resolved));
+    }
   }
 
   updateToolbarState() {
@@ -6863,6 +6929,20 @@ class NocturneWriter {
     if (event.key === 'Enter' && event.target.matches?.('[data-note-read-query]')) {
       event.preventDefault(); this.navigateNoteReadMatch(noteReader, event.shiftKey ? -1 : 1); return;
     }
+    if (event.key === 'Escape' && !this.activeFloatingMenuKey && document.querySelector('.editor-toolbar.tools-open')) {
+      event.preventDefault();
+      this.setToolbarToolsOpen(false);
+      document.querySelector('.tools-trigger')?.focus({ preventScroll:true });
+      return;
+    }
+    if (['Enter', ' '].includes(event.key) && event.target.matches?.('#kb-modal [data-kb-tab][role="button"]')) {
+      event.preventDefault(); event.target.click(); return;
+    }
+    if (event.key === 'Tab' && this.isFloatingMenuOpen('more')) {
+      this.closeFloatingMenu('more');
+      this.floatingMenuAnchor('more')?.focus({ preventScroll:true });
+      return;
+    }
     if (event.key === 'Tab' && this.isFloatingMenuOpen('library')) { this.closeFloatingMenu('library'); this.floatingMenuAnchor('library')?.focus(); return; }
     const select = event.target.closest?.('.nocturne-select');
     if (select && ['ArrowDown', 'ArrowUp', 'Home', 'End', 'Escape'].includes(event.key)) {
@@ -6881,11 +6961,11 @@ class NocturneWriter {
     }
     if (event.key === 'Tab' && this.isFloatingMenuOpen('empty')) { this.closeFloatingMenu('empty'); this.floatingMenuAnchor('empty')?.focus(); return; }
     if (event.key === 'Tab' && this.isFloatingMenuOpen('noteActions')) { this.closeFloatingMenu('noteActions'); this.floatingMenuAnchor('noteActions')?.focus(); return; }
-    const keyboardMenu = ['empty', 'folder', 'noteActions', 'knowledgeActions', 'library', 'mode', 'bookmarkScope', 'bookmarkPane'].find(key => this.isFloatingMenuOpen(key));
+    const keyboardMenu = ['empty', 'folder', 'noteActions', 'knowledgeActions', 'library', 'more', 'mode', 'bookmarkScope', 'bookmarkPane', 'split', 'notes', 'format', 'search', 'review', 'kb'].find(key => this.isFloatingMenuOpen(key));
     if (keyboardMenu && ['ArrowDown', 'ArrowUp', 'Home', 'End', 'Escape'].includes(event.key)) {
       event.preventDefault();
       if (event.key === 'Escape') { const anchor = this.floatingMenuAnchor(keyboardMenu); this.closeFloatingMenu(keyboardMenu); anchor?.focus?.(); return; }
-      const options = [...this.floatingMenuElement(keyboardMenu).querySelectorAll('button:not(:disabled)')];
+      const options = [...this.floatingMenuElement(keyboardMenu).querySelectorAll('button:not(:disabled)')].filter(item => item.offsetWidth);
       const index = options.indexOf(document.activeElement);
       const next = event.key === 'Home' ? 0 : event.key === 'End' ? options.length - 1 : event.key === 'ArrowDown' ? (index + 1) % options.length : (index - 1 + options.length) % options.length;
       options[next]?.focus(); return;
@@ -8658,10 +8738,15 @@ class NocturneWriter {
       'open-command-palette': () => this.commandPalette.open(),
             'close-command-palette': () => this.commandPalette.close(),
       'close-settings': () => document.getElementById('settings-overlay').classList.remove('active'),
+      'toggle-toolbar-more': () => this.isFloatingMenuOpen('more') ? this.closeFloatingMenu('more') : this.openFloatingMenu('more'),
+      'toggle-toolbar-tools': () => {
+        const opening = !document.querySelector('.editor-toolbar.tools-open');
+        this.closeAllFloatingMenus();
+        this.setToolbarToolsOpen(opening);
+      },
       'toggle-kb-menu': () => {
-        const willOpen = !this.isFloatingMenuOpen('kb');
-        if (willOpen) this.openFloatingMenu('kb');
-        else this.closeFloatingMenu('kb');
+        this.closeAllFloatingMenus();
+        this.openKb(this.state.activeKbTab || 'characters');
       },
       'toggle-review-mode-menu': () => this.isFloatingMenuOpen('mode') ? this.closeFloatingMenu('mode') : this.openFloatingMenu('mode'),
       'toggle-split': () => this.toggleSplitMenu(),
@@ -9366,6 +9451,10 @@ class NocturneWriter {
       button.classList.toggle('active', this.state.zenActive);
       button.setAttribute('aria-pressed', this.state.zenActive ? 'true' : 'false');
       button.title = this.state.zenActive ? t('Выйти из режима Дзен') : t('Режим Дзен');
+      if (button.closest('#toolbar-more-menu')) {
+        button.hidden = !this.state.settings.showZenButton;
+        button.querySelector('span').textContent = button.title;
+      }
     });
     if (this.state.zenActive) {
       this.closeAllFloatingMenus();
@@ -13083,7 +13172,7 @@ class NocturneWriter {
     if (resize && toolbar?.__reviewModeTransition?.phase === 'out') return;
     const updateSlot = (html, className) => {
       const change = () => {
-        if (toolbar) toolbar.dataset.toolbarReviewMode = mode;
+        if (toolbar && toolbar.dataset.toolbarReviewMode !== mode) toolbar.dataset.toolbarReviewMode = mode;
         slot.className = className;
         this.updateSurfaceHTML(slot, html, { animate: false });
       };
@@ -15039,13 +15128,10 @@ class NocturneWriter {
           try { this.nocturneEditor.applyDocumentContent(noteDoc, { ast: noteDoc.ast, pmJson: noteDoc.pmJson, bookmarks: noteDoc.bookmarks }); }
           finally { if (!suppressed) this.history.suppressed.delete(docId); }
           for (const pane of Object.values(this.state.workspace?.panes || {})) if (pane.type === 'document' && pane.isNoteDoc && pane.docId === docId && pane.loreId === worldId) {
-            if (this.paneDocumentInToolbar(pane.id)) this.renderToolbarDocument();
-            else {
-              const title = document.querySelector(`[data-pane-id="${pane.id}"] > .workspace-pane-header strong`);
-              if (title) this.updateSurfaceHTML(title, escapeHtml(noteDoc.title));
-            }
+            const title = document.querySelector(`[data-pane-id="${pane.id}"] > .workspace-pane-header strong`);
+            if (title) this.updateSurfaceHTML(title, escapeHtml(noteDoc.title));
           }
-          this.renderNotes(); this.bookmarks.refresh(); this.refreshSearchSession(); this.updateElectronTitlebarTitle();
+          this.renderNotes(); this.bookmarks.refresh(); this.refreshSearchSession(); this.renderWorkspaceHeader();
         }
         if (!changedDuringSave || committedFingerprint === fingerprint) this.noteDocBaselines?.set(`${worldId}:${docId}`, structuredClone(savedWorld));
         const draft = await this.db.get('drafts', docId);
@@ -17620,6 +17706,10 @@ class NocturneWriter {
   }
 
   renderKb() {
+    return renderKnowledge(this, () => this.renderKbSurface());
+  }
+
+  renderKbSurface() {
     this.bookmarks.refresh();
     if (this.kbTransitioning) {
       this.kbMotionGeneration = (this.kbMotionGeneration || 0) + 1;
@@ -17737,7 +17827,7 @@ class NocturneWriter {
       if (!detail) {
         this.setupKbDragDrop();
         this.applyKbSearch();
-        if (enterCards) this.animateKbEntrance(active);
+        if (enterCards) this.animateKbEntrance();
       }
       this.setupKbImportDnd();
       const searchInput = document.getElementById('kb-search');
@@ -17784,7 +17874,7 @@ class NocturneWriter {
         ['workspaces', 'bx-shape-circle', t('Рабочие области')],
          ['bookmarks', 'bx-bookmark', t('Закладки')],
         ['search', 'bx-search', t('Поиск')],
-      ].map(([id, icon, label]) => `<div class="settings-tab ${active === id ? 'active' : ''}" data-kb-tab="${id}"><i class="bx ${icon}"></i> ${label}</div>`).join('')}
+      ].map(([id, icon, label]) => `<div class="settings-tab ${active === id ? 'active' : ''}" role="button" tabindex="0" data-kb-tab="${id}"><i class="bx ${icon}"></i> ${label}</div>`).join('')}
         <div class="kb-dump-sidebar-section">
           <button class="pill-btn kb-sidebar-dump-btn" data-action="dump-full-kb" title="Скачать резервную копию всей базы знаний"><i class="bx bx-download"></i> Дамп всей БЗ</button>
         </div>
@@ -17861,7 +17951,7 @@ class NocturneWriter {
     if (!detail) {
       this.setupKbDragDrop();
       this.applyKbSearch();
-      if (enterCards) this.animateKbEntrance(active);
+      if (enterCards) this.animateKbEntrance();
     }
     this.kbTransitioning = false;
     this.setupKbImportDnd();
@@ -17873,22 +17963,28 @@ class NocturneWriter {
     }
   }
 
-  animateKbEntrance(tab) {
+  animateKbEntrance() {
     const modal = document.getElementById('kb-modal');
     if (!modal?.classList.contains('active') || this.shouldReduceSurfaceMotion()) return;
-    const surfaceSelector = { search: '.knowledge-search', bookmarks: '.bookmark-manager', translator: '.translator-page' }[tab];
-    if (surfaceSelector) {
-      const surface = modal.querySelector(surfaceSelector);
-      this.runMotion(surface, [{ opacity: .25, transform: 'translateY(8px)' }, { opacity: 1, transform: 'translateY(0)' }], { channel: 'kb-tab', duration: 320 });
-      return;
+    const main = modal.querySelector('.kb-main');
+    if (!main) return;
+    const section = main.querySelector('.kb-section.active');
+    const zone = section?.querySelector(':scope > [data-dnd-zone]');
+    if (zone) {
+      // Hide the list until the stagger applies its starting frames.
+      zone.classList.add('kb-awaiting-entrance');
+      this.animateKbCards(section);
+      requestAnimationFrame(() => zone.classList.remove('kb-awaiting-entrance'));
     }
-    const section = modal.querySelector(`#kb-sec-${tab}`);
-    if (section) this.animateKbCards(section);
+    this.runMotion(main, [{opacity:.12}, {opacity:1}], {
+      channel:'view', duration:245, easing:'cubic-bezier(.22,.1,.25,1)', startFromCurrent:false
+    });
   }
 
   cancelKbEntrance() {
     this.kbEntranceGeneration = (this.kbEntranceGeneration || 0) + 1;
     const modal = document.getElementById('kb-modal');
+    modal?.cancelTabExit?.();
     modal?.querySelectorAll('.bookmark-manager, .knowledge-search, .translator-page').forEach(surface => {
       for (const motion of surface.__nocturneMotions?.values() || []) motion.animation.cancel();
     });
@@ -21201,6 +21297,7 @@ class NocturneWriter {
           `)}
           ${group('Интерфейс', 'bx-slider-alt', `
             ${row(t('Язык интерфейса'), t('Язык меню и уведомлений. Язык рукописи и проверки текста не меняется.'), select('interfaceLanguage', LANGUAGE_OPTIONS))}
+            ${this.isMobileLayout() ? '' : row(toolbarLabels[getLocale()].title, toolbarLabels[getLocale()].note, toggle('transparentToolbar', toolbarLabels[getLocale()].title))}
             ${row(t('Компактный вид'), t('Настройте плотность отдельных частей интерфейса.'), ui`<button class="pill-btn" data-action="open-compact-settings"><i class="bx bx-slider-alt"></i> Настроить</button>`)}
             ${refreshRate ? row(refreshRate.label, refreshRate.note, toggle(refreshRate.key, refreshRate.label), this.renderRefreshRateOutput()) : ''}
             ${(this.isAndroidRuntime() || this.isCapacitorRuntime()) ? row(t('Уменьшить анимации на телефоне'), t('По умолчанию мобильные анимации включены. Включите это только если устройство заметно тормозит.'), toggle('reduceMobileAnimations')) : ''}
@@ -21447,6 +21544,7 @@ class NocturneWriter {
       { tab: 'visual', label: t('Скорость мигания'), note: t('Интервал мигания кастомной каретки в миллисекундах.'), key: 'caretBlink', type: 'range', min: 250, max: 1400, step: 10, suffix: 'ms' },
       { tab: 'visual', label: t('Плавное дыхание каретки'), note: t('Добавляет еле заметную анимацию каретки вместо резкого мигания.'), key: 'caretBreath', type: 'toggle' },
       { tab: 'editor', label: t('Уровень контрастности текста'), note: t('Поднимает или снижает яркость текста на странице, не меняя тему целиком.'), key: 'textContrast', type: 'range', min: 45, max: 100, step: 1, suffix: '%' },
+      ...(this.isMobileLayout() ? [] : [{ tab: 'visual', label: toolbarLabels[getLocale()].title, note: toolbarLabels[getLocale()].note, key: 'transparentToolbar', type: 'toggle' }]),
       { tab: 'visual', label: t('Компактный вид'), note: t('Настройка плотности панелей, карточек, инструментов и заметок.'), key: 'compactSettingsMenu', type: 'action', action: 'open-compact-settings' },
       { tab: 'focus', label: t('Режим пишущей машинки'), note: t('Держит активную строку вертикально по центру экрана — как в профессиональных редакторах.'), key: 'typewriterMode', type: 'toggle' },
       { tab: 'editor', label: t('Шрифт интерфейса'), note: t('Меняет шрифт меню, панелей и заметок. Рукопись использует свой шрифт.'), key: 'uiFontFamily', type: 'select', options: this.fontOptions(true) },
@@ -22570,6 +22668,7 @@ class NocturneWriter {
     shell.classList.toggle('glow-enabled', s.cursorGlow);
     document.body.classList.toggle('compact-kb-sidebar', !!s.compactKbSidebar);
     document.body.classList.toggle('compact-toolbar', !!s.compactToolbar);
+    document.querySelector('.editor-toolbar')?.classList.toggle('toolbar-transparent', !!s.transparentToolbar);
     document.body.classList.toggle('compact-settings', !!s.compactSettings);
     document.body.classList.toggle('compact-notes', !!s.compactNotes);
     shell.classList.toggle('indent-paragraphs', s.paragraphIndent);
@@ -22591,6 +22690,10 @@ class NocturneWriter {
       button.classList.toggle('active', !!this.state.zenActive);
       button.setAttribute('aria-pressed', this.state.zenActive ? 'true' : 'false');
       button.title = this.state.zenActive ? t('Выйти из режима Дзен') : t('Режим Дзен');
+      if (button.closest('#toolbar-more-menu')) {
+        button.hidden = !this.state.settings.showZenButton;
+        button.querySelector('span').textContent = button.title;
+      }
     });
     this.updateTitlebarLayout();
   }
@@ -23866,7 +23969,7 @@ ${raw}`;
       format: 'nocturnedump',
       version: 1,
       appName: 'Nocturne Writer',
-      appVersion: '1.2.6',
+      appVersion: '1.2.7',
       schemaVersion: 4,
       exportedAt: new Date().toISOString(),
       encrypted: !!this.state.settings.e2e,
@@ -24334,7 +24437,29 @@ ${raw}`;
             <h2 style="text-align: center; margin: 0 0 4px; font-size: 22px; color: var(--text-main); font-weight: 700;">Что нового</h2>
             <p style="text-align: center; margin: 0 0 20px; font-size: 13px; color: var(--text-muted, #a1a1aa);">Луна хочет рассказать вам о новинках!</p>
             <div class="whats-new-body" style="max-height: 280px; overflow-y: auto; padding-right: 8px; font-size: 14px; line-height: 1.6; color: var(--text-main);">
-              <p style="margin: 0 0 16px; font-weight: 600; color: var(--accent);">Версия 1.2.6</p>
+              <p style="margin: 0 0 16px; font-weight: 600; color: var(--accent);">Версия 1.2.7</p>
+              <p style="margin: 0 0 4px; font-weight: 600;">База знаний</p>
+              <ul style="margin: 0 0 16px; padding-left: 20px;">
+                <li>Кнопка на панели открывает последний раздел. Чтобы открыть его рядом с рукописью, наведите курсор на раздел слева и нажмите «Открыть справа».</li>
+                <li>Нажмите / для поиска по базе. Стрелками можно выбрать результат, Enter откроет его, а Esc вернёт к списку. При возврате сохраняется место прокрутки.</li>
+              </ul>
+              <p style="margin: 0 0 4px; font-weight: 600;">Рабочие области</p>
+              <ul style="margin: 0 0 16px; padding-left: 20px;">
+                <li>Нажмите «Связь» и выберите две карточки. У стрелки можно изменить направление, изгиб, подпись и тип линии. Все связи доступны в списке рядом с поиском.</li>
+                <li>При переносе карточки стрелки сворачиваются и прорисовываются заново после отпускания. Сетка и магнит показывают место посадки полупрозрачной копией. Удерживайте Alt для свободного переноса.</li>
+                <li>Мини-карта помогает перемещаться по большой доске. Добавить текст, папку или группу можно прямо с панели холста.</li>
+              </ul>
+              <p style="margin: 0 0 4px; font-weight: 600;">Переводчик</p>
+              <ul style="margin: 0 0 16px; padding-left: 20px;">
+                <li>Кнопка «+ Язык» добавляет перевод, пока в окне есть место. Можно выбрать больше десяти языков. При уменьшении окна список сохраняется.</li>
+              </ul>
+              <p style="margin: 0 0 4px; font-weight: 600;">Редактор и настройки</p>
+              <ul style="margin: 0 0 16px; padding-left: 20px;">
+                <li>Название главы, закладки и инструменты собраны в одной строке. В разделе «Визуал и UI» можно включить прозрачную панель.</li>
+                <li>Обновлены список глав, поиск по настройкам и прокрутка рукописи. Команды запуска и обслуживания собраны в разделе «Дополнительно».</li>
+              </ul>
+              <hr style="border: 0; border-top: 1px solid var(--border); margin: 20px 0;">
+              <p style="margin: 0 0 16px; font-weight: 600; color: var(--accent);">Версия 1.2.6 (архив)</p>
 
               <p style="margin: 0 0 4px; font-weight: 600;">Редактор</p>
               <ul style="margin: 0 0 16px; padding-left: 20px;">
@@ -26127,7 +26252,7 @@ ${raw}`;
 
     if (!portal) return;
 
-    const hasOpenMenu = ['empty', 'folder', 'noteActions', 'knowledgeActions', 'library', 'kb', 'mode', 'format', 'split', 'notes', 'search', 'review', 'bookmarkScope', 'bookmarkPane']
+    const hasOpenMenu = ['empty', 'folder', 'noteActions', 'knowledgeActions', 'library', 'more', 'kb', 'mode', 'format', 'split', 'notes', 'search', 'review', 'bookmarkScope', 'bookmarkPane']
 
       .some((key) => this.isFloatingMenuOpen(key));
 

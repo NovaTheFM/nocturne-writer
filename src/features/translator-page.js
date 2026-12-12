@@ -1,3 +1,4 @@
+import { syncLanguages } from './translator-languages.js';
 import { formatCount, getLocale, msg, t, ui } from '../core/i18n.js';
 import { escapeHtml, uid } from '../core/utils.js';
 import { LANGUAGES, PRESETS } from './translator-data.js';
@@ -47,6 +48,10 @@ export class TranslatorPage {
   }
 
   setView(host, owner) {
+    if (host !== this.host && this.languageTools) {
+      this.languageTools.observer.disconnect();
+      if (host?.contains(this.languageTools.grid)) this.languageTools.observe();
+    }
     const entered = !!host && (!this.visible || host !== this.host);
     if (host !== this.host && this.host) {
       clearTimeout(this.timer);
@@ -529,6 +534,7 @@ export class TranslatorPage {
   }
 
   refreshPreferences() {
+    syncLanguages(this);
     const { engine, automatic, ascii, languages, sourceLanguage } = this.preferences;
     const source = this.host.querySelector('[data-translate="choose-source"]');
     const sourceName = this.labels.get(sourceLanguage);
@@ -537,7 +543,7 @@ export class TranslatorPage {
     source.title = source.getAttribute('aria-label');
     this.field.lang = sourceLanguage;
     this.syncChoice('#translator-engine', engine);
-    this.syncChoice('#translator-preset', Object.keys(PRESETS).find(id => PRESETS[id].every((code, index) => code === languages[index])) || '');
+    this.syncChoice('#translator-preset', Object.keys(PRESETS).find(id => PRESETS[id].length === languages.length && PRESETS[id].every((code, index) => code === languages[index])) || '');
     for (const [selector, checked] of [['[data-automatic]', automatic], ['[data-ascii]', ascii]]) {
       const toggle = this.host.querySelector(selector);
       toggle.checked = checked;
@@ -620,7 +626,8 @@ export class TranslatorPage {
     const field = dialog.querySelector('input');
     const list = dialog.querySelector('.utility-list');
     const empty = dialog.querySelector('.utility-empty');
-    const entries = [...this.labels].map(([code, name]) => {
+    const used = new Set(this.preferences.languages);
+    const entries = [...this.labels].filter(([code]) => source || code === current || !used.has(code)).map(([code, name]) => {
       const label = escapeHtml(name);
       const selected = code === current;
       const markup = `<button type="button" class="utility-row" data-target-language="${code}" ${selected ? 'aria-current="true"' : ''}>

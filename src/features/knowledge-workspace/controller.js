@@ -4,6 +4,8 @@ import { CanvasHistory, ancestors, canTransform, canReparent, WORKSPACE_PREFIX, 
 import { containerLayout, insertionIndex, isFreeGroup, orderedChildren, placeInContainer } from './layout.js';
 import { WorkspaceRepository } from './storage.js';
 import { WorkspaceEntities } from './entities.js';
+import { enhance } from './studio.js';
+import { enableExternalSnapping } from './snap.js';
 import { KnowledgeCanvas } from './canvas.js';
 import { WorkspaceWindows } from './windows.js';
 import { WORKSPACE_MOTION } from './motion.js';
@@ -23,6 +25,7 @@ export class KnowledgeWorkspaceController {
 
   async init() {
     await this.repository.load();
+    enableExternalSnapping(this);
     document.addEventListener('click', event => {
       if (event.target === this.dragClickSink) return;
       const button = event.target.closest('[data-kw-open], [data-kw-new], [data-kw-manage]');
@@ -76,7 +79,16 @@ export class KnowledgeWorkspaceController {
     const rects = [...containerLayout(board).values()].filter(rect => !rect.parentId).slice(0, 60);
     if (!rects.length) return '<i class="bx bx-shape-circle"></i>';
     const x = Math.min(...rects.map(rect => rect.worldX)), y = Math.min(...rects.map(rect => rect.worldY)), width = Math.max(...rects.map(rect => rect.worldX + rect.width)) - x, height = Math.max(...rects.map(rect => rect.worldY + rect.height)) - y, pad = Math.max(width, height) * .08;
-    return `<svg class="kw-board-map" viewBox="${x - pad} ${y - pad} ${width + 2 * pad} ${height + 2 * pad}" aria-hidden="true">${rects.map(rect => `<rect x="${rect.worldX}" y="${rect.worldY}" width="${rect.width}" height="${rect.height}" rx="${Math.min(18, rect.width / 8, rect.height / 8)}" class="kw-map-${esc(kinds.get(rect.id) || 'reference')}"></rect>`).join('')}</svg>`;
+    const visible = new Map(rects.map(rect => [rect.id, rect]));
+    const center = rect => [rect.worldX + rect.width / 2, rect.worldY + rect.height / 2].join(' ');
+    const lines = [];
+    for (const node of board.nodes) {
+      if (!visible.has(node.id)) continue;
+      for (const link of node.links || []) {
+        if (visible.has(link.to)) lines.push(`<path d="M${center(visible.get(node.id))} L${center(visible.get(link.to))}"/>`);
+      }
+    }
+    return `<svg class="kw-board-map" viewBox="${x - pad} ${y - pad} ${width + 2 * pad} ${height + 2 * pad}" aria-hidden="true">${lines.join('')}${rects.map(rect => `<rect x="${rect.worldX}" y="${rect.worldY}" width="${rect.width}" height="${rect.height}" rx="${Math.min(18, rect.width / 8, rect.height / 8)}" class="kw-map-${esc(kinds.get(rect.id) || 'reference')}"></rect>`).join('')}</svg>`;
   }
 
   managerCards() {
@@ -91,8 +103,11 @@ export class KnowledgeWorkspaceController {
     for (const root of document.querySelectorAll('[data-knowledge-workspace]')) {
       if (this.views.has(root)) continue;
       const board = this.repository.get(root.dataset.knowledgeWorkspace);
-      if (board) this.views.set(root, new KnowledgeCanvas(this, root, board));
-      else if (!root.firstChild) root.innerHTML = `<div class="kw-empty"><i class="bx bx-lock" aria-hidden="true"></i><h2>${esc(t('Рабочая область недоступна'))}</h2><p>${esc(t('Она удалена или защищена мастер-паролем.'))}</p><button class="pill-btn" data-kw-new>${esc(t('Создать область'))}</button></div>`;
+      if (board) {
+        const view = new KnowledgeCanvas(this, root, board);
+        this.views.set(root, view);
+        view.studio = enhance(view);
+      } else if (!root.firstChild) root.innerHTML = `<div class="kw-empty"><i class="bx bx-lock" aria-hidden="true"></i><h2>${esc(t('Рабочая область недоступна'))}</h2><p>${esc(t('Она удалена или защищена мастер-паролем.'))}</p><button class="pill-btn" data-kw-new>${esc(t('Создать область'))}</button></div>`;
     }
     this.app.setupKbDragDrop();
     for (const manager of document.querySelectorAll('[data-kw-manager]')) {

@@ -136,8 +136,11 @@ try {
     await picker.locator('[data-bookmark-color-hex]').fill('xyz');
     assert.equal(await picker.locator('[data-bookmark-color-hex]').getAttribute('aria-invalid'), 'true');
     await picker.locator('[data-bookmark-color="#0EA5E9"]').click();
-    await page.waitForTimeout(250);
-    assert.equal(await picker.locator('.accent-swatch-orb').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(14, 165, 233)');
+    const preview = await picker.locator('.accent-swatch-orb').evaluate(async el => {
+      await Promise.all(el.getAnimations().map(animation => animation.finished));
+      return getComputedStyle(el).backgroundColor;
+    });
+    assert.equal(preview, 'rgb(14, 165, 233)');
     await page.screenshot({ path: directory + '/edit-' + (mobile ? 'mobile' : 'desktop') + '.png' });
     await page.locator('.bookmark-edit-modal [type="submit"]').click(); await page.waitForTimeout(400);
     assert.equal(await page.evaluate(() => window.nocturneApp.getFocusedDoc().bookmarks[0].parts[0].color), '#0EA5E9');
@@ -147,12 +150,12 @@ try {
   }, { mobile });
   await check('manuscript popup retains trigger and popup during bookmark changes, with keyboard exit', async page => {
     const trigger = page.locator('.pane-bookmarks-btn');
-    assert.equal(await page.locator('#toolbar-bookmarks .pane-bookmarks-btn').count(), 1);
-    assert.equal(await page.locator('.workspace-pane.primary-pane > .workspace-pane-header').count(), 0);
+    assert.equal(await page.locator('.workspace-pane.primary-pane > .workspace-pane-header .pane-bookmarks-btn').count(), 0);
+    assert.equal(await page.locator('.toolbar .pane-bookmarks-btn').count(), 1);
     await page.evaluate(() => window.nocturneApp.editDocForm(window.nocturneApp.getFocusedDoc().id));
     await page.locator('#edit-doc-form [name="title"]').fill('Глава после переименования');
     await page.locator('#edit-doc-form [type="submit"]').click();
-    await page.waitForFunction(() => document.querySelector('#toolbar-document strong')?.textContent === 'Глава после переименования');
+    await page.waitForFunction(() => document.querySelector('.toolbar-heading strong')?.textContent === 'Глава после переименования');
     await page.evaluate(() => { window.savedTrigger = document.querySelector('.pane-bookmarks-btn'); window.savedPopup = window.nocturneApp.bookmarks.paneMenus.get('primary').dropdown; });
     await trigger.click();
     await page.waitForTimeout(220); await page.screenshot({ path: directory + '/manuscript-menu.png' });
