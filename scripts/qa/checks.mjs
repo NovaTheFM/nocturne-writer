@@ -97,6 +97,7 @@ export const ARTIFACT_CHECKS = [
 ];
 
 export const EXTRA_CHECKS = [
+  check('private-language', ['scripts/test-private-language.mjs'], ['dictionary', 'writing', 'offline'], { modes: [], timeout: 300_000, ownScenarioReport: 'results.json' }),
   check('project-review-2026-11-12', ['scripts/qa/project-review-2026-11-12/verify-findings.mjs'], ['writing', 'database', 'backups', 'search', 'history', 'export', 'dictionary', 'ai', 'lore', 'motion', 'visual', 'responsive', 'offline'], { modes: [], ports: [5371, 5372, 5373, 5374], timeout: 300_000, ownScenarioReport: 'results.json' }),
   check('russian-infinitive-ambiguity', ['scripts/test-russian-infinitive-ambiguity.mjs'], ['dictionary', 'writing', 'stress'], { modes: [], timeout: 240_000, ownScenarioReport: 'results.json' }),
   check('russian-context-live', ['scripts/test-russian-context-live.mjs'], ['dictionary', 'writing', 'stress'], { modes: [], timeout: 240_000, ownScenarioReport: 'results.json' }),

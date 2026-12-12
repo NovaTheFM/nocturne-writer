@@ -3,6 +3,7 @@ import { INFINITIVE_GOVERNORS } from './language-data/russian-infinitive-frames.
 const personalSubjects = new Set(['я', 'ты', 'он', 'она', 'оно', 'мы', 'вы', 'они']);
 const clauseConjunctions = new Set(['чтобы', 'хотя', 'поскольку', 'когда', 'если', 'пока']);
 const interrogativeAdverbs = new Set(['почему', 'зачем']);
+const clauseMarkers = new Set([...interrogativeAdverbs, ...clauseConjunctions, 'что', 'как', 'особенно']);
 const speechPredicates = new Set(['говорить', 'сказать', 'спросить', 'ответить', 'проговорить', 'произнести', 'вымолвить', 'прошептать', 'воскликнуть', 'выкрикнуть', 'подумать', 'пробормотать']);
 const perceptionPredicates = new Set(['видеть', 'увидеть', 'слышать', 'услышать', 'чувствовать', 'почувствовать', 'замечать', 'заметить', 'вспомнить', 'помнить', 'понимать', 'понять']);
 const commaMessage = 'В этой конструкции нужна запятая.';
@@ -18,6 +19,8 @@ export function russianContextPunctuation(text, tokens, data) {
   const addressModifier = token => token?.analyses.some(item => item.pos === 'adjective' && item.case === 'Nom');
   const nominative = token => noun(token).some(item => item.case === 'Nom');
   const predicate = token => finite(token) || token?.analyses.some(item => /^(?:PRDC$|ADJ:Short:|PT_Short:)/u.test(item.tag));
+  const preposition = token => token?.analyses.some(item => item.tag === 'PREP');
+  const functionWord = token => token?.analyses.some(item => /^(?:PREP|CONJ|PARTICLE|PNN|NumC|ADJ:MPR)(?::|$)/u.test(item.tag));
   const clausePredicate = sequence => sequence.some(predicate) || sequence.some((token, index) => (nominative(token) || personalSubjects.has(token.word))
     && adjective(sequence[index + 1]).some(item => item.case === 'Nom') && gap(token, sequence[index + 1]));
   const add = (start, end, replacement, ruleId, category = 'punctuation', message = commaMessage) => {
@@ -49,8 +52,6 @@ export function russianContextPunctuation(text, tokens, data) {
   const list = (analyses, ruleId, predicates) => {
     for (let start = 0; start < tokens.length; start++) {
       if (!analyses(tokens[start]).length) continue;
-      if (analyses === noun && tokens[start].analyses.some(item => /^(?:ADV|CONJ)$/u.test(item.tag))
-        && tokens[start - 1]?.analyses.some(item => item.tag === 'ADV') && gap(tokens[start - 1], tokens[start])) continue;
       let end = start + 1;
       let shared = new Set(analyses(tokens[start]).map(item => predicates(item)));
       while (end < tokens.length && /^[\t \u00a0]*,?[\t \u00a0]+$/u.test(text.slice(tokens[end - 1].end, tokens[end].start))) {
@@ -60,7 +61,7 @@ export function russianContextPunctuation(text, tokens, data) {
         shared = intersection; end++;
       }
       let repeatedContinuation = false;
-      if (analyses === noun && end - start === 2 && tokens[start].word !== tokens[start + 1].word
+      if (analyses === listNouns && end - start === 2 && tokens[start].word !== tokens[start + 1].word
         && tokens[end]?.word === 'и' && gap(tokens[end - 1], tokens[end])) {
         let head = end + 1;
         while (head < end + 5 && gap(tokens[head - 1], tokens[head]) && tokens[head].analyses.some(item => /^(?:ADV|PARTICLE)$/u.test(item.tag))) head++;
@@ -71,15 +72,22 @@ export function russianContextPunctuation(text, tokens, data) {
         const chain = tokens.slice(start, end);
         const names = chain.every(token => noun(token).some(item => /:(?:Name|Patr|Fam)(?::|$)/u.test(item.tag)));
         const headFollows = analyses === adjective && gap(tokens[end - 1], tokens[end]) && noun(tokens[end]).length;
-        const nestedNouns = analyses === noun && shared.size === 1 && shared.has('R') && chain.some((token, index) =>
-          gap(token, chain[index + 1]) && adjective(token).some(item => item.case === 'R'
-            && noun(chain[index + 1]).some(head => head.case === 'R' && head.number === item.number && (head.number === 'p' || head.gender === item.gender))));
-        if (!names && !headFollows && !nestedNouns) for (let index = start + 1; index < end; index++) markBetween(tokens[index - 1], tokens[index], ruleId);
+        const nestedNouns = analyses === listNouns && shared.has('R') && (!shared.has('Nom') && !shared.has('V')
+          || chain.some((token, index) => index && gap(chain[index - 1], token) && noun(token).some(item => item.case === 'R' && item.number === 's'))
+            && (finite(tokens[end]) || tokens[start - 1]?.analyses.some(item => item.pos === 'adjective')));
+        const genitiveChain = analyses === listNouns && chain.slice(1).some((token, i) =>
+          gap(chain[i], token) && noun(token).some(item => item.case === 'R')
+          && (i > 0 && noun(chain[i]).some(item => item.case === 'R') || chain.slice(i + 2).some(item => noun(item).some(n => n.case === 'R'))
+            || /,/u.test(text.slice(chain[0].end, chain.at(-1).start)) && !shared.has('Nom')));
+        if (!names && !headFollows && !nestedNouns && !genitiveChain) for (let index = start + 1; index < end; index++) markBetween(tokens[index - 1], tokens[index], ruleId);
       }
       start = end - 1;
     }
   };
-  list(noun, 'noun-enumeration-comma', item => item.case || 'Nom');
+  // A shared case alone also fits nested genitives, homonymous verbs and even prepositions read as names.
+  const listNouns = token => functionWord(token) || finite(token)
+    ? [] : noun(token).filter(item => !/:(?:Name|Patr|Fam)(?::|$)/u.test(item.tag) || /^\p{Lu}/u.test(token.raw));
+  list(listNouns, 'noun-enumeration-comma', item => item.case || 'Nom');
   list(adjective, 'adjective-enumeration-comma', item => `${item.case}:${item.number}:${item.number === 'p' ? '' : item.gender}`);
 
   for (let start = 0; start < tokens.length - 2; start++) {
@@ -124,19 +132,29 @@ export function russianContextPunctuation(text, tokens, data) {
     for (let index = first + 1; index < end; index++) {
       const token = tokens[index], previous = tokens[index - 1], next = tokens[index + 1];
       if (!gap(previous, token)) continue;
-      const precedingPredicate = tokens.slice(first, index).some(predicate);
-      const following = tokens.slice(index + 1, end);
+      if (!clauseMarkers.has(token.word)) continue;
+      // Do not borrow a predicate from an earlier replica, or from a later unrelated clause.
+      let start = index - 1;
+      while (start > first && !/[,;:!?…]|[—–]/u.test(text.slice(tokens[start - 1].end, tokens[start].start))) start--;
+      const precedingPredicate = tokens.slice(start, index).some(predicate);
+      let finish = index + 1;
+      while (finish < end && !/[,;:!?…]|[—–]/u.test(text.slice(tokens[finish - 1].end, tokens[finish].start))) finish++;
+      const following = tokens.slice(index + 1, finish);
       const predicateFollows = clausePredicate(following) || following.some(item => item.analyses.some(analysis => analysis.pos === 'verb' && analysis.tense === 'infinitive'));
       if (interrogativeAdverbs.has(token.word) && predicateFollows && tokens.slice(first, index).some(item => predicate(item) || imperative(item))) comma(previous.end, 'indirect-question-comma');
-      if (clauseConjunctions.has(token.word) && precedingPredicate && predicateFollows
+      const purpose = token.word === 'чтобы' && (precedingPredicate || noun(previous).length) && tokens.slice(index + 1, end).some(item => predicate(item) || item.analyses.some(a => a.tense === 'infinitive'));
+      if (clauseConjunctions.has(token.word) && (precedingPredicate && predicateFollows || purpose)
         && !['угодно', 'попало', 'бы'].includes(next?.word)) {
         let boundary = index - 1;
-        if (['только', 'лишь', 'даже', 'особенно'].includes(previous.word) && boundary > first && gap(tokens[boundary - 1], previous)) boundary--;
-        comma(tokens[boundary].end, 'subordinate-conjunction-comma');
+        if (['только', 'лишь', 'даже', 'особенно', 'аж'].includes(previous.word) && boundary > first && gap(tokens[boundary - 1], previous)) boundary--;
+        const left = tokens[boundary];
+        if (!['или', 'и', 'да', 'а', 'но', 'либо', 'что'].includes(left.word)
+          && !(token.word === 'пока' && !following.some(finite))
+          && !personalSubjects.has(left.word)) comma(left.end, 'subordinate-conjunction-comma');
       }
       if (token.word === 'что' && precedingPredicate && clausePredicate(following)
         && !['угодно', 'попало', 'либо', 'нибудь'].includes(next?.word)
-        && !['потому', 'оттого', 'так', 'более'].includes(previous.word)) comma(previous.end, 'finite-complement-comma');
+        && !preposition(previous) && !['потому', 'оттого', 'так', 'более', 'только', 'если', 'и', 'или', 'лишь', 'кое'].includes(previous.word)) comma(previous.end, 'finite-complement-comma');
       if (token.word === 'как' && following.some(finite)
         && previous.analyses.some(item => item.pos === 'verb' && perceptionPredicates.has(item.lemma))) comma(previous.end, 'indirect-question-comma');
       if (token.word === 'особенно' && noun(previous).length && next && noun(next).length) comma(previous.end, 'attached-detail-comma');
@@ -154,7 +172,8 @@ export function russianContextPunctuation(text, tokens, data) {
       if (index === first && addressed && (animate || last > head) && gap(tokens[last], after)) {
         comma(tokens[last].end, 'address-comma'); index = last; continue;
       }
-      if (index > first && last === end - 1 && animate && sentence.some(imperative) && gap(before, tokens[index])) comma(before.end, 'address-comma');
+      const dependent = noun(tokens[head]).some(item => item.case === 'R') && (noun(before).length || preposition(before) || before.analyses.some(a => a.pos === 'adjective'));
+      if (index > first && last === end - 1 && animate && !dependent && sentence.some(imperative) && gap(before, tokens[index])) comma(before.end, 'address-comma');
       if (index === first + 1 && personalSubjects.has(tokens[first].word) && head > index
         && finite(after) && (gap(tokens[first], tokens[index]) || /^[\t ]*,[\t ]*$/u.test(text.slice(tokens[first].end, tokens[index].start))) && gap(tokens[last], after)) {
         comma(tokens[first].end, 'personal-pronoun-apposition'); comma(tokens[last].end, 'personal-pronoun-apposition');
@@ -214,7 +233,7 @@ export function russianContextPunctuation(text, tokens, data) {
         const punctuation = text[finish - 1];
         const quoted = /[»”]/u.test(punctuation), inside = quoted ? text[finish - 2] : punctuation;
         const speechEnd = text.slice(origin, finish).replace(/[»”]$/u, '');
-        const completeSentence = /[!?…]$|\.{3}$/u.test(speechEnd);
+        const completeSentence = /[!?…]$|\.{3}$|[!?]\.{2}$/u.test(speechEnd);
         if (!/[,!?…]/u.test(inside) && !completeSentence) {
           if (inside === '.' && interrogativeAdverbs.has(utterance[0]?.word)) add(finish - (quoted ? 2 : 1), finish - (quoted ? 1 : 0), '?', 'direct-question-mark');
           else if (inside === '.' && !quoted) add(finish - 1, finish, ',', 'dialogue-author-comma');
@@ -228,11 +247,11 @@ export function russianContextPunctuation(text, tokens, data) {
           let authorEnd = origin + continuation.index;
           while (authorEnd > authorStart && /[\t ]/u.test(text[authorEnd - 1])) authorEnd--;
           const terminal = text[authorEnd - 1];
-          if (word && !/[,!?…\.]/u.test(terminal)) {
+          if (word && !/[,!?….:]/u.test(terminal)) {
             if (word.raw[0] === word.raw[0].toLowerCase()) comma(authorEnd, 'dialogue-continuation-comma');
             else add(authorEnd, authorEnd, '.', 'dialogue-continuation-period');
           }
-          if (!allCaps && word && terminal === ',' && word.raw[0] !== word.raw[0].toLowerCase() && !data.properForms.has(word.word)) {
+          if (!allCaps && word && word.start === nextStart && terminal === ',' && word.raw[0] !== word.raw[0].toLowerCase() && !data.properForms.has(word.word)) {
             if (completeSentence) add(authorEnd - 1, authorEnd, '.', 'dialogue-continuation-period');
             else {
               const startsWithConjunction = clauseConjunctions.has(word.word);
