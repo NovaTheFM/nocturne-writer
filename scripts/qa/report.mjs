@@ -5,6 +5,19 @@ import { AREA_LABELS } from './checks.mjs';
 const escape = value => String(value ?? '').replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').replace(/[&<>"']/g, character => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[character]));
 const link = (root, filename) => encodeURI(relative(root, filename).replaceAll('\\', '/')).replaceAll('#', '%23').replaceAll('?', '%3F');
 
+export function scenarioResults(data) {
+  const rows = Array.isArray(data) ? data : data?.results;
+  if (!Array.isArray(rows)) return [];
+  return rows.flatMap(item => {
+    const passed = item?.passed ?? item?.ok;
+    const status = ['PASS', 'FAIL', 'SKIP'].includes(item?.status) ? item.status
+      : typeof passed === 'boolean' ? (passed ? 'PASS' : 'FAIL') : null;
+    if (!status) return [];
+    return [{ name: item.name || item.kind || item.profile, status,
+      error: item.error || item.errors?.join?.('\n'), durationMs: item.durationMs }];
+  });
+}
+
 export function reportStatus(results, { requireNative = false, requireArtifacts = false } = {}) {
   if (results.some(result => ['FAIL', 'TIMEOUT', 'FLAKY', 'CANCELLED'].includes(result.status))) return 'FAIL';
   if (!results.length || results.some(result => !['PASS', 'SKIP'].includes(result.status))) return 'INCOMPLETE';

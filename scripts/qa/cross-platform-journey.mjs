@@ -86,11 +86,16 @@ async function inspect(page){return page.evaluate(()=>{
     const labelRect=[...(element.labels||[])].find(label=>label.contains(element))?.getBoundingClientRect();
     const width=Math.max(rect.width,labelRect?.width||0),height=Math.max(rect.height,labelRect?.height||0);
     const label=element.getAttribute('aria-label')||element.getAttribute('title')||element.textContent?.trim()||element.labels?.[0]?.textContent||element.placeholder;
-    if(!label)warnings.push({type:'missing-control-name',tag:element.tagName,action:element.dataset.action,setting:element.dataset.setting});
+    if(!label){
+      const setting=element.dataset.setting||element.dataset.settingInput||element.dataset.settingsId;
+      const list=setting||element.closest('.setting-row') ? issues : warnings;
+      list.push({type:'missing-control-name',tag:element.tagName,id:element.id,action:element.dataset.action,setting});
+    }
     if(document.body.classList.contains('mobile-shell-active')&&(width<24||height<24))issues.push({type:'small-touch-target',tag:element.tagName,class:element.className,action:element.dataset.action,setting:element.dataset.setting||element.dataset.settingInput,width,height});
     else if(document.body.classList.contains('mobile-shell-active')&&(width<44||height<44))warnings.push({type:'touch-target-under-44',action:element.dataset.action,setting:element.dataset.setting,width,height});
   }
-  return{issues,warnings,viewport:{width:innerWidth,height:innerHeight},settings:window.nocturneApp.getSettingsRegistry().map(({key,tab,type,label})=>({key,tab,type,label}))};
+  return{issues,warnings,theme:window.nocturneApp.state.settings.theme,paper:document.body.classList.contains('theme-paper'),
+    viewport:{width:innerWidth,height:innerHeight},settings:window.nocturneApp.getSettingsRegistry().map(({key,tab,type,label})=>({key,tab,type,label}))};
 });}
 try{
   for(let attempt=0;attempt<100;attempt++){if(server.exitCode!==null)throw new Error('Owned journey server exited');try{if((await fetch(url)).ok)break;}catch{}await new Promise(resolve=>setTimeout(resolve,100));}
@@ -99,10 +104,23 @@ try{
     const page=await context.newPage(),errors=[],audits=[],actions=[];
     page.on('pageerror',error=>errors.push(error.message));
     const started=Date.now(),next=random(seed),folder=join(directory,profile.id);await mkdir(folder,{recursive:true});
-    const snapshot=async name=>{await settled(page);const audit=await inspect(page);audits.push({name,...audit});await page.screenshot({path:join(folder,`${name}.png`),animations:'disabled',caret:'hide'});assert.deepEqual(audit.issues,[],`${name}: ${JSON.stringify(audit.issues)}`);};
+    const snapshot=async name=>{
+      await settled(page);
+      const audit=await inspect(page);
+      audits.push({name,...audit});
+      await page.screenshot({path:join(folder,`${name}.png`),animations:'disabled',caret:'hide'});
+      assert.equal(audit.theme,profile.theme,`${name}: profile theme must survive reloads`);
+      assert.equal(audit.paper,profile.theme==='paper',`${name}: paper theme must match the profile`);
+      assert.deepEqual(audit.issues,[],`${name}: ${JSON.stringify(audit.issues)}`);
+    };
     try{
       await page.goto(url);await page.waitForSelector('.app-shell.ready');
-      await page.evaluate(theme=>{const a=window.nocturneApp;a.state.settings.theme=theme;a.applySettings();},profile.theme);
+      await page.evaluate(async theme=>{
+        const app=window.nocturneApp;
+        app.state.settings.theme=theme;
+        app.applySettings();
+        await app.persistSettings();
+      },profile.theme);
       await snapshot('01-empty');
       await page.locator('.empty-project-create:visible').first().click();
       await page.locator('#form-overlay.active [name="title"]').fill('Тихий город');

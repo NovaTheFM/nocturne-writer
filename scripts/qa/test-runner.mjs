@@ -7,11 +7,21 @@ import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
 import { PROJECT_CHECKS, EXTRA_CHECKS, ARTIFACT_CHECKS, AREA_LABELS } from './checks.mjs';
 import { availablePort, runCheck, archiveEvidence, sourceFingerprint } from './runner.mjs';
-import { reportStatus, writeReports } from './report.mjs';
+import { reportStatus, scenarioResults, writeReports } from './report.mjs';
 
 const fixtures = resolve(process.env.NOCTURNE_QA_DIR || 'release/qa/tester-contract');
 await mkdir(fixtures, { recursive: true });
 const temporary = () => mkdtemp(join(fixtures, 'fixture-'));
+
+test('Visual audit ok flags, legacy results and skipped scenarios survive report ingestion', () => {
+  const rows = scenarioResults({ results: [
+    { name: 'desktop', ok: false, errors: ['overflow', 'clipping'] }, { name: 'mobile', ok: true },
+    { kind: 'legacy', passed: false }, { profile: 'offline', status: 'SKIP' }, { info: 'metadata' },
+  ] });
+  assert.deepEqual(rows.map(row => row.status), ['FAIL', 'PASS', 'FAIL', 'SKIP']);
+  assert.equal(rows[0].error, 'overflow\nclipping');
+  assert.equal(reportStatus(rows), 'FAIL');
+});
 
 test('Failures and missing required checks cannot produce a passing report', () => {
   const passed = { id: 'source', status: 'PASS' };

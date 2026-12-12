@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { platform, arch, cpus } from 'node:os';
 import { PROJECT_CHECKS, ARTIFACT_CHECKS, EXTRA_CHECKS, DIAGNOSTIC_SCRIPTS } from './qa/checks.mjs';
 import { availablePort, runCheck, archiveEvidence, sourceFingerprint, filesUnder, killOwnedProcess } from './qa/runner.mjs';
-import { writeReports, reportStatus } from './qa/report.mjs';
+import { writeReports, reportStatus, scenarioResults } from './qa/report.mjs';
 import { featureInventory, featureObservation } from './qa/feature-inventory.mjs';
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');process.chdir(root);
@@ -76,14 +76,18 @@ try{
     const started=Date.now();
     const instrument=check.executable===process.execPath&&(check.ports.length||check.id==='cross-platform-journey')&&check.id!=='pagination-performance';
     const execution={...check,timeout:check.id==='cross-platform-journey'?check.timeout+Math.max(0,values.steps-6)*profilesCount(values.platform,values.mode)*5000:check.timeout,args:instrument?['--import',pathToFileURL(join(root,'scripts/qa/observe-playwright.mjs')).href,...check.args]:check.args};
-    const result=await runCheck(execution,{root,directory:caseDirectory,onChild:child=>activeChild=child,env:{...launchEnvironment,NOCTURNE_QA_DIR:caseDirectory,NOCTURNE_QA_SUITE:check.id,NOCTURNE_QA_PLATFORM:values.platform,NOCTURNE_QA_MODE:values.mode,NOCTURNE_QA_SEED:String(values.seed),NOCTURNE_QA_STEPS:String(values.steps),NOCTURNE_QA_TRACE:values.trace, ...(values['android-serial']?{NOCTURNE_ANDROID_SERIAL:values['android-serial']}:{})}});
+    const result=await runCheck(execution,{root,directory:caseDirectory,onChild:child=>activeChild=child,env:{
+      ...launchEnvironment, NOCTURNE_QA_DIR:caseDirectory, NOCTURNE_QA_OUTPUT:caseDirectory,
+      NOCTURNE_QA_SUITE:check.id,NOCTURNE_QA_PLATFORM:values.platform,NOCTURNE_QA_MODE:values.mode,
+      NOCTURNE_QA_SEED:String(values.seed),NOCTURNE_QA_STEPS:String(values.steps),NOCTURNE_QA_TRACE:values.trace,
+      ...(values['android-serial']?{NOCTURNE_ANDROID_SERIAL:values['android-serial']}:{})
+    }});
     Object.assign(check,result);if(interrupted)check.status='CANCELLED';
     if(check.id==='native-android'&&await exists(join(caseDirectory,'results.json'))){const native=JSON.parse(await readFile(join(caseDirectory,'results.json'),'utf8'));if(native.status==='SKIP'){check.status='SKIP';check.reason=native.reason;}}
     const archived=await archiveEvidence(qaRoot,caseDirectory,started);
     const scenarioFile=check.ownScenarioReport?join(caseDirectory,check.ownScenarioReport):check.scenarioReport?join(caseDirectory,'artifacts',check.scenarioReport):null;
     if(scenarioFile&&await exists(scenarioFile)){
-      const data=JSON.parse(await readFile(scenarioFile,'utf8')),scenarios=Array.isArray(data)?data:data.results;
-      if(Array.isArray(scenarios))check.scenarios=scenarios.filter(item=>typeof item.passed==='boolean'||['PASS','FAIL','SKIP'].includes(item.status)).map(item=>({name:item.name||item.kind||item.profile,status:item.status||(item.passed?'PASS':'FAIL'),error:item.error,durationMs:item.durationMs}));
+      check.scenarios=scenarioResults(JSON.parse(await readFile(scenarioFile,'utf8')));
       if(check.scenarios?.some(item=>item.status==='FAIL')){check.status='FAIL';check.error=check.scenarios.filter(item=>item.status==='FAIL').map(item=>`${item.name}: ${item.error||'Failed assertion'}`).join('\n');}
     }
     if(values.trace==='failures'&&check.status==='PASS')for(const filename of await filesUnder(caseDirectory))if(filename.endsWith('-trace.zip'))await unlink(filename);

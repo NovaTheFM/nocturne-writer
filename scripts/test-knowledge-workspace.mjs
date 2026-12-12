@@ -115,7 +115,15 @@ try {
     assert.equal(await page.locator('.knowledge-workspace .timeline-content h3').textContent(), 'Nightfall'); assert.ok((await page.locator('.knowledge-workspace .timeline-event-associations').textContent()).includes('Mira'));
     const initial = await viewEval(v => ({ ...v.view })); await page.mouse.move(1000, 900); await page.mouse.wheel(0, -120); await settle();
     const zoomed = await viewEval(v => ({ ...v.view })); assert.ok(zoomed.zoom > initial.zoom); assert.ok(Math.abs((1000 - zoomed.x) / zoomed.zoom - (1000 - initial.x) / initial.zoom) < .0001);
-    const pan = await node(b).boundingBox(); await page.mouse.move(pan.x + 40, pan.y + 40); await page.mouse.down({ button: 'middle' }); await page.mouse.move(pan.x + 85, pan.y + 69, { steps: 18 }); await page.mouse.up({ button: 'middle' }); await settle();
+    const card = node(b);
+    await card.hover();
+    const pan = await card.boundingBox();
+    const x = pan.x + pan.width / 2, y = pan.y + pan.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down({ button: 'middle' });
+    await page.mouse.move(x + 45, y + 29, { steps: 18 });
+    await page.mouse.up({ button: 'middle' });
+    await settle();
     assert.ok(Math.abs(await viewEval(v => v.view.x) - zoomed.x - 45) < .0001); assert.ok(Math.abs(await viewEval(v => v.view.y) - zoomed.y - 29) < .0001);
     await viewEval((v, camera) => { v.view = camera; v.render(); }, initial);
   });
@@ -132,7 +140,13 @@ try {
   });
   await step(2, async () => {
     await toggle('align', true); await toggle('magnet', false); await drag(node(a), 17, 0, 0, async () => {
-      assert.equal(await page.locator('.kw-placement-preview').count(), 0);
+      const preview = page.locator('.kw-placement-preview');
+      await preview.waitFor();
+      assert.equal(await preview.count(), 1);
+      assert.deepEqual(await viewEval((v, id) => {
+        const held = v.overrides.get(id), target = v.gesture.magnetPreview;
+        return [held.x, held.y, target.x, target.y];
+      }, a), [117, 140, 120, 144]);
       await page.screenshot({ path: join(output, 'alignment-preview.png') });
     });
     const position = await viewEval((v, id) => v.board.nodes.find(n => n.id === id), a); assert.equal(position.x, 120); assert.equal(position.y, 144);
@@ -153,7 +167,8 @@ try {
       trajectories.push(points); await page.keyboard.press('Escape'); await page.mouse.up(); await settle();
     }
     assert.deepEqual(trajectories[1], trajectories[0], 'Magnet and its confirmation timer must never alter held geometry');
-    await toggle('magnet', true); await viewEval((v, id) => { const n = v.board.nodes.find(n => n.id === id); n.x = 100; n.y = 140.75; v.render(); }, a);
+    // Keep Y clear of existing edges while testing a fast crossing of the X target.
+    await toggle('magnet', true); await viewEval((v, id) => { const n = v.board.nodes.find(n => n.id === id); n.x = 100; n.y = 195; v.render(); }, a);
     await drag(node(a), 337.5, 0, 0, async () => { assert.equal(await page.locator('.kw-placement-preview').count(), 0); }); assert.equal(await viewEval((v, id) => v.board.nodes.find(n => n.id === id).x, a), 437.5);
     await viewEval((v, id) => { v.board.nodes.find(n => n.id === id).x = 100; v.render(); }, a);
     await drag(node(a), 337.5, 0, 180, async () => {
@@ -308,7 +323,10 @@ try {
     await node(documentNode).locator('.kw-document-head').click({ position: { x: 16, y: 16 } });
     await page.locator('.knowledge-window .ProseMirror').fill('Updated chapter preview');
     assert.deepEqual(await page.locator('.knowledge-window').evaluate(e => { const style = getComputedStyle(e); return [style.position, style.display, style.borderTopWidth]; }), ['absolute', 'flex', '1px']);
-    assert.equal(await page.locator('.kw-window-header').evaluate(e => e.offsetHeight), 49);
+    const header = await page.locator('.kw-window-header').evaluate(element => ({
+      height: element.offsetHeight, overflow: element.scrollWidth - element.clientWidth,
+    }));
+    assert.deepEqual(header, { height: 52, overflow: 0 });
     await page.evaluate(() => { const record = [...window.nocturneApp.knowledgeWorkspace.windows.records.values()][0]; window.workspaceEditorInstance = window.nocturneApp.nocturneEditor.get(record.id); });
     const editorWidth = await page.locator('.knowledge-window').evaluate(e => e.getBoundingClientRect().width);
     await page.locator('[data-kw-window-maximize]').click(); await page.waitForTimeout(70);

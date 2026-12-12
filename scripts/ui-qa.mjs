@@ -42,13 +42,22 @@ try {
     }
     await page.evaluate(() => window.nocturneApp.openBookExport()); await page.waitForTimeout(250);
     await page.screenshot({ path: `release/qa/book-export-${width}.png` });
-    const modal = await page.evaluate(() => { const rect = document.querySelector('.utility-modal').getBoundingClientRect(); return { width: rect.width, right: rect.right, bottom: rect.bottom, viewportHeight: innerHeight }; });
-    results.push({ width, ...layout, modal, errors });
+    const modal = await page.locator('.utility-modal').evaluate(element => {
+      const { width, height, left, top, right, bottom } = element.getBoundingClientRect();
+      return { width, height, left, top, right, bottom, viewportHeight: innerHeight };
+    });
+    const problems = [...errors];
+    if (layout.horizontalOverflow) problems.push('Horizontal viewport overflow');
+    if (layout.overlaps.length) problems.push('Toolbar button overlap ' + JSON.stringify(layout.overlaps));
+    if (modal.width <= 0 || modal.height <= 0 || modal.left < -1 || modal.top < -1 ||
+        modal.right > width + 1 || modal.bottom > modal.viewportHeight + 1) {
+      problems.push('Export dialog outside viewport ' + JSON.stringify(modal));
+    }
+    const status = process.argv.includes('--capture-only') ? 'SKIP' : problems.length ? 'FAIL' : 'PASS';
+    results.push({ name: `Writing and book export at ${width}px`, width, ...layout, modal, errors, status, error: problems.join('\n') });
     await context.close();
   }
   await writeFile('release/qa/ui-results.json', JSON.stringify(results, null, 2));
   console.log(JSON.stringify(results, null, 2));
-  if (!process.argv.includes('--capture-only')) {
-    for (const result of results) { assert.equal(result.horizontalOverflow, false); assert.deepEqual(result.overlaps, []); assert.deepEqual(result.errors, []); assert.ok(result.modal.right <= result.width + 1); }
-  }
+  assert.deepEqual(results.filter(result => result.status === 'FAIL'), []);
 } finally { await browser.close(); server.kill(); }

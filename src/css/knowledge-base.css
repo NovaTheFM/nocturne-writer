@@ -282,6 +282,10 @@
 #kb-modal .kb-nav-row .kb-open-side:hover {color:var(--text-main);background:var(--hover-soft)}
 #kb-modal .kb-nav-row .settings-tab {position:relative}
 #kb-modal .kb-nav-row .settings-tab > kbd {right:9px}
+@media (max-width:1023px) {
+  #kb-modal .kb-nav-row .kb-open-side {display:none}
+  #kb-modal .kb-nav-row:is(:hover,:focus-within) :is(.kb-total,kbd) {opacity:1}
+}
 
 #kb-modal .kb-header-actions .cleaner-btn > .reaper-icon,
 #note-actions-menu .floating-menu-item[data-action="clean-note"] > .reaper-icon {

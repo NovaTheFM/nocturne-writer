@@ -2331,6 +2331,16 @@ class NocturneWriter {
     </section>`;
   }
 
+  refreshTimelinePanes(except = null) {
+    for (const section of document.querySelectorAll('.workspace-pane:not([inert]) .kb-pane-section')) {
+      const paneId = section.closest('.workspace-pane').dataset.paneId;
+      const pane = this.getPane(paneId);
+      if (pane?.kbTab !== 'timeline' || section.contains(except)) continue;
+      section.__motionMarkup = null;
+      this.updateSurfaceRoot(section, this.renderKbPane(paneId, pane));
+    }
+  }
+
   openPaneSubtimeline(paneId, parentId) {
     const pane = this.getPane(paneId);
     if (!pane || pane.type !== 'kb-tab' || pane.kbTab !== 'timeline' || !this.timelineEvent(parentId)) return false;
@@ -2774,11 +2784,11 @@ class NocturneWriter {
         ${this.state.docs.length && !q ? ui('<p class="mobile-drag-hint">Удерживайте главу, чтобы изменить порядок или перенести в другую папку.</p>') : ''}
         <div class="mobile-doc-folders">
           ${this.state.folders.map((folder) => {
-            const collapsed = this.state.collapsedFolders.includes(folder.id);
+            const collapsed = !q && this.state.collapsedFolders.includes(folder.id);
             let docs = this.state.docs
               .filter((doc) => doc.folderId === folder.id)
               .sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || a.order - b.order);
-            if (q) docs = docs.filter((doc) => `${doc.title} ${doc.description || ''} ${doc.summary || ''}`.toLowerCase().includes(q));
+            if (q) docs = docs.filter(doc => this.matchesChapterSearch(doc, q));
             return ui`
               <section class="mobile-folder" data-folder-id="${escapeHtml(folder.id)}">
                 <div class="mobile-folder-toolbar"><button class="mobile-folder-head" data-action="toggle-folder" data-folder="${escapeHtml(folder.id)}" aria-expanded="${!collapsed}">
@@ -2944,7 +2954,7 @@ class NocturneWriter {
     if (detail && ['characters', 'locations', 'notes', 'timeline', 'subtimeline'].includes(detail.type)) return this.renderMobileLoreDetail(detail.type, detail.item);
     if (this.state.activeSubtimelineId) return this.renderMobileSubtimeline(this.state.activeSubtimelineId);
     const q = (this.state.mobile.loreSearch || '').toLowerCase().trim();
-    const filter = (item) => !q || `${this.entityDisplayName(item)} ${item.title || ''} ${item.role || ''} ${item.body || ''} ${item.date || ''}`.toLowerCase().includes(q);
+    const filter = (item) => !q || this.matchesLoreSearch(item, q);
     const time = [...this.state.lore.timeline].sort((a, b) => (a.order - b.order) || parseTimelineRank(a.date) - parseTimelineRank(b.date)).filter(filter);
     const supportsDividers = knowledgeDividerTabs.has(active);
     let list = supportsDividers ? this.knowledgeDividers.render(active, 'mobile', q)
@@ -2986,8 +2996,8 @@ class NocturneWriter {
         ${active === 'translator' ? this.translator.surface() : active === 'workspaces' ? this.knowledgeWorkspace.managerMarkup() : active === 'bookmarks' ? this.bookmarks.manager({ context: 'mobile' }) : active === 'search' ? this.renderKnowledgeSearch() : ui`
         ${this.kbViewTools()}
         <div class="mobile-search-field"><i class="bx bx-search" aria-hidden="true"></i><input data-mobile-lore-search aria-label="Поиск в базе знаний" type="search" placeholder="Поиск в базе" value="${escapeHtml(this.state.mobile.loreSearch || '')}"></div>
-        <div class="mobile-panel-actions"><button class="pill-btn ai-btn" data-action="new-lore" data-lore-type="${active}"><i class="bx bx-plus"></i> Добавить</button>${this.knowledgeDividers.addButton(active)}<span class="mobile-drag-hint"><i class="bx bx-grid-vertical"></i> Удерживайте карточку, чтобы перенести</span></div>
-        <div class="mobile-kb-list ${active === 'timeline' ? 'timeline-container timeline-mobile-list' : ''}" data-dnd-zone="${escapeHtml(zone)}"${supportsDividers ? ` data-kb-divider-view="mobile"${q ? ' data-kb-filtered' : ''}` : ''}>${list}</div>
+        <div class="mobile-panel-actions"><button class="pill-btn ai-btn" data-action="new-lore" data-lore-type="${active}"><i class="bx bx-plus"></i> Добавить</button>${this.knowledgeDividers.addButton(active)}${q ? '' : ui('<span class="mobile-drag-hint"><i class="bx bx-grid-vertical"></i> Удерживайте карточку, чтобы перенести</span>')}</div>
+        <div class="mobile-kb-list ${active === 'timeline' ? 'timeline-container timeline-mobile-list' : ''}" data-dnd-zone="${escapeHtml(zone)}"${supportsDividers ? ' data-kb-divider-view="mobile"' : ''}${q ? ' data-kb-filtered' : ''}>${list}</div>
         `}
         </div>
       </div>`;
@@ -4525,6 +4535,10 @@ class NocturneWriter {
     const activeModal = [...document.querySelectorAll('#form-overlay.active, #settings-overlay.active, #kb-modal.active, #shortcuts-overlay.active, .floating-notes-modal.active')]
       .sort((a, b) => (Number(getComputedStyle(a).zIndex) || 0) - (Number(getComputedStyle(b).zIndex) || 0)).at(-1);
     if (activeModal) {
+      if (activeModal.id === 'kb-modal' && this.state.activeSubtimelineId && activeModal.querySelector('.subtimeline-overlay')) {
+        this.closeSubtimeline();
+        return true;
+      }
       if (activeModal.classList.contains('floating-notes-modal')) this.state.floatingNotesManagerOpen = false;
       this.closeOverlay(activeModal);
       return true;
@@ -9474,6 +9488,16 @@ class NocturneWriter {
     });
   }
 
+  matchesChapterSearch(doc, query) {
+    return [doc.title, doc.description, doc.summary, doc.workTitle, doc.volume, doc.chapterNumber, doc.bookStatus]
+      .some(value => value != null && String(value).toLowerCase().includes(query));
+  }
+
+  updateFolderCount(list) {
+    const count = list.previousElementSibling?.querySelector('.folder-doc-count');
+    if (count) count.textContent = String(list.querySelectorAll(':scope > .doc-item[data-doc-id]').length);
+  }
+
   applyDocSearch(query = this.state.docSearch, animate = true) {
     const q = (query || '').toLowerCase().trim();
     const container = document.getElementById('docs-container');
@@ -9500,19 +9524,7 @@ class NocturneWriter {
         const doc = this.state.docs.find((d) => d.id === docId);
         if (!doc) return;
 
-        let matches = true;
-        if (q) {
-          const title = (doc.title || '').toLowerCase();
-          const desc = (doc.description || doc.summary || '').toLowerCase();
-          const workTitle = (doc.workTitle || '').toLowerCase();
-          const volume = (doc.volume || '').toLowerCase();
-          const chapterNum = (doc.chapterNumber || '').toLowerCase();
-          const status = (doc.bookStatus || '').toLowerCase();
-
-          matches = title.includes(q) || desc.includes(q) || 
-                    workTitle.includes(q) || volume.includes(q) || 
-                    chapterNum.includes(q) || status.includes(q);
-        }
+        const matches = !q || this.matchesChapterSearch(doc, q);
 
         item.classList.toggle('hidden', !matches);
         if (matches) visibleCount++;
@@ -9584,8 +9596,8 @@ class NocturneWriter {
         .filter((doc) => doc.folderId === folder.id)
         .sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || a.order - b.order);
       return ui`
-        <div class="section-title" data-folder-id="${folder.id}">
-          <button type="button" class="section-title-left" data-action="toggle-folder" data-folder="${folder.id}" aria-expanded="${!collapsed}">
+        <div class="section-title" data-folder-id="${escapeHtml(folder.id)}">
+          <button type="button" class="section-title-left" data-action="toggle-folder" data-folder="${escapeHtml(folder.id)}" aria-expanded="${!collapsed}">
             <i class="bx bx-chevron-down folder-chevron" aria-hidden="true"></i>
             <span>${escapeHtml(this.folderDisplayTitle(folder))}</span>
             <span class="folder-doc-count">${docs.length}</span>
@@ -9905,7 +9917,7 @@ class NocturneWriter {
   }
 
   animateShatter(element, callback) {
-    if (!element) {
+    if (!element || this.shouldReduceSurfaceMotion()) {
       if (callback) callback();
       return;
     }
@@ -10410,13 +10422,11 @@ class NocturneWriter {
     await this.db.put('docs', doc);
     this.state.newlyCreatedId = doc.id;
 
-    const folderDocsEl = document.querySelector(`.section-title[data-folder-id="${folderId}"] + .folder-docs`);
+    const folderDocsEl = document.querySelector(`.section-title[data-folder-id="${CSS.escape(folderId)}"] + .folder-docs`);
     if (folderDocsEl && !this.isMobileLayout()) {
       const emptyState = folderDocsEl.querySelector('.doc-folder-empty');
 
       const docHtml = this.desktopDocCard(doc);
-
-      document.querySelectorAll('.doc-item.active').forEach(el => el.classList.remove('active'));
 
       const tempDiv = document.createElement('div');
       tempDiv.innerHTML = docHtml.trim();
@@ -10431,8 +10441,11 @@ class NocturneWriter {
         }, 1000);
       }
       
+      this.updateActiveDocHighlight();
+      this.updateFolderCount(folderDocsEl);
       this.setupDocSortables();
-      
+      if (this.state.docSearch.trim()) this.applyDocSearch();
+
       this.renderWorkspace();
       this.renderNotes();
       this.renderFloatingNotes();
@@ -10880,12 +10893,14 @@ class NocturneWriter {
           const folderId = doc.folderId;
           this.animateLayoutTransition(listScroll, () => {
             docEl.remove();
+            if (parentGrid) this.updateFolderCount(parentGrid);
             if (parentGrid && parentGrid.children.length === 0) {
               parentGrid.innerHTML = this.folderEmptyState(folderId);
             }
           });
         }
         await this.deleteDoc(doc.id, true);
+        if (this.state.docSearch.trim()) this.applyDocSearch();
       });
     };
   }
@@ -11679,6 +11694,7 @@ class NocturneWriter {
     const updates = [];
     let movedOpenDocument = false;
     for (const zone of new Set(zones)) {
+      if (zone.matches('.folder-docs')) this.updateFolderCount(zone);
       const folderId = zone.dataset.folderId || zone.closest('.mobile-folder')?.dataset.folderId;
       if (!folderId) continue;
       [...zone.querySelectorAll(':scope > .doc-item[data-doc-id]')].forEach((item, order) => {
@@ -18444,20 +18460,23 @@ class NocturneWriter {
     `;
   }
 
+  matchesLoreSearch(item, query) {
+    const names = item.title ? [item.title] : this.entityMentionValues(item);
+    const text = [...names, item.date, item.body, item.role].join(' ').toLowerCase();
+    return text.includes(query) || (Array.isArray(item.chapterIds) && item.chapterIds.some(id =>
+      this.state.docs.find(doc => doc.id === id)?.title?.toLowerCase().includes(query)));
+  }
+
   applyKbSearch() {
     const q = (this.state.kbSearch || '').toLowerCase().trim();
     const isSearching = q.length > 0;
-    for (const grid of document.querySelectorAll('[data-dnd-zone]')) {
-      if (grid.dataset.dndZone === 'workspaces' || grid.dataset.kbDividerView === 'mobile') continue;
+    for (const grid of document.querySelectorAll('#kb-modal .kb-section > [data-dnd-zone]')) {
       const changed = [];
       const matchedCards = new Set();
       for (const el of grid.querySelectorAll('.char-card, .loc-card, .timeline-item, .note-card')) {
         const item = this.loreItemForElement(el);
         if (!item) continue;
-        const names = item.title ? [item.title] : this.entityMentionValues(item);
-        const titles = (item.chapterIds || []).map(id => this.state.docs.find(doc => doc.id === id)?.title || '');
-        const text = `${names.join(' ')} ${item.date || ''} ${item.body || item.role || ''} ${titles.join(' ')}`;
-        const hidden = isSearching && !text.toLowerCase().includes(q);
+        const hidden = isSearching && !this.matchesLoreSearch(item, q);
         if (!hidden) matchedCards.add(el);
         if (el.classList.contains('hidden') !== hidden) changed.push([el, hidden]);
         el.toggleAttribute('draggable', !isSearching && !window.Sortable);
@@ -19757,7 +19776,7 @@ class NocturneWriter {
     if (!list) return;
     const world = this.state.lore;
     const rows = zone.dataset.kbDividerView ? this.knowledgeDividers.domRows(type, zone) : null;
-    const order = rows ? rows.filter(row => row.card).map(row => row.card.id) : [...zone.querySelectorAll('[data-lore-id]')].map(el => el.dataset.loreId);
+    const order = rows ? rows.filter(row => row.card).map(row => row.card.id) : [...zone.querySelectorAll(':scope > [data-lore-id]')].map(el => el.dataset.loreId);
     const positions = new Map(order.map((id, index) => [id, index]));
     const hasDividers = rows?.some(row => row.divider);
     const before = hasDividers ? { dividers: world.dividers, order: list.map(item => [item, item.order]) } : null;
@@ -19768,6 +19787,10 @@ class NocturneWriter {
     list.sort((a, b) => a.order - b.order);
     const saved = await this.saveLore();
     await landing;
+    if (saved && this.state.lore === world && ['timeline', 'subtimeline'].includes(type)) {
+      this.refreshTimelinePanes(zone);
+      if (zone.closest('.workspace-pane')) this.renderKb();
+    }
     if (hasDividers && this.state.lore === world) {
       if (!saved) {
         world.dividers = before.dividers;
@@ -19844,25 +19867,25 @@ class NocturneWriter {
         roleClass = 'role-death';
         roleLabel = t('Смерть');
       }
-      return `<span class="association-badge char-badge ${roleClass}" data-action="open-lore-detail" data-entity-kind="character" data-entity-id="${char.id}" title="${roleLabel}"><i class="bx ${icon}"></i>${escapeHtml(this.entityDisplayName(char))}</span>`;
+      return `<span class="association-badge char-badge ${roleClass}" data-action="open-lore-detail" data-entity-kind="character" data-entity-id="${escapeHtml(char.id)}" title="${roleLabel}"><i class="bx ${icon}"></i>${escapeHtml(this.entityDisplayName(char))}</span>`;
     }).filter(Boolean).join('');
 
     const locBadges = (Array.isArray(item.locationIds) ? item.locationIds : []).map(locId => {
       const loc = world.locations.find(l => l.id === locId);
       if (!loc) return '';
-      return `<span class="association-badge loc-badge" data-action="open-lore-detail" data-entity-kind="location" data-entity-id="${loc.id}"><i class="bx bx-map-alt"></i>${escapeHtml(this.entityDisplayName(loc))}</span>`;
+      return `<span class="association-badge loc-badge" data-action="open-lore-detail" data-entity-kind="location" data-entity-id="${escapeHtml(loc.id)}"><i class="bx bx-map-alt"></i>${escapeHtml(this.entityDisplayName(loc))}</span>`;
     }).filter(Boolean).join('');
 
     const docBadges = (Array.isArray(item.chapterIds) ? item.chapterIds : []).map(docId => {
       const doc = this.state.docs.find(d => d.id === docId);
       if (!doc) return '';
-      return `<span class="association-badge doc-badge" data-action="open-search-result" data-doc-id="${doc.id}"><i class="bx bx-book-content"></i>${escapeHtml(doc.title || t('Без названия'))}</span>`;
+      return `<span class="association-badge doc-badge" data-action="open-search-result" data-doc-id="${escapeHtml(doc.id)}"><i class="bx bx-book-content"></i>${escapeHtml(doc.title || t('Без названия'))}</span>`;
     }).filter(Boolean).join('');
 
     const noteBadges = (Array.isArray(item.noteIds) ? item.noteIds : []).map(noteId => {
       const note = (world.notes || []).find(n => n.id === noteId);
       if (!note) return '';
-      return `<span class="association-badge note-badge" data-action="open-lore-detail" data-entity-kind="note" data-entity-id="${note.id}"><i class="bx bx-note"></i>${escapeHtml(note.title || t('Без названия'))}</span>`;
+      return `<span class="association-badge note-badge" data-action="open-lore-detail" data-entity-kind="note" data-entity-id="${escapeHtml(note.id)}"><i class="bx bx-note"></i>${escapeHtml(note.title || t('Без названия'))}</span>`;
     }).filter(Boolean).join('');
 
     const badgesHTML = (charBadges || locBadges || noteBadges || docBadges) ? `
@@ -19874,7 +19897,7 @@ class NocturneWriter {
       </div>
     ` : '';
 
-    return `<div class="timeline-item ${isLast ? 'last' : ''}" data-lore-type="${type}" data-lore-id="${item.id}"${parentAttr}>
+    return `<div class="timeline-item ${isLast ? 'last' : ''}" data-lore-type="${type}" data-lore-id="${escapeHtml(item.id)}"${parentAttr}>
       <div class="timeline-track"><div class="timeline-dot"></div><div class="timeline-line"></div></div>
       <div class="timeline-content-wrapper">
         <div class="timeline-date">${escapeHtml(item.date)}</div>
@@ -19893,10 +19916,10 @@ class NocturneWriter {
     const type = isSub ? 'subtimeline' : 'timeline';
     const parentAttr = parentId ? ` data-parent-id="${escapeHtml(parentId)}"` : '';
     return ui`<div class="lore-card-actions timeline-actions">
-      ${!isSub ? ui`<button type="button" data-action="open-subtimeline" data-lore-type="timeline" data-lore-id="${item.id}" title="Сабтаймлайн"><i class="bx bx-git-branch"></i></button>` : ''}
-      <button type="button" data-action="dump-single-entity" data-lore-type="${type}" data-lore-id="${item.id}"${parentAttr} title="Дамп события"><i class="bx bx-download"></i></button>
-      <button type="button" data-action="edit-lore" data-lore-type="${type}" data-lore-id="${item.id}"${parentAttr} title="Редактировать"><i class="bx bx-edit"></i></button>
-      <button type="button" data-action="delete-lore" data-lore-type="${type}" data-lore-id="${item.id}"${parentAttr} title="Удалить"><i class="bx bx-trash"></i></button>
+      ${!isSub ? ui`<button type="button" data-action="open-subtimeline" data-lore-type="timeline" data-lore-id="${escapeHtml(item.id)}" title="Сабтаймлайн"><i class="bx bx-git-branch"></i></button>` : ''}
+      <button type="button" data-action="dump-single-entity" data-lore-type="${type}" data-lore-id="${escapeHtml(item.id)}"${parentAttr} title="Дамп события"><i class="bx bx-download"></i></button>
+      <button type="button" data-action="edit-lore" data-lore-type="${type}" data-lore-id="${escapeHtml(item.id)}"${parentAttr} title="Редактировать"><i class="bx bx-edit"></i></button>
+      <button type="button" data-action="delete-lore" data-lore-type="${type}" data-lore-id="${escapeHtml(item.id)}"${parentAttr} title="Удалить"><i class="bx bx-trash"></i></button>
     </div>`;
   }
 
@@ -20471,36 +20494,7 @@ class NocturneWriter {
     });
     overlay.querySelector('[data-delete-lore]')?.addEventListener('click', async () => {
       overlay.classList.remove('active');
-      const cardEls = Array.from(document.querySelectorAll(`[data-lore-id="${id}"]`));
-      if (!cardEls.length) {
-        await this.deleteLore(type, id, parentEvent?.id, false);
-        return;
-      }
-      let shatterEl = cardEls[0];
-      if ((type === 'timeline' || type === 'subtimeline') && shatterEl) {
-        shatterEl = shatterEl.querySelector('.timeline-content') || shatterEl;
-      }
-      this.animateShatter(shatterEl, async () => {
-        const parentGrids = new Set(cardEls.map(el => el.parentElement).filter(Boolean));
-        parentGrids.forEach(parentGrid => {
-          this.animateLayoutTransition(parentGrid, () => {
-            cardEls.filter(el => el.parentElement === parentGrid).forEach(el => el.remove());
-            if (parentGrid && parentGrid.children.length === 0) {
-              const typeClassMap = {
-                characters: { icon: 'bx-user-pin', title: t('Персонажей пока нет.'), desc: t('Создайте первый профиль, чтобы Nocturne начал узнавать имена в тексте.'), action: 'new-lore', btnText: t('Создать профиль'), attr: 'data-lore-type="characters"' },
-                locations: { icon: 'bx-map-alt', title: t('Локации пока нет.'), desc: t('Добавьте первое место мира или сцены.'), action: 'new-lore', btnText: t('Добавить место'), attr: 'data-lore-type="locations"' },
-                notes: { icon: 'bx-note', title: t('Записей пока нет.'), desc: t('Создайте первую свободную запись или заметку к миру.'), action: 'new-lore', btnText: t('Создать запись'), attr: 'data-lore-type="notes"' },
-                timeline: { icon: 'bx-git-commit', title: t('Хронология пока пуста.'), desc: t('Добавьте первое событие, чтобы выстроить историю.'), action: 'new-lore', btnText: t('Добавить событие'), attr: 'data-lore-type="timeline"' }
-              };
-              const config = typeClassMap[type];
-              if (config) {
-                parentGrid.innerHTML = this.emptyStateMarkup(config.icon, config.title, config.desc, config.action, config.btnText, config.attr);
-              }
-            }
-          });
-        });
-        await this.deleteLore(type, id, parentEvent?.id, true);
-      });
+      this.removeLoreCard(type, id, parentEvent?.id);
     });
     overlay.querySelector('form').onsubmit = async (event) => {
       event.preventDefault();
@@ -20657,7 +20651,7 @@ class NocturneWriter {
           this.renderMobileShell();
         } else if (id) {
           // Edit: update the card in-place in all grids (both modal and pane)
-          const existingCards = document.querySelectorAll(`[data-lore-id="${id}"]`);
+          const existingCards = document.querySelectorAll(`[data-dnd-zone="${type}"] > [data-lore-id="${CSS.escape(id)}"]`);
           existingCards.forEach(card => {
             const isModalCard = card.closest('#kb-modal') !== null;
             let cardHtml = '';
@@ -20729,6 +20723,8 @@ class NocturneWriter {
           });
         }
 
+        if (isTimeline) this.refreshTimelinePanes();
+
         // Re-render active split-screen or main panes showing detail cards
         ['primary', 'secondary'].forEach((paneId) => {
           const pane = this.getPane(paneId);
@@ -20763,37 +20759,30 @@ class NocturneWriter {
     overlay.querySelector('[data-close-form]').onclick = () => overlay.classList.remove('active');
     overlay.querySelector('[data-confirm-delete-lore]').onclick = async () => {
       overlay.classList.remove('active');
-      const cardEls = Array.from(document.querySelectorAll(`[data-lore-id="${id}"]`));
-      if (!cardEls.length) {
-        await this.deleteLore(type, id, parentEvent?.id, false);
-        return;
-      }
-      let shatterEl = cardEls[0];
-      if ((type === 'timeline' || type === 'subtimeline') && shatterEl) {
-        shatterEl = shatterEl.querySelector('.timeline-content') || shatterEl;
-      }
-      this.animateShatter(shatterEl, async () => {
-        const parentGrids = new Set(cardEls.map(el => el.parentElement).filter(Boolean));
-        parentGrids.forEach(parentGrid => {
-          this.animateLayoutTransition(parentGrid, () => {
-            cardEls.filter(el => el.parentElement === parentGrid).forEach(el => el.remove());
-            if (parentGrid && parentGrid.children.length === 0) {
-              const typeClassMap = {
-                characters: { icon: 'bx-user-pin', title: t('Персонажей пока нет.'), desc: t('Создайте первый профиль, чтобы Nocturne начал узнавать имена в тексте.'), action: 'new-lore', btnText: t('Создать профиль'), attr: 'data-lore-type="characters"' },
-                locations: { icon: 'bx-map-alt', title: t('Локации пока нет.'), desc: t('Добавьте первое место мира или сцены.'), action: 'new-lore', btnText: t('Добавить место'), attr: 'data-lore-type="locations"' },
-                notes: { icon: 'bx-note', title: t('Записей пока нет.'), desc: t('Добавьте первую свободную запись или заметку к миру.'), action: 'new-lore', btnText: t('Создать запись'), attr: 'data-lore-type="notes"' },
-                timeline: { icon: 'bx-git-commit', title: t('Хронология пока пуста.'), desc: t('Добавьте первое событие, чтобы выстроить историю.'), action: 'new-lore', btnText: t('Добавить событие'), attr: 'data-lore-type="timeline"' }
-              };
-              const config = typeClassMap[type];
-              if (config) {
-                parentGrid.innerHTML = this.emptyStateMarkup(config.icon, config.title, config.desc, config.action, config.btnText, config.attr);
-              }
-            }
-          });
-        });
-        await this.deleteLore(type, id, parentEvent?.id, true);
-      });
+      this.removeLoreCard(type, id, parentEvent?.id);
     };
+  }
+
+  removeLoreCard(type, id, parentId) {
+    const worldId = this.state.activeLoreId;
+    const cards = [...document.querySelectorAll(`:is([data-dnd-zone], .pane-subtimeline-list) > [data-lore-type="${type}"][data-lore-id="${CSS.escape(id)}"]`)]
+      .filter(card => !parentId || card.dataset.parentId === parentId);
+    const visible = cards.find(card => this.isSurfaceVisible(card));
+    this.animateShatter(visible?.querySelector('.timeline-content') || visible, async () => {
+      if (this.state.activeLoreId !== worldId) return;
+      for (const card of cards) {
+        const grid = card.parentElement;
+        if (!grid?.isConnected) continue;
+        this.animateLayoutTransition(grid, () => {
+          card.remove();
+          this.updateTimelineConnectors(grid);
+        });
+      }
+      await this.deleteLore(type, id, parentId, cards.length > 0);
+      if (knowledgeDividerTabs.has(type) && this.state.activeLoreId === worldId) {
+        this.knowledgeDividers.refresh(type);
+      }
+    });
   }
 
   async deleteLore(type, id, parentId = null, localOnly = false) {
@@ -20802,9 +20791,9 @@ class NocturneWriter {
       if (!parentEvent?.subEvents) return;
       parentEvent.subEvents = parentEvent.subEvents.filter((entry) => entry.id !== id).map((entry, order) => ({ ...entry, order }));
       await this.saveLore();
-      if (!localOnly) {
-        this.renderKb();
-      }
+      this.renderKb();
+      this.refreshTimelinePanes();
+      if (this.isMobileLayout()) this.renderMobileShell();
       this.refreshVisibleEntityLinks();
       ['primary', 'secondary'].forEach((paneId) => {
         const pane = this.getPane(paneId);
@@ -20861,9 +20850,10 @@ class NocturneWriter {
     }
     await this.saveLore();
     if (this.isMobileLayout()) this.renderMobileShell();
-    if (!localOnly || detailActive) {
+    if (!localOnly || detailActive || document.querySelector('#kb-modal.active')) {
       this.renderKb();
     }
+    if (type === 'timeline') this.refreshTimelinePanes();
     this.refreshVisibleEntityLinks();
     ['primary', 'secondary'].forEach((paneId) => {
       const pane = this.getPane(paneId);
@@ -21253,11 +21243,14 @@ class NocturneWriter {
 
   settingsFields() {
     const s = this.state.settings;
-    const row = (label, note, control, detail = '') => `<div class="setting-row ${/class="toggle /.test(control) ? 'setting-row-switch' : ''}"><div class="setting-info"><span>${label}${note ? `<i class="bx bx-info-circle info-icon" tabindex="0" data-tip="${escapeHtml(note)}"></i>` : ''}</span>${note ? `<small>${note}${detail}</small>` : ''}</div><div class="setting-control">${control}</div></div>`;
+    const row = (label, note, control, detail = '') => {
+      const field = typeof control === 'function' ? control(label) : control;
+      return `<div class="setting-row ${/class="toggle /.test(field) ? 'setting-row-switch' : ''}"><div class="setting-info"><span>${label}${note ? `<i class="bx bx-info-circle info-icon" tabindex="0" data-tip="${escapeHtml(note)}"></i>` : ''}</span>${note ? `<small>${note}${detail}</small>` : ''}</div><div class="setting-control">${field}</div></div>`;
+    };
     const toggle = (key, label = '') => `<button type="button" class="toggle ${s[key] ? 'on' : ''}" data-setting="${key}" data-kind="toggle" role="switch" aria-checked="${!!s[key]}"${label ? ` aria-label="${escapeHtml(label)}"` : ''}${key === 'nightSkyBlur' && !s.windowMaterial ? ' disabled' : ''}></button>`;
-    const range = (key, min, max, step = 1, suffix = '') => `<div class="range-field" data-range-field><input class="range-control" type="range" min="${min}" max="${max}" step="${step}" value="${s[key]}" data-setting="${key}" data-suffix="${escapeHtml(suffix)}"><input class="range-value-input" type="text" inputmode="${step < 1 ? 'decimal' : 'numeric'}" value="${s[key]}${suffix}" data-setting-input="${key}" data-suffix="${escapeHtml(suffix)}" data-min="${min}" data-max="${max}" data-step="${step}"></div>`;
+    const range = (key, min, max, step = 1, suffix = '') => label => `<div class="range-field" data-range-field><input class="range-control" type="range" aria-label="${escapeHtml(label)}" min="${min}" max="${max}" step="${step}" value="${s[key]}" data-setting="${key}" data-suffix="${escapeHtml(suffix)}"><input class="range-value-input" type="text" aria-label="${escapeHtml(label)} — ${t('Значение')}" inputmode="${step < 1 ? 'decimal' : 'numeric'}" value="${s[key]}${suffix}" data-setting-input="${key}" data-suffix="${escapeHtml(suffix)}" data-min="${min}" data-max="${max}" data-step="${step}"></div>`;
     const select = (key, options) => this.renderSettingsSelect(key, options);
-    const input = (key, type = 'text') => `<input class="form-control" type="${type}" value="${escapeHtml(s[key] || '')}" data-setting="${key}">`;
+    const input = (key, type = 'text') => label => `<input class="form-control" aria-label="${escapeHtml(label)}" type="${type}" value="${escapeHtml(s[key] || '')}" data-setting="${key}">`;
     return { row, toggle, range, select, input };
   }
 
@@ -21492,7 +21485,7 @@ class NocturneWriter {
           `)}
           ${group('Шифрование', 'bx-lock-alt', `
             ${row(t('Сквозное шифрование'), t('AES-GCM для содержимого документов перед записью в IndexedDB.'), toggle('e2e'))}
-            ${row(t('Мастер-пароль сессии'), t('Используется для расшифровки в текущей сессии и не отправляется наружу.'), ui`<input class="form-control" type="password" id="session-password" value="${escapeHtml(this.state.sessionPassword)}"><button class="pill-btn" data-action="save-password">Применить</button>`)}
+            ${row(t('Мастер-пароль сессии'), t('Используется для расшифровки в текущей сессии и не отправляется наружу.'), ui`<input class="form-control" type="password" id="session-password" aria-label="Мастер-пароль сессии" value="${escapeHtml(this.state.sessionPassword)}"><button class="pill-btn" data-action="save-password">Применить</button>`)}
           `)}
           ${group('Сброс настроек', 'bx-reset', row(t('Сбросить настройки'), t('Возвращает все настройки интерфейса, текста, ИИ и экспорта к базовым значениям. Документы не удаляются.'), ui`<button class="pill-btn" data-action="reset-settings">Сбросить настройки</button>`))}
           <section class="misc-card settings-danger-zone">

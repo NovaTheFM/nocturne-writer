@@ -140,7 +140,6 @@ button:focus-visible, [role="button"]:focus-visible, a:focus-visible { outline: 
 .sidebar-header-actions.active .sidebar-tools-btn { color: var(--accent-hover); background: rgba(var(--accent-rgb, 139, 92, 246), .12); }
 .sidebar-sync-trigger { width: 100%; justify-content: flex-start; margin-bottom: 14px; }
 .sidebar-sync-trigger i { color: var(--accent); font-size: 16px; }
-.docs-list-scroll { padding-bottom: 128px; }
 .library-menu { width: 248px; padding: 6px; border-radius: var(--radius-md); }
 .library-menu .floating-menu-item { grid-template-columns: 20px 1fr; min-height: 40px; padding: 9px 12px; gap: 10px; font-size: 13px; }
 .library-menu .floating-menu-item i { width: 20px; height: 20px; border-radius: 0; background: transparent; color: var(--text-muted); font-size: 18px; }

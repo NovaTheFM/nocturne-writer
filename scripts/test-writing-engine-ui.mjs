@@ -556,7 +556,8 @@ try {
   assert.equal(assets.length, 0);
   const docId = await page.evaluate(async () => {
     const app = window.nocturneApp;
-    Object.assign(app.state.settings, { automaticBackups: false, autoPaginate: false, writerSyntax: false });
+    Object.assign(app.state.settings, { automaticBackups: false, autoPaginate: false, writerSyntax: false, nightSkyEnabled: false });
+    app.applySettings();
     await app.createDoc(app.defaultFolderId(), 'Writing engine parity', '');
     window.__writingEngineEditor = app.nocturneEditor.get('primary');
     return app.getFocusedDoc().id;
@@ -569,7 +570,10 @@ try {
   const standardWrapImage = await wrappedParagraph.screenshot({ animations: 'disabled', caret: 'hide', path: resolve(output, 'standard-wrap.png') });
   const baseline = await operations();
   const manuscript = page.locator('.page-content-prosemirror[data-pane-id="primary"]');
-  const baselineImage = await manuscript.screenshot({ animations: 'disabled', caret: 'hide', path: resolve(output, 'standard.png') });
+  // Playwright's caret option only hides the native caret. Custom caret geometry is tested separately.
+  const manuscriptImage = name => manuscript.screenshot({ animations: 'disabled', caret: 'hide',
+    style: '#custom-caret { visibility: hidden !important; }', path: resolve(output, name + '.png') });
+  const baselineImage = await manuscriptImage('standard');
   await mode(true);
   const rustLayout = await layoutState();
   assert.deepEqual(rustLayout, baselineLayout);
@@ -584,7 +588,7 @@ try {
   });
   assert.ok(inputCommands.split && inputCommands.addMark, JSON.stringify(inputCommands));
   assert.ok(history.recorded && history.replayed >= 2 && history.mapped && history.transactions, JSON.stringify(history));
-  const rustImage = await manuscript.screenshot({ animations: 'disabled', caret: 'hide', path: resolve(output, 'rust.png') });
+  const rustImage = await manuscriptImage('rust');
   assert.deepEqual(candidate, baseline);
   assert.ok(rustImage.equals(baselineImage), 'Manuscript screenshots differ');
   const after = await status(page);

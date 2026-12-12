@@ -217,6 +217,13 @@ try {
     assert.equal(await card(ids.first).evaluate(node => node.classList.contains('chapter-drop-slot')), false);
     assert.equal(await card(ids.first).evaluate(node => Number(getComputedStyle(node).opacity)), 1);
     await page.waitForFunction(async ({ first, destination }) => (await window.nocturneApp.db.get('docs', first))?.folderId === destination, ids);
+    for (const id of [ids.source, ids.destination]) {
+      const counts = await folder(id).evaluate(list => ({
+        label: Number(list.previousElementSibling.querySelector('.folder-doc-count').textContent),
+        actual: list.querySelectorAll(':scope > .doc-item').length,
+      }));
+      assert.equal(counts.label, counts.actual, 'Folder totals must follow the moved chapter');
+    }
     if (!selected) return landing;
     await card(ids.second).locator('.doc-title').click();
     assert.equal(await card(ids.second).getAttribute('aria-current'), 'true');

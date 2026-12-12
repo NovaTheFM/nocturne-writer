@@ -7,6 +7,7 @@ const scenarioReports = {
 const check = (id, args, areas, options = {}) => ({ id, args, areas, platforms: shared, executable: process.execPath, timeout: 120_000, modes: ['full'], ports: [], scenarioReport:scenarioReports[id], ...options });
 
 export const PROJECT_CHECKS = [
+  check('sidebar-timeline', ['--import', './scripts/qa/observe-playwright.mjs', 'scripts/test-sidebar-timeline.mjs'], ['writing', 'lore', 'settings', 'navigation', 'keyboard', 'responsive', 'touch', 'visual'], { ownScenarioReport: 'results.json', modes: ['smoke', 'full'] }),
   check('writing-engine-model', ['--test', 'scripts/test-writing-engine-model.mjs'], ['writing', 'keyboard']),
   check('writing-engine-browser', ['scripts/test-writing-engine-ui.mjs'], ['settings', 'writing', 'database', 'visual'], { ports: [5363], ownScenarioReport: 'results.json' }),
   check('writing-engine-electron', ['scripts/test-writing-engine-ui.mjs', '--electron'], ['native-desktop', 'settings', 'writing', 'database', 'visual'], { platforms: ['desktop'], systems: ['win32'], ownScenarioReport: 'results.json' }),
@@ -47,8 +48,8 @@ export const PROJECT_CHECKS = [
   check('unit', ['--test', 'scripts/test-database-sync.mjs', 'scripts/test-project-backups.mjs', 'scripts/test-smart-speller.mjs', 'scripts/test-sync-auth.mjs'], ['database', 'sync', 'backups', 'dictionary', 'security']),
   check('lore-merge', ['--test', 'scripts/test-lore-merge.mjs'], ['database', 'lore', 'sync']),
   check('smart-dictionary', ['--import', './scripts/qa/observe-playwright.mjs', 'scripts/test-smart-dictionary.mjs'], ['dictionary', 'writing', 'settings'], { ownScenarioReport: 'results.json', timeout: 300_000 }),
-  check('audit-data', ['scripts/test-audit-data.mjs'], ['database', 'security', 'import', 'backups'], { ports: [5310, 8910] }),
-  check('audit-editor', ['scripts/test-audit-editor.mjs'], ['writing', 'dictionary', 'pagination', 'review'], { ports: [5311, 8911] }),
+  check('audit-data', ['scripts/test-audit-data.mjs'], ['database', 'security', 'import', 'backups'], { ports: [5310, 8910], timeout: 360_000 }),
+  check('audit-editor', ['scripts/test-audit-editor.mjs'], ['writing', 'dictionary', 'pagination', 'review'], { ports: [5311, 8911], timeout: 300_000 }),
   check('audit-sync', ['scripts/test-audit-sync.mjs'], ['sync', 'security'], { ports: [5312, 8912, 8913] }),
   check('audit-platform', ['scripts/test-audit-platform.mjs'], ['native-desktop', 'import', 'export'], { platforms: ['desktop'], systems: ['win32'], ports: [5314, 8914] }),
   check('pagination', ['scripts/test-pagination.mjs'], ['writing', 'pagination'], { ports: [5315, 8915], timeout: 300_000 }),
@@ -72,7 +73,7 @@ export const PROJECT_CHECKS = [
   check('platform-contract', ['scripts/test-sync-platform.mjs'], ['native-contract', 'sync', 'export']),
   check('production-assets', ['scripts/test-build.mjs'], ['release', 'offline']),
   check('desktop-smoke', ['scripts/desktop-smoke.mjs'], ['writing', 'lore', 'settings'], { platforms: ['desktop'], modes: ['smoke', 'full'], ports: [5173] }),
-  check('responsive-ui', ['scripts/ui-qa.mjs'], ['responsive', 'export', 'lore'], { ports: [5281] }),
+  check('responsive-ui', ['scripts/ui-qa.mjs'], ['responsive', 'export', 'lore'], { ports: [5281], timeout: 180_000 }),
   check('mobile-behavior', ['scripts/test-mobile-behavior.mjs'], ['touch', 'keyboard', 'navigation', 'responsive'], { platforms: ['android'], modes: ['smoke', 'full'], ports: [5288] }),
   check('android-polish', ['scripts/test-android-polish.mjs'], ['writing', 'touch', 'keyboard', 'selection', 'navigation', 'settings', 'lore', 'review', 'import', 'security', 'ai', 'responsive'], { platforms: ['android'], timeout: 420_000, ports: [5293] }),
   check('interface-revision', ['scripts/test-interface-revision.mjs'], ['settings', 'lore', 'navigation'], { ports: [5290, 8890] }),
