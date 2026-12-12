@@ -621,6 +621,11 @@ export class NocturneEditorBridge {
       doc.pmJson = ensureTiptapBlockIds(doc.pmJson);
     }
 
+    // ProseMirror handles keyboard scrolling itself, bypassing CSS scroll-padding.
+    const topInset = () => {
+      const scroll = host.closest('.editor-scroll-area');
+      return scroll ? parseFloat(getComputedStyle(scroll).scrollPaddingTop) || 0 : 0;
+    };
     const editor = new Editor({
       element: host,
       editable: !readOnly,
@@ -668,6 +673,8 @@ export class NocturneEditorBridge {
         }),
       ],
       editorProps: {
+        scrollThreshold: { get top() { return topInset(); }, bottom: 0, left: 0, right: 0 },
+        scrollMargin: { get top() { return topInset() + 5; }, bottom: 5, left: 5, right: 5 },
         attributes: {
           class: 'page-content-prosemirror',
           spellcheck: 'false',

@@ -96,7 +96,8 @@ const pageParts = page => ({
 
 async function openDesktopTranslator(page) {
   await page.locator('[data-action="toggle-kb-menu"]').click();
-  await page.locator('#kb-menu [data-kb-open="translator"] > span').click();
+  await page.locator('#kb-modal.active [data-kb-tab="translator"]').click();
+  await page.locator('#kb-modal.active #translator-query').waitFor();
 }
 
 async function checkTranslatorPane(page) {
@@ -107,8 +108,10 @@ async function checkTranslatorPane(page) {
   const modal = page.locator('#kb-modal');
   const openRight = async (captureMenu = false) => {
     await page.locator('[data-action="toggle-kb-menu"]').click();
-    if (captureMenu && !native) await page.locator('#kb-menu').screenshot({ path: resolve(output, 'translator-knowledge-menu.png'), animations: 'disabled' });
-    await page.locator('#kb-menu [data-kb-open="translator"] [data-action="open-kb-right"]').click();
+    if (captureMenu && !native) await page.locator('#kb-modal.active .kb-sidebar').screenshot({ path: resolve(output, 'translator-knowledge-menu.png'), animations: 'disabled' });
+    const row = page.locator('#kb-modal.active .kb-nav-row:has([data-kb-tab="translator"])');
+    await row.hover();
+    await row.locator('.kb-open-side').click();
     await query.waitFor();
   };
   await openRight(true);
@@ -124,7 +127,7 @@ async function checkTranslatorPane(page) {
   await openDesktopTranslator(page);
   assert.equal(await modal.locator('#translator-query').inputValue(), 'луна');
   assert.equal(await page.locator('#translator-query').count(), 1);
-  await modal.locator('[data-action="close-kb"]').click();
+  await page.locator('#kb-modal.active .kb-exit').click();
   await query.waitFor();
   assert.equal(await query.inputValue(), 'луна');
 
@@ -190,7 +193,9 @@ async function desktop(page) {
     window.__originalEditor = editor;
     const runMotion = app.runMotion;
     app.runMotion = function (element, frames, options) {
-      if (element?.matches('.translator-page') && options?.channel === 'kb-tab') window.translatorEntrance = options.duration;
+      if (element?.matches('#kb-modal .kb-main') && element.querySelector('.translator-page') && options?.channel === 'view' && frames.at(-1).opacity === 1) {
+        window.translatorEntrance = options.duration;
+      }
       return runMotion.call(this, element, frames, options);
     };
   });
@@ -200,7 +205,7 @@ async function desktop(page) {
   assert.ok(await page.locator('#kb-modal.active .kb-sidebar [data-kb-tab="translator"].active').isVisible());
   assert.ok(await host.locator('.kb-header').isVisible());
   assert.ok(await host.locator('.translator-glossary').isVisible());
-  assert.equal(await page.evaluate(() => window.translatorEntrance), 320);
+  assert.equal(await page.evaluate(() => window.translatorEntrance), 245);
   assert.equal(await page.locator('[data-translation-slot]').count(), 10);
   assert.equal(requests.length, 0);
   if (native) {
@@ -267,7 +272,7 @@ async function desktop(page) {
   await exported.waitFor({ state: 'hidden' });
   await glossary.locator('[data-glossary-search]').clear();
 
-  await host.locator('[data-action="close-kb"]').click();
+  await page.locator('#kb-modal.active .kb-exit').click();
   await page.locator('#kb-modal.active').waitFor({ state: 'detached' });
   assert.ok(await page.locator('#sidebar').isVisible());
   assert.ok(await page.evaluate(() => window.__originalEditor === window.nocturneApp.nocturneEditor.get('primary')));
@@ -295,14 +300,19 @@ async function desktop(page) {
   await card(1).locator('.translator-language').click();
   const languageSearch = page.locator('#form-overlay.active .translator-language-search input');
   await languageSearch.fill('англ');
+  assert.equal(await page.locator('#form-overlay.active [data-target-language="en"]').count(), 0);
+  await languageSearch.fill('нидерландский');
   assert.equal(await page.locator('#form-overlay.active .utility-row').count(), 1);
   await languageSearch.press('Enter');
-  assert.equal(await card(1).locator('.translator-language').getAttribute('data-language'), 'en');
+  assert.equal(await card(1).locator('.translator-language').getAttribute('data-language'), 'nl');
   await page.locator('#form-overlay:is(.active, .motion-exiting)').waitFor({ state: 'detached' });
+  // Older profiles allowed repeated languages. Keep testing request coalescing separately from the picker.
+  await page.evaluate(() => { window.nocturneApp.translator.preferences.languages[1] = 'en'; });
   await query.fill('дубликаты');
   await query.press('Enter');
   await page.waitForFunction(() => document.querySelectorAll('.translator-card[data-state="ready"]').length === 10);
   assert.equal(requests.filter(item => item.word === 'дубликаты' && item.language === 'en').length, 1);
+  await page.evaluate(() => { window.nocturneApp.translator.preferences.languages[1] = 'nl'; });
   await host.locator('[data-translate="choose-source"]').click();
   await languageSearch.fill('немецкий');
   await languageSearch.press('Enter');
@@ -324,7 +334,7 @@ async function desktop(page) {
   await page.evaluate(() => window.nocturneApp.translator.writes);
   await page.reload();
   await openDesktopTranslator(page);
-  await page.waitForFunction(() => document.querySelector('[data-translation-slot="1"] button')?.dataset.language === 'en');
+  await page.waitForFunction(() => document.querySelector('[data-translation-slot="1"] button')?.dataset.language === 'nl');
   assert.equal(await query.inputValue(), '');
   await glossary.locator('.translator-glossary-source').waitFor();
   const savedSearch = glossary.locator('[data-glossary-search]');

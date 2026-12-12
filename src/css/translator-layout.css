@@ -1,0 +1,124 @@
+.translator-page {
+  --tr-edge:color-mix(in srgb,var(--border) 90%,var(--text-muted));
+  --tr-pane:color-mix(in srgb,var(--bg-panel) 70%,var(--bg-page));
+  --tr-ink:color-mix(in srgb,var(--text-main) 70%,var(--text-muted));
+  --tr-soft:linear-gradient(135deg,color-mix(in srgb,var(--theme-tint) 5%,transparent),transparent 74%);
+}
+#kb-modal .kb-main .translator-header {padding-bottom:0;border:0;margin-bottom:21px}
+.translator-page .translator-source {margin-bottom:24px}
+.translator-page .translator-source-row {
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;
+  padding:11px 13px;gap:13px;border-radius:16px;border:1px solid var(--tr-edge);
+  background:var(--tr-soft),var(--bg-panel);box-shadow:inset 0 1px var(--border-light);
+  transition:border-color .21s ease,box-shadow .21s ease;
+}
+.translator-page .translator-source-row:focus-within {
+  border-color:var(--translator-line);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 7%,transparent);
+}
+.translator-page .translator-source-language {
+  margin:0;background:var(--surface-soft);color:var(--text-main);font-size:13px;
+  min-height:37px;gap:10px;border-radius:9px;padding:0 12px;
+}
+.translator-page .translator-query-wrap {padding-left:9px;border-left:1px solid var(--tr-edge)}
+.translator-page .translator-source-row .translator-submit,
+.translator-page .translator-results-tools .language-add {
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;
+  border-radius:9px;padding:7px 13px;min-height:36px;white-space:nowrap;box-shadow:inset 0 1px var(--border-light);
+  border:1px solid var(--tr-edge);background:color-mix(in srgb,var(--text-main) 7%,var(--bg-panel));
+  color:var(--text-main);font:600 13px var(--font-ui);cursor:pointer;
+}
+.translator-page .translator-source-row .translator-submit i,
+.translator-page .translator-results-tools .language-add i {font-size:17px;color:inherit}
+.translator-page .translator-results-tools .language-add {background:var(--tr-pane);padding-inline:10px}
+.translator-page .translator-results-tools .language-add[aria-disabled=true] {opacity:.5;cursor:default}
+.translator-page .translator-source-row .translator-submit:not(:disabled):hover,
+.translator-page .translator-results-tools .language-add[aria-disabled=false]:hover {background:var(--hover-soft)}
+.translator-page .translator-workbench {grid-template-columns:minmax(0,1fr) clamp(246px,27cqw,340px);gap:24px}
+.translator-page :is(.translator-results-header,.translator-glossary-header) {
+  display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:38px;margin:0 0 14px;flex-wrap:wrap;
+}
+.translator-page :is(.translator-results-header,.translator-glossary-header) h2 {
+  font:650 15px/1.4 var(--font-ui);display:flex;align-items:center;gap:9px;
+  margin:0;color:var(--text-main);letter-spacing:-.012em;
+}
+.translator-page :is(.translator-results-header,.translator-glossary-header) h2 > i {font-size:18px;color:var(--text-muted)}
+.translator-page .translator-results-header .language-count,
+.translator-page [data-glossary-count] {font:500 12px var(--font-ui);color:var(--text-muted);font-variant-numeric:tabular-nums}
+.translator-page .translator-results-tools {min-width:0;gap:6px}
+.translator-page .translator-results-tools .bookmark-status-control {min-width:0;width:145px;flex:1 1 145px}
+.translator-page .translator-results-tools .nocturne-select-trigger {
+  min-height:36px;height:36px;border:1px solid var(--tr-edge);border-radius:9px;
+  font:600 12px var(--font-ui);background:var(--tr-pane);padding:0 10px;
+}
+.translator-page .translator-results-tools .btn-icon {width:34px;height:34px;flex:none;border-radius:9px}
+.translator-page .translator-grid {
+  --language-row:88px;
+  grid-template-columns:repeat(auto-fill,minmax(min(218px,100%),1fr));
+  grid-auto-rows:minmax(var(--language-row),auto);gap:10px;align-items:stretch;
+}
+.translator-page .translator-grid .translator-card {
+  padding:10px 13px 13px;border-radius:14px;gap:6px;min-width:0;
+  border:1px solid var(--border);background:var(--tr-soft),var(--bg-panel);
+  box-shadow:inset 0 1px var(--border-light);
+  transition:background-color .2s ease,border-color .2s ease;
+}
+.translator-page .translator-grid .translator-card:is(:hover,:focus-within) {
+  border-color:color-mix(in srgb,var(--text-muted) 38%,transparent);
+  background-color:var(--tr-pane);
+}
+.translator-page .translator-card-head .translator-language {color:var(--tr-ink);font-size:12px;font-weight:600;gap:2px;padding-inline:3px;text-align:left}
+.translator-page .translator-card-head .translator-language:hover {color:var(--text-main)}
+.translator-page .translator-card-head .translator-language i {color:var(--text-muted)}
+.translator-page .translator-card-actions {gap:0;margin-right:-5px}
+.translator-page .translator-card-actions .btn-icon {width:22px;height:26px;font-size:15px}
+.translator-page .translator-card-actions .language-remove {font-size:17px}
+.translator-page .translator-card .translator-word {font:600 18px/1.4 var(--font-ui-override,'Lora',serif);letter-spacing:-.012em}
+.translator-page .translator-card .translator-native {font-size:13px}
+.translator-page .translator-card .translator-variants {margin-top:5px;gap:3px 7px}
+.translator-page .translator-card .translator-provider {font-size:10px;padding:0}
+.translator-page .translator-card[data-state="empty"] .translator-card-content {font-size:15px}
+.translator-page .translator-workbench .translator-glossary {border-left:1px solid var(--border);padding:0 0 0 22px}
+.translator-page .translator-glossary-tools {gap:6px;margin:0 0 13px}
+.translator-page .translator-glossary-tools .form-control {font:500 12px var(--font-ui);height:37px;min-height:37px;border-radius:10px}
+.translator-page .translator-glossary-tools .btn-icon {width:36px;height:37px;border-radius:10px}
+.translator-page .translator-glossary .knowledge-search-empty {padding:30px 8px}
+@media (hover:hover) {
+  .translator-page .translator-card:not(:hover,:focus-within) .language-remove {opacity:0}
+  .translator-page .language-remove {transition:opacity .18s ease,background-color .18s ease,color .18s ease}
+}
+@container translations (max-width:510px) {
+  .translator-page .translator-results-tools {width:100%}
+  .translator-page .translator-results-tools .bookmark-status-control {width:auto;flex:1}
+}
+@container translator (max-width:675px) {
+  .translator-page .translator-workbench {grid-template-columns:minmax(0,1fr)}
+  .translator-page .translator-workbench .translator-glossary {padding:0;border:0}
+  .translator-page :is(.translator-results-header,.translator-glossary-header) {min-height:0}
+  .translator-page .translator-source-row {padding:8px;gap:6px}
+  .translator-page .translator-source-language {max-width:125px;padding-inline:8px}
+}
+@container translator (max-width:490px) {
+  .translator-page .translator-source-row {grid-template-columns:minmax(0,1fr) auto}
+  .translator-page .translator-source-language {grid-column:1/-1;justify-self:start;max-width:100%}
+  .translator-page .translator-query-wrap {border:0;padding:0}
+  .translator-page .translator-source-row .translator-submit span {display:none}
+}
+
+.translator-page .translator-card-head .translator-language span {white-space:normal;overflow-wrap:anywhere}
+.translator-page .translator-glossary-search input::placeholder {text-overflow:ellipsis}
+@container translator (min-width:676px) and (max-width:960px) {
+  .translator-page .translator-segments {
+    display:flex;position:relative;gap:4px;margin:0 0 14px;padding:3px;width:fit-content;
+    background:var(--bg-panel);border:1px solid var(--tr-edge);border-radius:11px;
+  }
+  .translator-page .translator-segments button {
+    position:relative;z-index:1;padding:7px 14px;color:var(--text-muted);font:600 13px var(--font-ui);
+    background:transparent;border:0;border-radius:8px;cursor:pointer;
+  }
+  .translator-page .translator-segments button.active {color:var(--text-main)}
+  .translator-page .translator-workbench {grid-template-columns:minmax(0,1fr)}
+  .translator-page .translator-workbench .translator-glossary {padding:0;border:0}
+  .translator-page[data-translator-view="results"] .translator-glossary,
+  .translator-page[data-translator-view="glossary"] :is(.translator-source,.translator-results) {display:none}
+  .translator-page .translator-source {margin-bottom:16px}
+}

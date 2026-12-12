@@ -20,9 +20,13 @@ export function fitsTranslationLimit(text) {
 }
 
 export function translationPreferences(value) {
+  const saved = value?.languages;
+  const languages = Array.isArray(saved) && saved.length && saved.every(code => LANGUAGES.has(code))
+    ? [...new Set(saved)]
+    : PRESETS.custom_core.map((code, index) => LANGUAGES.has(saved?.[index]) ? saved[index] : code);
   return {
     sourceLanguage: LANGUAGES.has(value?.sourceLanguage) ? value.sourceLanguage : 'ru',
-    languages: PRESETS.custom_core.map((code, index) => LANGUAGES.has(value?.languages?.[index]) ? value.languages[index] : code),
+    languages,
     engine: ENGINES.includes(value?.engine) ? value.engine : 'auto',
     automatic: value?.automatic !== false,
     ascii: value?.ascii !== false,

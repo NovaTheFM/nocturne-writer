@@ -61,8 +61,20 @@ export function normalizeWorkspace(raw) {
     if (!item || typeof item.id !== 'string' || ids.has(item.id)) return false;
     ids.add(item.id); return true;
   }).map(item => ({ ...createNode(item.kind), ...item, x: finite(item.x), y: finite(item.y), width: Math.max(item.kind === 'text' ? 24 : 160, finite(item.width, 260, 1e5)), height: Math.max(item.kind === 'text' ? 22 : item.ref?.type === 'docs' ? 40 : 80, finite(item.height, 180, 1e5)), z: finite(item.z, 1), pinned: !!item.pinned, title: String(item.title || ''), text: String(item.text || '') }));
+  const linkIds = new Set();
   const byId = indexNodes(board);
   for (const node of board.nodes) {
+    if (Array.isArray(node.links)) {
+      node.links = node.links.filter(link => {
+        if (!link || !byId.has(link.to) || node.id === link.to || typeof link.id !== 'string' || !link.id || linkIds.has(link.id)) return false;
+        linkIds.add(link.id);
+        return true;
+      }).map(link => ({
+        id: link.id, to: link.to, label: String(link.label ?? ''), dashed: !!link.dashed,
+        direction: ['both', 'none'].includes(link.direction) ? link.direction : 'end',
+        shape: link.shape === 'line' ? 'line' : 'curve', bend: finite(link.bend, 0, 240),
+      }));
+    } else delete node.links;
     if (!['folder', 'group'].includes(byId.get(node.parentId)?.kind)) node.parentId = null;
     const seen = new Set([node.id]);
     let parent = byId.get(node.parentId);
@@ -260,6 +272,15 @@ export class CanvasHistory {
   clear() { this.undoStack = []; this.redoStack = []; }
   snapshot(board) { return copy(board.nodes); }
   record(before, board) {
+    if (board.nodes.some(node => node.links?.length)) {
+      const ids = new Set(board.nodes.map(node => node.id));
+      const original = new Set(before.map(node => node.id));
+      for (const node of board.nodes) {
+        if (!node.links) continue;
+        if (!original.has(node.id)) delete node.links;
+        else node.links = node.links.filter(link => ids.has(link.to));
+      }
+    }
     if (JSON.stringify(before) === JSON.stringify(board.nodes)) return false;
     this.undoStack.push(before); if (this.undoStack.length > this.limit) this.undoStack.shift(); this.redoStack = []; return true;
   }

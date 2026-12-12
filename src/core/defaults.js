@@ -23,6 +23,7 @@ export const defaultSettings = {
   compactPanels: false,
   compactKbSidebar: false,
   compactToolbar: false,
+  transparentToolbar: false,
   compactSettings: false,
   compactNotes: false,
   caretStyle: 'line',
